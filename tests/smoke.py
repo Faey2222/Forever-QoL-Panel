@@ -216,7 +216,7 @@ do
     assert(#played == 1, "known enemy announced again")
     R:Seen("Shadevex", "ROGUE", 26, true)
     assert(played[2] == ForeverQoLPanelDB.radar.stealthSound and ForeverQoLPanelStealthWarning:IsShown(), "stealth alert")
-    assert(ForeverQoLPanelStealthTarget:IsShown() and ForeverQoLPanelStealthTarget:GetAttribute("macrotext") == "/targetexact Shadevex",
+    assert(ForeverQoLPanelStealthTarget:IsShown() and ForeverQoLPanelStealthTarget:GetAttribute("macrotext"):find("/targetexact Shadevex", 1, true),
         "stealth warning does not target: " .. tostring(ForeverQoLPanelStealthTarget:GetAttribute("macrotext")))
     local list = R:Sorted()
     assert(list[1].name == "Shadevex", "stealthed enemy not on top")
@@ -310,10 +310,10 @@ do
     local before = #played
     R:Scan("nameplate3")
     assert(R.list.Plattenmann.targetsMe and played[before + 1] == ForeverQoLPanelDB.radar.targetSound, "targets me")
-    assert(ForeverQoLPanelAttackerTarget:GetAttribute("macrotext") == "/targetexact Plattenmann", "targets-me warning not clickable")
+    assert(ForeverQoLPanelAttackerTarget:GetAttribute("macrotext"):find("/targetexact Plattenmann", 1, true), "targets-me warning not clickable")
     assert(ForeverQoLPanelTargetWarning:IsShown() and ForeverQoLPanelStealthWarning:IsShown(), "both warnings at once")
     assert(ForeverQoLPanelTargetWarning.text:GetText():find("%(30%)"), "level missing in the warning: " .. tostring(ForeverQoLPanelTargetWarning.text:GetText()))
-    assert(ForeverQoLPanelStealthTarget:GetAttribute("macrotext") ~= "/targetexact Plattenmann", "stealth target overwritten")
+    assert(ForeverQoLPanelStealthTarget:GetAttribute("macrotext"):find("Plattenmann", 1, true) == nil, "stealth target overwritten")
     R:Scan("nameplate3")
     assert(#played == before + 1, "targets-me sound repeated at once")
     -- a new enemy that targets you at once: only the targets-you sound, not the new-enemy one too
@@ -619,12 +619,13 @@ do
     local tog
     for _, p in ipairs(ns.Options.PAGES) do if p.title == "SEC_TOGETHER" then tog = p end end
     assert(tog, "together page")
-    -- the newest version (1.8.2): the radar list placed freely, marked on the radar page
+    -- a new setting on the radar page (the list placed freely): marked there and on the page
     local rad
     for _, p in ipairs(ns.Options.PAGES) do if p.title == "SEC_RADAR" then rad = p end end
-    assert(rad and ns.Options.PageIsNew(rad, fresh) and not ns.Options.FeatureIsNew(rad, fresh), "radar page not marked new")
+    local radFresh = { [ns.db.radar] = { listFree = true } }
+    assert(rad and ns.Options.PageIsNew(rad, radFresh) and not ns.Options.FeatureIsNew(rad, radFresh), "radar page not marked new")
     local rspecs = ns.Options.Compact(rad.build())
-    ns.Options.MarkPage(rad, rspecs, fresh)
+    ns.Options.MarkPage(rad, rspecs, radFresh)
     local freeMarked = false
     for _, sp in ipairs(rspecs) do if sp.key == "listFree" and sp.isNew then freeMarked = true end end
     assert(freeMarked, "new radar setting not marked")
@@ -660,7 +661,15 @@ do
     local m = R.TargetMacro({ name = "Ha", full = "Ha-Ruth" })
     assert(m:find("/targetexact Ha\\n", 1, true) and m:find("/targetexact Ha-Ruth", 1, true) and m:find("/targetexact Ha Ruth", 1, true),
         "target macro: " .. m)
-    assert(R.TargetMacro({ name = "Solo" }) == "/targetexact Solo", "target macro without a last name")
+    assert(R.TargetMacro({ name = "Solo" }) == "/target Solo\\n/targetexact Solo", "target macro without a last name: " .. R.TargetMacro({ name = "Solo" }))
+    -- an enemy known by the first name only: the whole name a group member reports is taken over
+    R.list.Halb = { name = "Halb", full = "Halb", first = GetTime(), last = GetTime() }
+    local realZone = GetZoneText
+    GetZoneText = function() return "Wald" end
+    R:Reported({ "Halb", "Halb-Mond", "ROGUE", "30", "Wald", "t" }, "PARTY", "Partner")
+    GetZoneText = realZone
+    assert(R.list.Halb and R.list.Halb.full == "Halb-Mond", "reported whole name not taken over: " .. tostring(R.list.Halb and R.list.Halb.full))
+    R.list.Halb = nil
     assert(R.ShowName({ name = "Ha", full = "Ha-Ruth" }) == "Ha Ruth", "radar list name")
     R:ShowAlert({ name = "Ha", full = "Ha-Ruth", class = "ROGUE", level = 28 }, "target")
     assert(R.buttons.target:GetAttribute("macrotext"):find("Ha Ruth", 1, true), "warning button targets the first name only")
@@ -675,6 +684,46 @@ do
     R:Expire()
     assert(R.list.Schleicher and not R.list.Schleicher.stealth and not R.list.Schleicher.targetsMe, "marks do not run out")
     R.list.Schleicher = nil
+    -- only reported (never seen by you): the row is faded; seen by you, even a while ago, it is full
+    assert(R.InSight({ inSight = GetTime() - 2 }) and R.InSight({ inSight = GetTime() - 60 }) and not R.InSight({}), "seen by you")
+    local fr = { name = obj("FontString"), icon = obj("Texture"), level = obj("FontString"), stealth = obj("Texture"), aim = obj("Texture") }
+    local alphaSeen
+    fr.name.SetAlpha = function(_, a) alphaSeen = a end
+    R.RowAlpha(fr, {})
+    assert(alphaSeen and alphaSeen < 1, "reported-only row not faded")
+    R.RowAlpha(fr, { inSight = GetTime() - 60 })
+    assert(alphaSeen == 1, "row seen by you faded")
+    -- the order: dangerous first, then the nearest (within reach, nameplate, just seen, seen earlier, reported only)
+    local now = GetTime()
+    R.list = {
+        Gemeldet = { name = "Gemeldet", first = now, last = now },
+        Frueher = { name = "Frueher", first = now, last = now, inSight = now - 30 },
+        Plakette = { name = "Plakette", first = now, last = now, inSight = now, plateAt = now },
+        Nah = { name = "Nah", first = now, last = now, inSight = now, plateAt = now, nearAt = now },
+        Gesehen = { name = "Gesehen", first = now, last = now, inSight = now },
+        Schleicher = { name = "Schleicher", first = now, last = now, stealth = true, stealthAt = now },
+    }
+    local order = {}
+    for i, e in ipairs(R:Sorted()) do order[i] = e.name end
+    assert(table.concat(order, ",") == "Schleicher,Nah,Plakette,Gesehen,Frueher,Gemeldet", "radar order: " .. table.concat(order, ","))
+    -- a heading with a line for each group: dangerous, near (2), seen (2), reported = 4
+    ns.db.radar.listFree, R.dismissed = true, false
+    R:UpdateList()
+    local shownSeps = 0
+    for _, s in ipairs(R.frame.seps or {}) do if s:IsShown() then shownSeps = shownSeps + 1 end end
+    assert(shownSeps == 4, "radar group lines: " .. shownSeps)
+    local heads = {}
+    for _, h in ipairs(R.frame.heads or {}) do if h:IsShown() then heads[#heads + 1] = h:GetText() end end
+    assert(heads[1] == ns.L.RADAR_GRP_DANGER and heads[4] == ns.L.RADAR_GRP_REPORTED, "radar group headings: " .. table.concat(heads, ","))
+    -- placed freely: with its title band (below the panel element it has none)
+    assert(R.frame.title:IsShown() and R.frame.title:GetText() == ns.L.ITEM_radar and tostring(R.frame.count:GetText()) == "6",
+        "radar list title band")
+    -- made-up enemies of the test: at their own nearness, nearness 5 counts as reported only (faded)
+    assert(R.Nearness({ test = true, testNear = 1 }) == 1 and not R.InSight({ test = true, testNear = 5 })
+        and R.InSight({ test = true, testNear = 3 }), "test enemies' nearness")
+    ns.db.radar.listFree = false
+    R.list = {}
+    R:UpdateList()
     ns.db.radar.listFree, ns.db.radar.listPos = true, { 300, 700 }
     R.list.Frei = { name = "Frei", first = GetTime(), last = GetTime() }
     R.dismissed = false
@@ -1359,9 +1408,9 @@ for i = 1, #ns.Options.PAGES do
         for _ = 1, 30 do ns.Wizard:Go(1) end
         assert(ForeverQoLPanelDB.wizard == ns.VERSION, "wizard not finished")
         ForeverQoLPanelDB.wizard = "0.1.0"; ns.Wizard:Open(false)
-        assert(#ns.Wizard.pages == 42, "update pages: " .. #ns.Wizard.pages)
+        assert(#ns.Wizard.pages == 43, "update pages: " .. #ns.Wizard.pages)
         for i = 1, 8 do ns.Wizard:Jump(i) end
-        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 2 and ns.Wizard.pages[2].id == "radarfree", "news pages: " .. #ns.Wizard.pages)
+        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 2 and ns.Wizard.pages[2].id == "radarfade", "news pages: " .. #ns.Wizard.pages)
         ns.Wizard.frame.tiles[1]:GetScript("OnClick")(ns.Wizard.frame.tiles[1])
         ns.Wizard:Finish()
         SlashCmdList.FOREVERQOLPANEL("reset")

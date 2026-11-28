@@ -16,6 +16,11 @@ local STEALTH = {   -- spells that make a player stealthed
 }
 local SCAN = 1
 local ROW_H = 18
+local HEAD_H = 13   -- a group's small heading in the list
+local GROUP_NAMES = { "RADAR_GRP_DANGER", "RADAR_GRP_NEAR", "RADAR_GRP_SEEN", "RADAR_GRP_REPORTED" }
+-- the groups' colours: red dangerous, orange near, gold seen, grey reported only
+local GROUP_COLORS = { { 1, 0.3, 0.25 }, { 1, 0.6, 0.2 }, { 1, 0.82, 0.3 }, { 0.65, 0.65, 0.65 } }
+local BAND_H = 20   -- the title band at the top of the list
 
 local function db() return ns.db.radar end
 local function readable(v) if v == nil or ns.Secret(v) then return nil end return v end
@@ -53,7 +58,12 @@ local function enemyOf(unit)
     if type(name) ~= "string" or name == "" then return nil end
     local _, class = UnitClass(unit)
     -- the full name as Spy writes it ("First-Last" on Forever, where the second name sits in the realm's place)
-    local full = type(suffix) == "string" and suffix ~= "" and (name .. "-" .. suffix) or name
+    local full = type(suffix) == "string" and suffix ~= "" and (name .. "-" .. suffix) or nil
+    -- the game left the second name out (far away): the one known from an earlier sighting
+    if not full then
+        local known = R.list and R.list[name]
+        full = known and known.full and known.full:find("-", 1, true) and known.full or name
+    end
     return name, readable(class), readable(UnitLevel(unit)), full
 end
 
@@ -74,7 +84,9 @@ end
 -- it is, so the one that fits wins).
 function R.TargetMacro(e)
     local first, last = R.Names(e)
-    local lines = { "/targetexact " .. first }
+    -- without the last name the exact search cannot work: the game's loose search by the first name comes first
+    -- (it takes the nearest player whose name fits)
+    local lines = last and { "/targetexact " .. first } or { "/target " .. first, "/targetexact " .. first }
     if last then
         lines[#lines + 1] = "/targetexact " .. first .. "-" .. last
         lines[#lines + 1] = "/targetexact " .. first .. " " .. last
@@ -152,14 +164,40 @@ function R.LevelColor(lvl)
     return 1, 0.13, 0.13
 end
 
--- the list sorted: stealthed first, then the most recently seen
+-- How near an enemy is, as far as the game tells (it gives no distance to enemies, only rough steps):
+-- 1 very near (within interaction range), 2 with a nameplate just now, 3 seen just now (target, focus, mouse),
+-- 4 seen earlier, 5 only reported by someone else
+function R.Nearness(e)
+    local now = GetTime()
+    if e.test then return e.testNear or 2 end
+    if now - (e.nearAt or 0) <= R.SIGHT then return 1 end
+    if now - (e.plateAt or 0) <= R.SIGHT then return 2 end
+    if now - (e.inSight or -999) <= R.SIGHT then return 3 end
+    if e.inSight then return 4 end
+    return 5
+end
+
+-- the group a row belongs to, for the lines between them: 1 dangerous (stealthed, targeting you), 2 near (within
+-- reach, nameplate), 3 seen (just now or earlier), 4 reported only
+function R.Group(e)
+    if e.stealth or e.targetsMe then return 1 end
+    local n = R.Nearness(e)
+    if n <= 2 then return 2 elseif n <= 4 then return 3 end
+    return 4
+end
+
+-- The list sorted: stealthed and targeting you first (the dangerous ones), then the nearest, then the most recently
+-- seen. In a fight the rows cannot move (protected buttons): the order catches up afterwards.
 function R:Sorted()
     local out = {}
     for _, e in pairs(self.list) do out[#out + 1] = e end
     table.sort(out, function(a, b)
         if (a.stealth and 1 or 0) ~= (b.stealth and 1 or 0) then return a.stealth end
         if (a.targetsMe and 1 or 0) ~= (b.targetsMe and 1 or 0) then return a.targetsMe end
-        if a.first ~= b.first then return a.first > b.first end
+        local na, nb = R.Nearness(a), R.Nearness(b)
+        if na ~= nb then return na < nb end
+        local la, lb = a.inSight or a.last or 0, b.inSight or b.last or 0
+        if la ~= lb then return la > lb end
         return a.name < b.name
     end)
     return out
@@ -202,6 +240,15 @@ function R:Scan(unit)
     local e = self.list[name]
     e.full = full
     e.src = unit   -- what saw it last (debug data)
+    local now = GetTime()
+    e.inSight = now   -- seen by you just now (not only remembered or reported)
+    -- how near (for the order): with a nameplate, and within interaction range where the game says so (not always
+    -- allowed for enemies in a fight)
+    if self.plates[unit] then e.plateAt = now end
+    if CheckInteractDistance then
+        local ok, near = pcall(CheckInteractDistance, unit, 4)
+        if ok and readable(near) then e.nearAt = now end
+    end
     -- a sighting (mouse over, target, nameplate) goes to the group and guild, if sharing is on; while the enemy stays
     -- in sight now and then again (Share keeps it from going out too often)
     self:Share(e)
@@ -229,6 +276,8 @@ function R:ScanAll()
     if not self:On() then return end
     for _, u in ipairs({ "target", "focus", "mouseover" }) do self:Scan(u) end
     for u in pairs(self.plates) do self:Scan(u) end
+    -- nearness changes: the order follows (in a fight only what the rows show)
+    self:UpdateList()
 end
 R.plates = {}
 
@@ -241,6 +290,7 @@ function R:Cast(unit, spellID)
         self:Seen(name, class, level, true)
         local e = self.list[name]
         e.full = full
+        e.inSight = GetTime()
         self:Share(e, "s")
     end
 end
@@ -279,6 +329,26 @@ function R:ListFrame()
     f:SetScript("OnDragStart", function(s) R:StartDrag() end)
     f:SetScript("OnDragStop", function(s) R:StopDrag() end)
     f.rows = {}
+    -- the title band: a golden band fading downwards with the name and the number of enemies, a line below it
+    f.band = f:CreateTexture(nil, "ARTWORK")
+    f.band:SetPoint("TOPLEFT", 6, -6)
+    f.band:SetPoint("TOPRIGHT", -6, -6)
+    f.band:SetHeight(BAND_H)
+    f.band:SetColorTexture(1, 1, 1, 1)
+    if f.band.SetGradient and CreateColor then
+        f.band:SetGradient("VERTICAL", CreateColor(0.55, 0.42, 0.18, 0.05), CreateColor(0.55, 0.42, 0.18, 0.4))
+    else
+        f.band:SetVertexColor(0.55, 0.42, 0.18, 0.25)
+    end
+    f.bandLine = f:CreateTexture(nil, "ARTWORK")
+    f.bandLine:SetPoint("TOPLEFT", f.band, "BOTTOMLEFT")
+    f.bandLine:SetPoint("TOPRIGHT", f.band, "BOTTOMRIGHT")
+    f.bandLine:SetHeight(1)
+    f.bandLine:SetColorTexture(1, 0.82, 0.3, 0.35)
+    f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    f.title:SetPoint("LEFT", f.band, "LEFT", 8, 0)
+    f.count = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    f.count:SetPoint("RIGHT", f.band, "RIGHT", -8, 0)
     f.more = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     f:Hide()
     self.frame = f
@@ -345,6 +415,26 @@ end
 -- or while the mouse holds it open; at most listRows rows, the rest as "+n more"
 -- in a fight the rows (secure buttons) keep their place and enemy, but what they show still follows: level, the
 -- stealth and "targets you" marks, an enemy gone from the list greyed
+-- Seen by you at all (nameplate, target, focus, mouse, a stealth spell), not only reported by someone else. Only the
+-- reported ones are faded: whether an enemy can be targeted right now no addon can tell without targeting it (the
+-- game finds players well beyond their nameplates), so "not seen for a while" would say too much.
+R.SIGHT = 6
+function R.InSight(e)
+    if not e then return false end
+    -- a made-up enemy of the test: "only reported" at nearness 5
+    if e.test then return (e.testNear or 2) < 5 end
+    return e.inSight ~= nil
+end
+
+-- a row's look: full for enemies you saw yourself, faded for the ones only reported, more faded when gone from the
+-- list (only the texts and icons, not the row: it is a protected button)
+local function rowAlpha(r, e)
+    local a = not e and 0.3 or (R.InSight(e) and 1 or 0.45)
+    r.name:SetAlpha(a); r.icon:SetAlpha(a); r.level:SetAlpha(a)
+    r.stealth:SetAlpha(a); r.aim:SetAlpha(a)
+end
+R.RowAlpha = rowAlpha
+
 function R:RefreshRows()
     local f = self.frame
     if not (f and f:IsShown()) then return end
@@ -353,7 +443,7 @@ function R:RefreshRows()
             local e = self.list[r.enemy]
             r.stealth:SetShown(e and e.stealth and true or false)
             r.aim:SetShown(e and e.targetsMe and true or false)
-            r.name:SetAlpha(e and 1 or 0.4)
+            rowAlpha(r, e)
             if e then
                 local text, lvl = R.LevelText(e)
                 r.level:SetText(text)
@@ -385,8 +475,52 @@ function R:UpdateList()
     local maxRows = d.listRows or 6
     local n = math.min(#list, maxRows)
     local w = 210
+    -- each group (dangerous, near, seen, reported only) under a small heading with a fine line beside it
+    f.seps, f.heads = f.seps or {}, f.heads or {}
+    -- the title band only where the list does not hang below the panel element (that says it already)
+    local band = free or not onPanel
+    f.band:SetShown(band); f.bandLine:SetShown(band); f.title:SetShown(band); f.count:SetShown(band)
+    f.title:SetText(ns.L.ITEM_radar)
+    f.count:SetText(#list)
+    -- room above the first heading: below the band, or from the frame's edge (its border takes some of it)
+    local y, sepN, prevGroup = band and (6 + BAND_H + 6) or 13, 0, nil
     for i = 1, n do
         local e, r = list[i], row(f, i)
+        local g = R.Group(e)
+        if g ~= prevGroup then
+            sepN = sepN + 1
+            local h, s = f.heads[sepN], f.seps[sepN]
+            if not h then
+                h = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+                h:SetJustifyH("LEFT")
+                local font, _, flags = h:GetFont()
+                if font then h:SetFont(font, 9, flags) end
+                f.heads[sepN] = h
+                s = f:CreateTexture(nil, "ARTWORK")
+                s:SetHeight(1)
+                s:SetColorTexture(1, 1, 1, 1)
+                f.seps[sepN] = s
+            end
+            -- heading and line in the group's colour
+            local c = GROUP_COLORS[g]
+            h:SetTextColor(c[1], c[2], c[3], 0.95)
+            if s.SetGradient and CreateColor then
+                s:SetGradient("HORIZONTAL", CreateColor(c[1], c[2], c[3], 0.5), CreateColor(c[1], c[2], c[3], 0.03))
+            else
+                s:SetVertexColor(c[1], c[2], c[3], 0.35)
+            end
+            if prevGroup then y = y + 4 end
+            h:SetText(ns.L[GROUP_NAMES[g]])
+            h:ClearAllPoints()
+            h:SetPoint("TOPLEFT", 14, -y)
+            h:Show()
+            s:ClearAllPoints()
+            s:SetPoint("LEFT", h, "RIGHT", 6, 0)
+            s:SetPoint("RIGHT", f, "RIGHT", -14, 0)
+            s:Show()
+            y = y + HEAD_H
+        end
+        prevGroup = g
         classIcon(r.icon, e.class)
         local col = e.class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[e.class]
         r.name:SetText(R.ShowName(e))
@@ -398,20 +532,22 @@ function R:UpdateList()
         r.aim:SetShown(e.targetsMe and true or false)
         r:SetAttribute("macrotext", R.TargetMacro(e))
         r.enemy = e.name
-        r.name:SetAlpha(1)
+        rowAlpha(r, e)
         r:ClearAllPoints()
-        r:SetPoint("TOPLEFT", 12, -10 - (i - 1) * ROW_H)
+        r:SetPoint("TOPLEFT", 12, -y)
         r:SetPoint("RIGHT", -12, 0)
         r:Show()
+        y = y + ROW_H
         w = math.max(w, (r.name:GetStringWidth() or 0) + 80)
     end
     for i = n + 1, #f.rows do f.rows[i]:Hide() end
+    for i = sepN + 1, #f.seps do f.seps[i]:Hide(); f.heads[i]:Hide() end
     local extra = #list - n
     f.more:ClearAllPoints()
-    f.more:SetPoint("TOPLEFT", 14, -10 - n * ROW_H)
+    f.more:SetPoint("TOPLEFT", 14, -y)
     f.more:SetText(extra > 0 and ns.L.RADAR_MORE:format(extra) or "")
     f.more:SetShown(extra > 0)
-    f:SetSize(w, 20 + n * ROW_H + (extra > 0 and 14 or 0))
+    f:SetSize(w, y + 10 + (extra > 0 and 14 or 0))
     ns.UI.Skin(f)
     if f.dragging then f:Show() return end
     self:PlaceList()
@@ -517,8 +653,11 @@ function R:Reported(f, channel, sender)
         e.reported = sender
         -- the whole name the other one saw ("First-Last"), so a click can target this enemy too
         local full = f[2]
-        if type(full) == "string" and full:find("^" .. name:gsub("(%W)", "%%%1") .. "%-") and not full:find("[%s|]") then
-            e.full = e.full or full
+        -- taken over unless we know the whole name already (our own sighting may have had the first name only)
+        local escaped = name:gsub("(%W)", "%%%1")
+        if type(full) == "string" and full:find("^" .. escaped .. "%-") and not full:find("[%s|]")
+            and not (e.full and e.full:find("-", 1, true)) then
+            e.full = full
         end
     end
 end
@@ -810,10 +949,16 @@ function R:Test(mode)
     local run = self.testRun
     self.testing, self.pinned, self.dismissed = true, true, false
     local function later(t, fn) C_Timer.After(t, function() if R.testRun == run then fn() end end) end
-    local function seen(e, stealth) R:Seen(e[1], e[2], e[3], stealth, true) end
+    -- each made-up enemy at its own nearness (1 within reach … 5 only reported, faded), so the order, the lines
+    -- between the groups and the fading can be seen
+    local function seen(e, stealth, near)
+        R:Seen(e[1], e[2], e[3], stealth, true)
+        local entry = R.list[e[1]]
+        if entry then entry.testNear = near or 2; R:Changed() end
+    end
     if mode == "seen" then
-        -- a few enemies, one after the other: the sound for the first, the list fills
-        for i = 1, 5 do later((i - 1) * 0.6, function() if i == 1 then R.lastSound = 0 end; seen(FAKE[i], false) end) end
+        -- a few enemies, one after the other: the sound for the first, the list fills (one at each nearness)
+        for i = 1, 5 do later((i - 1) * 0.6, function() if i == 1 then R.lastSound = 0 end; seen(FAKE[i], false, i) end) end
     elseif mode == "stealth" then
         later(0, function() seen(FAKE[3], true) end)
     elseif mode == "target" then
@@ -824,7 +969,7 @@ function R:Test(mode)
         end)
     else
         for i, e in ipairs(FAKE) do
-            later((i - 1) * 0.35, function() if i == 1 then R.lastSound = 0 end; seen(e, e[4]) end)
+            later((i - 1) * 0.35, function() if i == 1 then R.lastSound = 0 end; seen(e, e[4], (i - 1) % 5 + 1) end)
         end
         -- and after the stealthed one, another one takes you as its target
         later(3.2, function() R:TargetsMe(R.list.Thornbeard) end)
