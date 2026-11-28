@@ -656,7 +656,14 @@ end
 -- hidden in a fight); the warning goes away; stealth and "targets you" marks run out; the list placed freely
 do
     local R = ns.Radar
-    R:ShowAlert({ name = "Ha", class = "ROGUE", level = 28 }, "target")
+    -- targeting needs the whole name (Forever: first and last name): both ways of writing it are tried
+    local m = R.TargetMacro({ name = "Ha", full = "Ha-Ruth" })
+    assert(m:find("/targetexact Ha\\n", 1, true) and m:find("/targetexact Ha-Ruth", 1, true) and m:find("/targetexact Ha Ruth", 1, true),
+        "target macro: " .. m)
+    assert(R.TargetMacro({ name = "Solo" }) == "/targetexact Solo", "target macro without a last name")
+    assert(R.ShowName({ name = "Ha", full = "Ha-Ruth" }) == "Ha Ruth", "radar list name")
+    R:ShowAlert({ name = "Ha", full = "Ha-Ruth", class = "ROGUE", level = 28 }, "target")
+    assert(R.buttons.target:GetAttribute("macrotext"):find("Ha Ruth", 1, true), "warning button targets the first name only")
     local warn, btn = R.alerts.target, R.buttons.target
     assert(warn:IsShown(), "target warning not shown")
     local _, rel = btn:GetPoint(1)
@@ -675,11 +682,18 @@ do
     local lf = R.frame
     local point, relTo, relPoint, x, y = lf:GetPoint(1)
     assert(lf:IsShown() and point == "TOPLEFT" and relTo == UIParent and x == 300 and y == 700, "free radar list not at its place")
+    -- never anchored to the panel element or a warning (its protected rows would make those protected too)
+    ns.db.radar.listFree = false
+    R:UpdateList()
+    for i = 1, 3 do
+        local _, anchor = lf:GetPoint(i)
+        assert(anchor == nil or anchor == UIParent, "radar list anchored to " .. tostring(anchor and anchor.GetName and anchor:GetName() or anchor))
+    end
     -- the box unticked: back to its usual place at once (the options call ns.Refresh)
     ns.db.radar.listFree = false
     ns.Refresh()
-    local _, relBack = lf:GetPoint(1)
-    assert(not (lf:IsShown() and relBack == UIParent), "radar list stays free after unticking")
+    local pointBack, _, _, xBack, yBack = lf:GetPoint(1)
+    assert(not (lf:IsShown() and pointBack == "TOPLEFT" and xBack == 300 and yBack == 700), "radar list stays free after unticking")
     R.list.Frei, ns.db.radar.listPos = nil, nil
     R:UpdateList()
 end

@@ -223,6 +223,8 @@ end
 function Dock:Relayout()
     local W = ns.Elements:Layout()
     ns.Elements:PlaceHearthButton()
+    -- the radar list stands on the screen at the element's spot (not anchored to it): it follows here
+    if ns.Radar and ns.Radar.frame and ns.Radar.frame:IsShown() then ns.Debug.Call("Radar", ns.Radar.PlaceList, ns.Radar) end
     if W == self.width then return end
     self.width = W
     self:Layout(W)

@@ -57,6 +57,31 @@ local function enemyOf(unit)
     return name, readable(class), readable(UnitLevel(unit)), full
 end
 
+-- first and last name of an enemy (from "First-Last"; the last one missing where the game gives none)
+function R.Names(e)
+    local first, last = tostring(e.full or e.name):match("^([^%-]+)%-(.+)$")
+    return first or e.name, last
+end
+
+-- the name as shown: "First Last" where the last name is known
+function R.ShowName(e)
+    local first, last = R.Names(e)
+    return last and (first .. " " .. last) or first
+end
+
+-- The macro that targets an enemy. /targetexact needs the whole name, and on Forever a player has a first and a last
+-- name: both ways of writing it are tried, the first name alone first (a try that finds nobody leaves the target as
+-- it is, so the one that fits wins).
+function R.TargetMacro(e)
+    local first, last = R.Names(e)
+    local lines = { "/targetexact " .. first }
+    if last then
+        lines[#lines + 1] = "/targetexact " .. first .. "-" .. last
+        lines[#lines + 1] = "/targetexact " .. first .. " " .. last
+    end
+    return table.concat(lines, "\n")
+end
+
 -- a name from another addon ("First-Last", "Name-Realm"): the first part, as our list keys it
 local function baseName(n) return type(n) == "string" and n:match("^([^%-]+)") or n end
 
@@ -364,14 +389,14 @@ function R:UpdateList()
         local e, r = list[i], row(f, i)
         classIcon(r.icon, e.class)
         local col = e.class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[e.class]
-        r.name:SetText(e.name)
+        r.name:SetText(R.ShowName(e))
         if col then r.name:SetTextColor(col.r, col.g, col.b) else r.name:SetTextColor(1, 1, 1) end
         local text, lvl = R.LevelText(e)
         r.level:SetText(text)
         r.level:SetTextColor(R.LevelColor(lvl))
         r.stealth:SetShown(e.stealth and true or false)
         r.aim:SetShown(e.targetsMe and true or false)
-        r:SetAttribute("macrotext", "/targetexact " .. e.name)
+        r:SetAttribute("macrotext", R.TargetMacro(e))
         r.enemy = e.name
         r.name:SetAlpha(1)
         r:ClearAllPoints()
@@ -389,14 +414,43 @@ function R:UpdateList()
     f:SetSize(w, 20 + n * ROW_H + (extra > 0 and 14 or 0))
     ns.UI.Skin(f)
     if f.dragging then f:Show() return end
+    self:PlaceList()
+    f:Show()
+end
+
+-- Where the list stands. Never anchored to another frame: its rows are protected buttons, and a frame they hang on
+-- becomes protected as well (the panel element could then not be laid out in a fight). So it is placed on the screen
+-- at the spot of the element (or below the stealth warning) and follows the panel out of combat (Dock:Relayout).
+function R:PlaceList()
+    local f = self.frame
+    if not f or f.dragging or (InCombatLockdown and InCombatLockdown()) then return end
+    local d = db()
+    local cell = ns.Elements and ns.Elements.cells and ns.Elements.cells.radar
+    local onPanel = cell and cell:IsVisible() and ns.Elements:Shown("radar")
+    local function at(frame) -- a frame's spot in UIParent's units
+        local s = (frame:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)
+        local cx = frame:GetCenter()
+        return cx and cx * s, frame:GetTop() and frame:GetTop() * s, frame:GetBottom() and frame:GetBottom() * s
+    end
     f:ClearAllPoints()
     local pos = d.listPos
-    if free and pos then f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", pos[1], pos[2])
-    elseif free and not onPanel then f:SetPoint("TOP", UIParent, "TOP", 0, -160)
-    elseif not onPanel then f:SetPoint("TOP", self:StealthFrame(), "BOTTOM", 0, -8)
-    elseif ns.db.panel.position == "bottom" then f:SetPoint("BOTTOM", cell, "TOP", 0, 6)
-    else f:SetPoint("TOP", cell, "BOTTOM", 0, -6) end
-    f:Show()
+    if d.listFree and pos then
+        f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", pos[1], pos[2])
+        return
+    end
+    if onPanel then
+        local cx, top, bottom = at(cell)
+        if cx and top and bottom then
+            if ns.db.panel.position == "bottom" then f:SetPoint("BOTTOM", UIParent, "BOTTOMLEFT", cx, top + 6)
+            else f:SetPoint("TOP", UIParent, "BOTTOMLEFT", cx, bottom - 6) end
+            return
+        end
+    end
+    if not d.listFree then
+        local cx, _, bottom = at(self:StealthFrame())
+        if cx and bottom then f:SetPoint("TOP", UIParent, "BOTTOMLEFT", cx, bottom - 8) return end
+    end
+    f:SetPoint("TOP", UIParent, "TOP", 0, -160)
 end
 
 -- Sharing with Spy users ---------------------------------------------------------------------------------------
@@ -459,7 +513,14 @@ function R:Reported(f, channel, sender)
     if self:PvPMode() == "stealth" and not stealth then return end
     self:Seen(name, class, level, stealth, nil, not stealth)
     local e = self.list[name]
-    if e then e.reported = sender end
+    if e then
+        e.reported = sender
+        -- the whole name the other one saw ("First-Last"), so a click can target this enemy too
+        local full = f[2]
+        if type(full) == "string" and full:find("^" .. name:gsub("(%W)", "%%%1") .. "%-") and not full:find("[%s|]") then
+            e.full = e.full or full
+        end
+    end
 end
 
 -- Spy still installed: its stored levels taken over once, so nothing is lost when it goes
@@ -595,11 +656,12 @@ function R:TargetButton(kind)
     return b
 end
 
-function R:SetTarget(kind, name, show)
+-- macro: what the button runs (R.TargetMacro), nil to keep the one it has
+function R:SetTarget(kind, macro, show)
     local b = self:TargetButton(kind)
-    if InCombatLockdown and InCombatLockdown() then self.pending[kind] = { name, show } return end
+    if InCombatLockdown and InCombatLockdown() then self.pending[kind] = { macro, show } return end
     self.pending[kind] = nil
-    if name then b:SetAttribute("macrotext", "/targetexact " .. name) end
+    if macro then b:SetAttribute("macrotext", macro) end
     local f = self.alerts[kind]
     if show and f then
         -- over the warning, but not anchored to it: a protected button anchored to a frame makes the game protect
@@ -646,7 +708,7 @@ function R:ShowAlert(e, kind)
     f:SetAlpha(1)
     f:Show()
     -- the button over it once its size is known (fit)
-    self:SetTarget(kind, e.name, true)
+    self:SetTarget(kind, R.TargetMacro(e), true)
     if ns.db.panel.animations ~= false then f.pulse:Play() end
     local secs = db().stealthTime or 6
     self.until_[kind] = GetTime() + secs
