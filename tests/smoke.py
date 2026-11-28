@@ -618,18 +618,27 @@ do
     local fresh = ns.Options.FreshSettings()
     local tog
     for _, p in ipairs(ns.Options.PAGES) do if p.title == "SEC_TOGETHER" then tog = p end end
-    assert(tog and ns.Options.PageIsNew(tog, fresh), "the together page is not marked new")
+    assert(tog, "together page")
+    -- the newest version (1.8.2): the radar list placed freely, marked on the radar page
+    local rad
+    for _, p in ipairs(ns.Options.PAGES) do if p.title == "SEC_RADAR" then rad = p end end
+    assert(rad and ns.Options.PageIsNew(rad, fresh) and not ns.Options.FeatureIsNew(rad, fresh), "radar page not marked new")
+    local rspecs = ns.Options.Compact(rad.build())
+    ns.Options.MarkPage(rad, rspecs, fresh)
+    local freeMarked = false
+    for _, sp in ipairs(rspecs) do if sp.key == "listFree" and sp.isNew then freeMarked = true end end
+    assert(freeMarked, "new radar setting not marked")
     -- the released copy shows no "Try it" tab of questing together (that test is for the development copy only)
     assert(ns.name == "ForeverQoLPanel", "smoke test runs as " .. tostring(ns.name))
     for _, sp in ipairs(ns.Options.Compact(tog.build())) do
         assert(not (sp.type == "header" and sp.label == ns.L.SEC_RADAR_TEST), "'Try it' tab for users")
         assert(sp.type ~= "button" or sp.label == ns.L.OPT_POS_RESET, "test buttons for users: " .. tostring(sp.label))
     end
-    -- the newest version's settings on an older page (questing together's chat messages): marked there, the
-    -- older ones not
-    assert(not ns.Options.FeatureIsNew(tog, fresh), "questing together counted as new as a whole")
+    -- new settings on an older page: marked there, the older ones not
+    local partial = { [ns.db.together] = { announceMine = true } }
+    assert(not ns.Options.FeatureIsNew(tog, partial) and ns.Options.PageIsNew(tog, partial), "partly new page")
     local specs = ns.Options.Compact(tog.build())
-    ns.Options.MarkPage(tog, specs, fresh)
+    ns.Options.MarkPage(tog, specs, partial)
     local markedNew, markedOld = false, false
     for _, sp in ipairs(specs) do
         if sp.key == "announceMine" and sp.isNew then markedNew = true end
@@ -642,6 +651,37 @@ do
     specs = ns.Options.Compact(tog.build())
     ns.Options.MarkPage(tog, specs, whole)
     for _, sp in ipairs(specs) do assert(not sp.isNew, "a setting of a whole new feature is marked") end
+end
+-- radar warnings: the target button sits over the warning but is not anchored to it (else the warning could not be
+-- hidden in a fight); the warning goes away; stealth and "targets you" marks run out; the list placed freely
+do
+    local R = ns.Radar
+    R:ShowAlert({ name = "Ha", class = "ROGUE", level = 28 }, "target")
+    local warn, btn = R.alerts.target, R.buttons.target
+    assert(warn:IsShown(), "target warning not shown")
+    local _, rel = btn:GetPoint(1)
+    assert(rel ~= warn, "target button anchored to the warning")
+    R:HideAlert("target")
+    assert(not warn:IsShown(), "target warning stays")
+    R.list.Schleicher = { name = "Schleicher", first = GetTime(), last = GetTime(), stealth = true, stealthAt = GetTime() - 25,
+        targetsMe = true, tmSeen = GetTime() - 15 }
+    R:Expire()
+    assert(R.list.Schleicher and not R.list.Schleicher.stealth and not R.list.Schleicher.targetsMe, "marks do not run out")
+    R.list.Schleicher = nil
+    ns.db.radar.listFree, ns.db.radar.listPos = true, { 300, 700 }
+    R.list.Frei = { name = "Frei", first = GetTime(), last = GetTime() }
+    R.dismissed = false
+    R:UpdateList()
+    local lf = R.frame
+    local point, relTo, relPoint, x, y = lf:GetPoint(1)
+    assert(lf:IsShown() and point == "TOPLEFT" and relTo == UIParent and x == 300 and y == 700, "free radar list not at its place")
+    -- the box unticked: back to its usual place at once (the options call ns.Refresh)
+    ns.db.radar.listFree = false
+    ns.Refresh()
+    local _, relBack = lf:GetPoint(1)
+    assert(not (lf:IsShown() and relBack == UIParent), "radar list stays free after unticking")
+    R.list.Frei, ns.db.radar.listPos = nil, nil
+    R:UpdateList()
 end
 -- XP and reputation bar share a page with a tab each; the second tab shows the reputation settings
 do
@@ -1305,9 +1345,9 @@ for i = 1, #ns.Options.PAGES do
         for _ = 1, 30 do ns.Wizard:Go(1) end
         assert(ForeverQoLPanelDB.wizard == ns.VERSION, "wizard not finished")
         ForeverQoLPanelDB.wizard = "0.1.0"; ns.Wizard:Open(false)
-        assert(#ns.Wizard.pages == 41, "update pages: " .. #ns.Wizard.pages)
+        assert(#ns.Wizard.pages == 42, "update pages: " .. #ns.Wizard.pages)
         for i = 1, 8 do ns.Wizard:Jump(i) end
-        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 2 and ns.Wizard.pages[2].id == "togetherchat", "news pages: " .. #ns.Wizard.pages)
+        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 2 and ns.Wizard.pages[2].id == "radarfree", "news pages: " .. #ns.Wizard.pages)
         ns.Wizard.frame.tiles[1]:GetScript("OnClick")(ns.Wizard.frame.tiles[1])
         ns.Wizard:Finish()
         SlashCmdList.FOREVERQOLPANEL("reset")

@@ -2,7 +2,7 @@ local ADDON, ns = ...
 
 ns.name = ADDON
 ns.title = "Forever QoL Panel"
-ns.VERSION = "1.8.1"   -- the setup wizard shows the pages of features newer than the last version seen
+ns.VERSION = "1.8.2"   -- the setup wizard shows the pages of features newer than the last version seen
 ns.MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\media\\"
 
 function ns.Tex(name)
@@ -285,7 +285,8 @@ ns.defaults = {
         announceMine = true, announceGroup = true, announcePick = true, announceHide = true },   -- done quests said in the group chat   -- autoAccept: quests shared through the addon are accepted   -- Blizzard's quest tracker folds up while most of the group uses the addon   -- xpPos when the XP window is moved
     -- enemy radar (Radar.lua): sounds, the stealth warning, the list below the element; stealthPos when moved
     radar = { enabled = true, sound = "fsEnemy", stealthSound = "fsAlarm", stealthWarning = true, stealthTime = 6,
-        autoList = true, listRows = 6, timeout = 60, quietResting = true, hideEmpty = false,
+        autoList = true, listRows = 6, timeout = 30, quietResting = true, hideEmpty = false,
+        listFree = false,   -- the list placed freely with the mouse (listPos) instead of below the panel element
         bgMode = "stealth",
         targetMe = true, targetSound = "fsTarget", targetWarning = true,   -- an enemy targeting you
         levels = {},   -- enemy name -> level last read (shown when the game hides it, 10+ above you)
@@ -436,6 +437,8 @@ function ns.Refresh()
     -- questing together: its window and the group's XP (on / off, in a window of its own) follow at once
     if ns.Together and ns.Together.Changed then ns.Debug.Call("Together", ns.Together.Changed, ns.Together) end
     if ns.GroupXP and ns.GroupXP.Update then ns.Debug.Call("GroupXP", ns.GroupXP.Update, ns.GroupXP) end
+    -- the radar list: placed freely or back below the panel element at once
+    if ns.Radar and ns.Radar.UpdateList then ns.Debug.Call("Radar", ns.Radar.UpdateList, ns.Radar) end
 end
 
 ns.On("ADDON_LOADED", function(_, name)

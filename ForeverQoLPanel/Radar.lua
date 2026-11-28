@@ -153,10 +153,14 @@ function R:Expire()
     local why = {}
     for name, e in pairs(self.list) do why[name] = { src = tostring(e.src), ago = math.floor(now - (e.last or 0)) } end
     ns.Debug.Set("radarList", why)
-    local keep = db().timeout or 60
+    local keep = db().timeout or 30
     for name, e in pairs(self.list) do
         if now - (e.last or 0) > (e.test and 15 or keep) then self.list[name] = nil; gone = true
-        elseif e.targetsMe and now - (e.tmSeen or 0) > 10 then e.targetsMe = nil; gone = true end
+        else
+            if e.targetsMe and now - (e.tmSeen or 0) > 10 then e.targetsMe = nil; gone = true end
+            -- stealth is seen only when it starts (its spell): the mark goes after a while without a new sign
+            if e.stealth and now - (e.stealthAt or 0) > 20 then e.stealth = nil; gone = true end
+        end
     end
     if gone then self:Changed() end
 end
@@ -167,15 +171,15 @@ function R:Scan(unit)
     if self:PvPMode() == "stealth" then return end
     local name, class, level, full = enemyOf(unit)
     if not name then return end
-    local known = self.list[name]
     -- an enemy that has you as its target: only that warning's sound, not the "new enemy" one as well
     local aims = db().targetMe and UnitIsUnit and readable(UnitIsUnit(unit .. "target", "player"))
     self:Seen(name, class, level, nil, nil, aims)
     local e = self.list[name]
     e.full = full
     e.src = unit   -- what saw it last (debug data)
-    -- a new sighting goes to the group and guild, if sharing is on
-    if not known then self:Share(e) end
+    -- a sighting (mouse over, target, nameplate) goes to the group and guild, if sharing is on; while the enemy stays
+    -- in sight now and then again (Share keeps it from going out too often)
+    self:Share(e)
     if aims then self:TargetsMe(e) end
 end
 
@@ -242,11 +246,36 @@ function R:ListFrame()
     f:SetFrameLevel(60)
     f:SetSize(200, 40)
     f:SetScript("OnSizeChanged", function(s) ns.UI.Skin(s) end)
+    -- setting listFree: dragged with the mouse anywhere (not in a fight: its rows are protected buttons)
+    f:SetMovable(true)
+    f:SetClampedToScreen(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", function(s) R:StartDrag() end)
+    f:SetScript("OnDragStop", function(s) R:StopDrag() end)
     f.rows = {}
     f.more = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     f:Hide()
     self.frame = f
     return f
+end
+
+function R:StartDrag()
+    local f = self.frame
+    if not (f and db().listFree) or (InCombatLockdown and InCombatLockdown()) then return end
+    f.dragging = true
+    f:StartMoving()
+end
+
+function R:StopDrag()
+    local f = self.frame
+    if not (f and f.dragging) then return end
+    f.dragging = false
+    f:StopMovingOrSizing()
+    -- our setting says where it stands, not the game's memory of moved frames
+    if f.SetUserPlaced then pcall(f.SetUserPlaced, f, false) end
+    local l, t = f:GetLeft(), f:GetTop()
+    if l and t then db().listPos = { l, t } end
 end
 
 -- each row is a secure button that targets its enemy (/targetexact): the game lets addons target only that way, and
@@ -279,15 +308,43 @@ local function row(f, i)
     r.aim:SetPoint("RIGHT", r.stealth, "LEFT", -2, 0)
     r.aim:SetTexture("Interface\\Icons\\Ability_Hunter_SniperShot")
     r.aim:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    -- dragging a row moves the whole list (setting listFree); a click still targets
+    r:RegisterForDrag("LeftButton")
+    r:SetScript("OnDragStart", function() R:StartDrag() end)
+    r:SetScript("OnDragStop", function() R:StopDrag() end)
     f.rows[i] = r
     return r
 end
 
 -- shown below the element (above it with the panel at the bottom) while there are enemies and it opens by itself,
 -- or while the mouse holds it open; at most listRows rows, the rest as "+n more"
+-- in a fight the rows (secure buttons) keep their place and enemy, but what they show still follows: level, the
+-- stealth and "targets you" marks, an enemy gone from the list greyed
+function R:RefreshRows()
+    local f = self.frame
+    if not (f and f:IsShown()) then return end
+    for _, r in ipairs(f.rows) do
+        if r:IsShown() and r.enemy then
+            local e = self.list[r.enemy]
+            r.stealth:SetShown(e and e.stealth and true or false)
+            r.aim:SetShown(e and e.targetsMe and true or false)
+            r.name:SetAlpha(e and 1 or 0.4)
+            if e then
+                local text, lvl = R.LevelText(e)
+                r.level:SetText(text)
+                r.level:SetTextColor(R.LevelColor(lvl))
+            end
+        end
+    end
+end
+
 function R:UpdateList()
-    -- rows (secure buttons) cannot change in combat: after the fight
-    if InCombatLockdown and InCombatLockdown() then self.listPending = true return end
+    -- rows (secure buttons) cannot change in combat: after the fight; until then only what they show
+    if InCombatLockdown and InCombatLockdown() then
+        self.listPending = true
+        self:RefreshRows()
+        return
+    end
     self.listPending = false
     local f = self:ListFrame()
     local d = db()
@@ -296,7 +353,9 @@ function R:UpdateList()
     local open = self.pinned or (d.autoList and not self.dismissed)
     local onPanel = cell and cell:IsVisible() and ns.Elements:Shown("radar")
     -- the test shows the list even without the element on the panel (below the stealth warning's place then)
-    local wanted = #list > 0 and open and (onPanel or self.testing)
+    -- placed freely, it shows without the element on the panel too
+    local free = d.listFree
+    local wanted = #list > 0 and open and (onPanel or free or self.testing)
     if not wanted then f:Hide() return end
     local maxRows = d.listRows or 6
     local n = math.min(#list, maxRows)
@@ -313,6 +372,8 @@ function R:UpdateList()
         r.stealth:SetShown(e.stealth and true or false)
         r.aim:SetShown(e.targetsMe and true or false)
         r:SetAttribute("macrotext", "/targetexact " .. e.name)
+        r.enemy = e.name
+        r.name:SetAlpha(1)
         r:ClearAllPoints()
         r:SetPoint("TOPLEFT", 12, -10 - (i - 1) * ROW_H)
         r:SetPoint("RIGHT", -12, 0)
@@ -327,8 +388,12 @@ function R:UpdateList()
     f.more:SetShown(extra > 0)
     f:SetSize(w, 20 + n * ROW_H + (extra > 0 and 14 or 0))
     ns.UI.Skin(f)
+    if f.dragging then f:Show() return end
     f:ClearAllPoints()
-    if not onPanel then f:SetPoint("TOP", self:StealthFrame(), "BOTTOM", 0, -8)
+    local pos = d.listPos
+    if free and pos then f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", pos[1], pos[2])
+    elseif free and not onPanel then f:SetPoint("TOP", UIParent, "TOP", 0, -160)
+    elseif not onPanel then f:SetPoint("TOP", self:StealthFrame(), "BOTTOM", 0, -8)
     elseif ns.db.panel.position == "bottom" then f:SetPoint("BOTTOM", cell, "TOP", 0, 6)
     else f:SetPoint("TOP", cell, "BOTTOM", 0, -6) end
     f:Show()
@@ -367,7 +432,8 @@ function R:Share(e, flags)
     flags = flags or ""
     if not (d.shareSend or d.shareSpy) or e.test then return end
     local now, key = GetTime(), e.name .. flags
-    if sent[key] and now - sent[key] < (flags == "" and 300 or 60) then return end
+    -- again while still seen, often enough to keep the enemy in the others' lists (they drop it after 30 seconds)
+    if sent[key] and now - sent[key] < (flags == "" and 20 or 60) then return end
     sent[key] = now
     local level = e.level and e.level > 0 and e.level or ""
     local zone = GetZoneText and GetZoneText() or ""
@@ -536,12 +602,32 @@ function R:SetTarget(kind, name, show)
     if name then b:SetAttribute("macrotext", "/targetexact " .. name) end
     local f = self.alerts[kind]
     if show and f then
+        -- over the warning, but not anchored to it: a protected button anchored to a frame makes the game protect
+        -- that frame too, and then the warning could not be hidden in a fight
+        local cx, cy = f:GetCenter()
         b:ClearAllPoints()
-        b:SetAllPoints(f)
+        if cx and cy then
+            b:SetPoint("CENTER", UIParent, "BOTTOMLEFT", cx, cy)
+            b:SetSize(f:GetWidth(), f:GetHeight())
+        else
+            b:SetPoint("CENTER", UIParent, "TOP", 0, KINDS[kind].y)
+            b:SetSize(360, 44)
+        end
         b:Show()
     else
         b:Hide()
     end
+end
+
+-- the warning goes away (after its time, or what was left over from a fight)
+function R:HideAlert(kind)
+    local f = self.alerts[kind]
+    if f then
+        f.pulse:Stop()
+        f:SetAlpha(0)
+        pcall(f.Hide, f)
+    end
+    self:SetTarget(kind, nil, false)
 end
 
 function R:ShowStealth(e) return self:ShowAlert(e, "stealth") end
@@ -549,7 +635,6 @@ function R:ShowStealth(e) return self:ShowAlert(e, "stealth") end
 function R:ShowAlert(e, kind)
     local f = self:AlertFrame(kind)
     local k = KINDS[kind]
-    self:SetTarget(kind, e.name, true)
     local col = e.class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[e.class]
     local name = col and col.colorStr and ("|c" .. col.colorStr .. e.name .. "|r") or e.name
     -- the level after the name, in its difficulty colour ("36+" when at least, "??" when unknown)
@@ -558,12 +643,15 @@ function R:ShowAlert(e, kind)
     name = name .. " " .. string.format("|cff%02x%02x%02x", cr * 255, cg * 255, cb * 255) .. "(" .. text .. ")|r"
     f.text:SetText(ns.L[k.text]:format(name))
     fit(f)
+    f:SetAlpha(1)
     f:Show()
+    -- the button over it once its size is known (fit)
+    self:SetTarget(kind, e.name, true)
     if ns.db.panel.animations ~= false then f.pulse:Play() end
     local secs = db().stealthTime or 6
     self.until_[kind] = GetTime() + secs
     C_Timer.After(secs + 0.05, function()
-        if GetTime() >= (R.until_[kind] or 0) and not R.moving then f.pulse:Stop(); f:Hide(); R:SetTarget(kind, nil, false) end
+        if GetTime() >= (R.until_[kind] or 0) and not R.moving then R:HideAlert(kind) end
     end)
 end
 
@@ -577,9 +665,10 @@ function R:SetMoving(on)
             f.text:SetText(ns.L[k.text]:format(ns.L[k.title]))
             fit(f)
             f.pulse:Stop()
+            f:SetAlpha(1)
             f:Show()
         elseif GetTime() >= (self.until_[kind] or 0) then
-            f:Hide()
+            self:HideAlert(kind)
         end
     end
 end
@@ -693,6 +782,11 @@ ns.OnLogin(function()
     if (d.soundsV or 0) < 2 then d.sound, d.stealthSound = "fsEnemy", "fsAlarm" end
     if (d.soundsV or 0) < 3 then d.targetSound = "fsTarget" end
     d.soundsV = 3
+    -- 1.8.2: enemies stay 30 seconds in the list by default (was 60); a time of your own stays
+    if not d.timeoutV then
+        if d.timeout == 60 then d.timeout = 30 end
+        d.timeoutV = 1
+    end
     if not ns.Warnings.SOUNDS[d.sound or ""] and d.sound ~= "none" then d.sound = "fsEnemy" end
     if not ns.Warnings.SOUNDS[d.stealthSound or ""] and d.stealthSound ~= "none" then d.stealthSound = "fsAlarm" end
     pcall(ns.On, "NAME_PLATE_UNIT_ADDED", function(_, unit)
@@ -719,6 +813,10 @@ ns.OnLogin(function()
         for kind, pend in pairs(R.pending) do
             local f = R.alerts[kind]
             R:SetTarget(kind, pend[1], f and f:IsShown() and not R.moving)
+        end
+        -- a warning whose time ran out in the fight: away now
+        for kind, f in pairs(R.alerts) do
+            if f:IsShown() and not R.moving and GetTime() >= (R.until_[kind] or 0) then R:HideAlert(kind) end
         end
     end)
     -- the key binding's names in the game's key binding window

@@ -249,6 +249,9 @@ local PAGES = {
     { id = "lootclass", icon = "Interface\\Icons\\INV_Misc_Bag_10_Blue", since = "1.8.0", title = "SEC_LOOTOPT", text = "WZ_LOOTCLASS_TEXT", controls = {
         { "check", "OPT_LO_UPGRADE", lo, "upgrade" },
     } },
+    { id = "radarfree", icon = "Interface\\Icons\\INV_Misc_Spyglass_01", since = "1.8.2", title = "WZ_RADARFREE", text = "WZ_RADARFREE_TEXT", controls = {
+        { "check", "OPT_RADAR_LISTFREE", function() return ns.db.radar end, "listFree" },
+    } },
     { id = "togetherchat", icon = "Interface\\Icons\\INV_Letter_15", since = "1.8.1", title = "WZ_TOGCHAT", text = "WZ_TOGCHAT_TEXT", controls = {
         { "check", "OPT_TOG_ANNMINE", function() return ns.db.together end, "announceMine" },
         { "check", "OPT_TOG_ANNGROUP", function() return ns.db.together end, "announceGroup" },

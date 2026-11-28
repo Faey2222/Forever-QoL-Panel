@@ -665,6 +665,11 @@ local PAGES = {
             check(L.OPT_RADAR_AUTOLIST, L.OPT_RADAR_AUTOLIST_TIP, radar, "autoList", Rd),
             slider(L.OPT_RADAR_ROWS, nil, "listRows", 3, 20, 1, "", Rd, radar),
             check(L.OPT_RADAR_HIDEEMPTY, nil, radar, "hideEmpty", Rd),
+            check(L.OPT_RADAR_LISTFREE, L.OPT_RADAR_LISTFREE_TIP, radar, "listFree", Rd),
+            buttons(L.OPT_POS_RESET, nil, { { L.OPT_WARN_RESET_BTN, function()
+                ns.db.radar.listPos = nil
+                ns.Radar:UpdateList()
+            end } }, Rd),
         }
     end },
     { group = "NAV_NOTICES", icon = "Interface\\Icons\\INV_Misc_Coin_02", title = "SEC_LOOTTEXT",
