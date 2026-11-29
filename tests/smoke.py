@@ -357,6 +357,15 @@ end
 -- questing together: the group's quests over our channel, what someone lacks, the quests actually worked on
 do
     local T = ns.Together
+    -- changes in a burst are drawn once (the mock keeps the timer: nothing drawn yet, one timer waiting)
+    local drawn, realNow = 0, T.ChangedNow
+    T.ChangedNow = function(self) drawn = drawn + 1 end
+    T.immediate, T.changedPending = nil, false
+    for _ = 1, 5 do T:Changed() end
+    assert(drawn == 0 and T.changedPending, "changes not gathered")
+    T.ChangedNow, T.changedPending = realNow, false
+    -- the rest of the test looks at the window right away
+    T.immediate = true
     local realIG, realUN, realUC, realLeader = IsInGroup, UnitName, UnitClass, UnitIsGroupLeader
     IsInGroup = function() return true end
     UnitName = function(u) if u == "party1" then return "Partner" end return realUN(u) end
@@ -377,6 +386,30 @@ do
     ns.Comm:Received("FQP", "Q|100|0|2/8", "PARTY", "Partner")
     local missing = T:Missing()
     assert(#missing == 1 and missing[1].id == 200 and missing[1].missing[1] == "Partner", "missing quest for the partner")
+    -- fallback: the check matches -> nothing asked; it differs -> the partner alone is asked again
+    T.askedOne = {}
+    T:OnBeat("Partner", T.Digest({ [100] = { done = false, prog = "2/8" } }))
+    assert(not T.askedOne.Partner and T.members.Partner.beat, "a matching check asked again")
+    T:OnBeat("Partner", T.Digest({ [100] = { done = false, prog = "3/8" } }))
+    assert(T.askedOne.Partner, "a differing check was not asked again")
+    -- a full list (Z ... E) drops what is no longer in it
+    ns.Comm:Received("FQP", "Q|300|0|0/5", "PARTY", "Partner")
+    ns.Comm:Received("FQP", "Z", "PARTY", "Partner")
+    ns.Comm:Received("FQP", "B|100:0:2/8", "PARTY", "Partner")
+    ns.Comm:Received("FQP", "E", "PARTY", "Partner")
+    assert(T.members.Partner.quests[100] and not T.members.Partner.quests[300] and not T.members.Partner.sync, "full list")
+    -- no answer after the group was asked: silent, greyed, not counted as a holder
+    T.askedAt = GetTime() - 20
+    ns.Comm.seen.Partner = GetTime() - 30
+    assert(T:StaleReason("Partner") == "silent", "silent member not noticed")
+    assert(#T:LiveHolders(100) == 1 and #T:Holders(100) == 2, "a silent member still holds a quest")
+    local rn, rs = T:RowNote("Partner")
+    assert(rn == ns.L.TOG_SILENT and rs, "silent note")
+    ForeverQoLPanelDB.together.window = true
+    T:UpdateWindow()
+    ns.Comm:Received("FQP", "C|0-0", "PARTY", "Partner")
+    assert(T:StaleReason("Partner") == nil, "an answer did not end silent")
+    T.askedAt, T.askedOne, T.members.Partner.beat = nil, {}, nil
     -- sharing: the game says the partner already has it -> no longer offered
     ERR_QUEST_PUSH_ONQUEST_S = "%s hat diese Quest bereits."
     ERR_QUEST_PUSH_INVALID_S = "%s kann diese Quest nicht annehmen."
@@ -1408,9 +1441,9 @@ for i = 1, #ns.Options.PAGES do
         for _ = 1, 30 do ns.Wizard:Go(1) end
         assert(ForeverQoLPanelDB.wizard == ns.VERSION, "wizard not finished")
         ForeverQoLPanelDB.wizard = "0.1.0"; ns.Wizard:Open(false)
-        assert(#ns.Wizard.pages == 43, "update pages: " .. #ns.Wizard.pages)
+        assert(#ns.Wizard.pages == 44, "update pages: " .. #ns.Wizard.pages)
         for i = 1, 8 do ns.Wizard:Jump(i) end
-        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 2 and ns.Wizard.pages[2].id == "radarfade", "news pages: " .. #ns.Wizard.pages)
+        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 2 and ns.Wizard.pages[2].id == "togethersync", "news pages: " .. #ns.Wizard.pages)
         ns.Wizard.frame.tiles[1]:GetScript("OnClick")(ns.Wizard.frame.tiles[1])
         ns.Wizard:Finish()
         SlashCmdList.FOREVERQOLPANEL("reset")

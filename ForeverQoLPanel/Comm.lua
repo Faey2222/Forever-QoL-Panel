@@ -55,7 +55,7 @@ function C:Send(kind, ...) return self:SendTo(C.Targets(), kind, ...) end
 function C:SendGroup(kind, ...) return self:SendTo(C.GroupTargets(), kind, ...) end
 -- what questing together sends: nothing of it while its test runs (made-up quests must not reach the real group)
 C.TOGETHER = { Q = true, R = true, H = true, P = true, A = true, Y = true, U = true, N = true, D = true, T = true,
-    K = true, B = true, X = true }
+    K = true, B = true, X = true, C = true, Z = true, E = true }
 
 function C:SendTo(targets, kind, ...)
     if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return end
@@ -96,11 +96,13 @@ function C:Received(prefix, message, channel, sender)
     local first = not C.seen[baseName(sender)]
     C.seen[baseName(sender)] = GetTime()
     if first and ns.Together and ns.Together.Changed then ns.Debug.Call("Comm", ns.Together.Changed, ns.Together) end
+    if not first and ns.Together and ns.Together.Heard then ns.Together:Heard(baseName(sender)) end
     local log = C.recvLog
     log[#log + 1] = date("%H:%M:%S") .. " " .. tostring(sender) .. " " .. tostring(channel) .. " " .. tostring(kind)
     if #log > 15 then table.remove(log, 1) end
     ns.Debug.Set("commReceived", log)
-    if kind == "Y" and GetTime() - (C.lastHello or 0) > 5 then
+    -- (a "Y" for one member only - Y|name - is answered by that member alone)
+    if kind == "Y" and (rest == "" or rest == me()) and GetTime() - (C.lastHello or 0) > 5 then
         C.lastHello = GetTime()
         C:SendGroup("I")   -- "here I am": the asker learns of us even if we have nothing else to say
     end

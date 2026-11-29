@@ -249,6 +249,7 @@ local PAGES = {
     { id = "lootclass", icon = "Interface\\Icons\\INV_Misc_Bag_10_Blue", since = "1.8.0", title = "SEC_LOOTOPT", text = "WZ_LOOTCLASS_TEXT", controls = {
         { "check", "OPT_LO_UPGRADE", lo, "upgrade" },
     } },
+    { id = "togethersync", icon = "Interface\\Icons\\INV_Misc_PocketWatch_01", since = "1.8.5", title = "WZ_TOGSYNC", text = "WZ_TOGSYNC_TEXT", controls = {} },
     { id = "radarfade", icon = "Interface\\Icons\\Ability_Hunter_EagleEye", since = "1.8.4", title = "WZ_RADARFADE", text = "WZ_RADARFADE_TEXT", controls = {} },
     { id = "radarfree", icon = "Interface\\Icons\\INV_Misc_Spyglass_01", since = "1.8.2", title = "WZ_RADARFREE", text = "WZ_RADARFREE_TEXT", controls = {
         { "check", "OPT_RADAR_LISTFREE", function() return ns.db.radar end, "listFree" },

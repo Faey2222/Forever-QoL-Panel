@@ -471,9 +471,19 @@ function R:UpdateList()
     -- placed freely, it shows without the element on the panel too
     local free = d.listFree
     local wanted = #list > 0 and open and (onPanel or free or self.testing)
-    if not wanted then f:Hide() return end
+    if not wanted then f:Hide(); f.sig = nil return end
     local maxRows = d.listRows or 6
     local n = math.min(#list, maxRows)
+    -- nothing changed since the last time (this runs every second): the list stays as it is
+    local parts = { tostring(free), tostring(onPanel), #list, maxRows, ns.language or "" }
+    for i = 1, n do
+        local e = list[i]
+        parts[#parts + 1] = table.concat({ e.name, e.full or "", e.class or "", R.Group(e), R.LevelText(e),
+            e.stealth and 1 or 0, e.targetsMe and 1 or 0, R.InSight(e) and 1 or 0 }, ":")
+    end
+    local sig = table.concat(parts, "|")
+    if f:IsShown() and sig == f.sig and not f.dragging then return end
+    f.sig = sig
     local w = 210
     -- each group (dangerous, near, seen, reported only) under a small heading with a fine line beside it
     f.seps, f.heads = f.seps or {}, f.heads or {}
@@ -1007,7 +1017,7 @@ ns.OnLogin(function()
     pcall(ns.On, "UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
         if type(unit) == "string" then ns.Debug.Call("Radar", R.Cast, R, unit, spellID) end
     end)
-    C_Timer.NewTicker(SCAN, function() ns.Debug.Call("Radar", R.ScanAll, R) end)
+    C_Timer.NewTicker(SCAN, function() ns.Debug.Call("Radar:ScanAll", R.ScanAll, R) end)
     if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then pcall(C_ChatInfo.RegisterAddonMessagePrefix, PREFIX) end
     pcall(ns.On, "CHAT_MSG_ADDON", function(_, prefix, message, channel, sender)
         ns.Debug.Call("Radar", R.Received, R, prefix, message, channel, sender)

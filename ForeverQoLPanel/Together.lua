@@ -164,6 +164,15 @@ function T:Holders(id)
     return out
 end
 
+-- the holders who still answer (see StaleReason): only they tell whether a quest is done or turned in by all
+function T:LiveHolders(id)
+    local out = {}
+    for _, h in ipairs(self:Holders(id)) do
+        if h.self or not self:StaleReason(h.name) then out[#out + 1] = h end
+    end
+    return out
+end
+
 -- progress on a quest while grouped: active, if at least two hold it
 function T:Progressed(id)
     if not self.InGroup() then return end
@@ -179,7 +188,8 @@ end
 function T:CheckDone(id)
     local st = state()
     if not st.active[id] then return end
-    local holders = self:Holders(id)
+    -- members without an answer (offline, silent) count no more: a quest folds when everyone else has turned it in
+    local holders = self:LiveHolders(id)
     if #holders == 0 then
         st.active[id] = nil
         st.finished[id] = true
@@ -311,7 +321,7 @@ function T:StartWatch(id)
     self.watch[id] = w
     C_Timer.After(self.testing and 5 or T.TURNIN_SECS, function()
         if self.watch[id] ~= w or w.acked then return end
-        if #self:Holders(id) > 0 then ns.Debug.Call("Together", self.Alarm, self, id) else self.watch[id] = nil end
+        if #self:LiveHolders(id) > 0 then ns.Debug.Call("Together", self.Alarm, self, id) else self.watch[id] = nil end
     end)
 end
 
@@ -397,6 +407,8 @@ function T:SendAll(force)
     self.lastAll = now
     -- bundled: several quests per message (B|id:done:progress;id:done:progress...), so a full log arrives in a
     -- few messages instead of one per quest
+    -- framed by Z (a full list follows) and E (that was all): quests missing from it are gone from the log
+    ns.Comm:SendGroup("Z")
     local chunk = {}
     local size = 0
     for id, q in pairs(self.mine) do
@@ -409,6 +421,24 @@ function T:SendAll(force)
         size = size + #part + 1
     end
     if #chunk > 0 then ns.Comm:SendGroup("B", table.concat(chunk, ";")) end
+    ns.Comm:SendGroup("E")
+end
+
+-- a full list begins (Z) and ends (E): what was not in it is gone (a lost "R" no longer leaves a quest behind)
+function T:OnFullStart(sender)
+    local m = self.members[sender] or { quests = {} }
+    self.members[sender] = m
+    m.sync = {}
+end
+
+function T:OnFullEnd(sender)
+    local m = self.members[sender]
+    if not (m and m.sync) then return end
+    local gone = {}
+    for id in pairs(m.quests) do if not m.sync[id] then gone[#gone + 1] = id end end
+    m.sync = nil
+    for _, id in ipairs(gone) do m.quests[id] = nil; self:CheckDone(id) end
+    if #gone > 0 then self:Changed() end
 end
 
 -- a bundle of quests (see SendAll)
@@ -432,6 +462,7 @@ function T:OnQuest(sender, id, done, prog)
     local o = m.quests[id]
     local q = { done = done, prog = prog }
     m.quests[id] = q
+    if m.sync then m.sync[id] = true end
     if o and amount(prog, done) > amount(o.prog, o.done) then self:Progressed(id) end
     self:CheckDone(id)
     self:Changed()
@@ -632,6 +663,10 @@ T.turnedIn = {}   -- name -> { [id] = true }
 function T:OnTurnedIn(name, id)
     self.turnedIn[name] = self.turnedIn[name] or {}
     self.turnedIn[name][id] = true
+    -- turned in: no longer in their log, even if the message saying so ("R") gets lost
+    local m = self.members[name]
+    if m and m.quests[id] then m.quests[id] = nil end
+    self:CheckDone(id)
     self:Changed()
 end
 
@@ -710,6 +745,109 @@ function T:AcceptConfirm(_, title)
         ConfirmAcceptQuest()
         if StaticPopup_Hide then StaticPopup_Hide("QUEST_ACCEPT") end
     end
+end
+
+-- When messages go missing ----------------------------------------------------------------------------------
+-- Every minute each member sends a short check of its quest list (C|digest). If it no longer matches what we have of
+-- them (a message got lost), their full list is asked for again (Y|name), which replaces the old one (Z ... E). A
+-- member who is offline, gave no answer when the group was asked, or whose check stopped coming has "no answer": the
+-- row is greyed with a note, and they are left out when telling whether a quest is done or turned in by everyone.
+T.HEARTBEAT = 60
+T.SILENT = 150
+
+-- a short fingerprint of a quest list (the same on both sides: id, done, progress)
+function T.Digest(quests)
+    local ids = {}
+    for id in pairs(quests or {}) do
+        if type(id) == "number" and id < ns.Comm.TEST_IDS then ids[#ids + 1] = id end
+    end
+    table.sort(ids)
+    local h = 0
+    for _, id in ipairs(ids) do
+        local q = quests[id]
+        local s = id .. ":" .. (q.done and 1 or 0) .. ":" .. (tostring(q.prog or ""):gsub("[|:;/]", ""))
+        for i = 1, #s do h = (h * 31 + s:byte(i)) % 2147483629 end
+    end
+    return #ids .. "-" .. h
+end
+
+-- why a member's data may be out of date: "offline", "silent" (no answer), or nil
+function T:StaleReason(name)
+    if name == me() then return nil end
+    if self.testing and name == T.TEST_NAME then return T.testStale end
+    local unit = self.Roster()[name]
+    if unit and unit ~= "test" and UnitIsConnected and readable(UnitIsConnected(unit)) == false then return "offline" end
+    local m = self.members[name]
+    if not m then return nil end
+    local now, seen = GetTime(), ns.Comm.seen[name] or 0
+    if self.askedAt and now - self.askedAt > 10 and seen < self.askedAt then return "silent" end
+    if m.beat and now - seen > T.SILENT then return "silent" end
+    return nil
+end
+
+function T:SendBeat()
+    if self.InGroup() then ns.Comm:SendGroup("C", T.Digest(self.mine)) end
+end
+
+-- the group is asked for everything (the first ask of a burst counts: who has not answered 10 s later is silent)
+function T:AskAll()
+    local now = GetTime()
+    if not self.askedAt or now - self.askedAt > 8 then self.askedAt = now end
+    ns.Comm:SendGroup("Y")
+end
+
+function T:OnBeat(sender, digest)
+    local m = self.members[sender]
+    if m then m.beat = GetTime() end
+    if digest == T.Digest(m and m.quests) then return end
+    self.askedOne = self.askedOne or {}
+    if GetTime() - (self.askedOne[sender] or -60) < 30 then return end
+    self.askedOne[sender] = GetTime()
+    ns.Comm:SendGroup("Y", sender)
+end
+
+-- who has no answer changed: the window and what is done looked at again
+function T:Recheck()
+    local sig = {}
+    for name in pairs(self.Roster()) do
+        local r = self:StaleReason(name)
+        if r then sig[#sig + 1] = name .. "=" .. r end
+    end
+    table.sort(sig)
+    sig = table.concat(sig, ",")
+    if sig == (self.staleSig or "") then return end
+    self.staleSig = sig
+    for id in pairs(state().active) do self:CheckDone(id) end
+    self:Changed()
+end
+
+-- a message came from them: if they had no answer, they have now
+function T:Heard(name)
+    if self.staleSig and self.staleSig ~= "" and self.staleSig:find(name, 1, true) then self:Recheck() end
+end
+
+-- every ten seconds while grouped: who has no answer; every minute our check, and the silent ones asked again
+function T:Health()
+    if self.testing or not (db().enabled and self.InGroup()) then return end
+    local now = GetTime()
+    if now - (self.lastBeat or 0) >= T.HEARTBEAT then
+        self.lastBeat = now
+        self:SendBeat()
+        for name in pairs(self.members) do
+            if self:StaleReason(name) == "silent" then ns.Comm:SendGroup("Y", name) end
+        end
+    end
+    self:Recheck()
+end
+
+-- the note behind a member's name: no answer, else too far away (nil: none)
+function T:RowNote(name)
+    if name == me() then return nil end
+    local stale = self:StaleReason(name)
+    if stale == "offline" then return ns.L.TOG_OFFLINE, true end
+    if stale then return ns.L.TOG_SILENT, true end
+    if T.FarAway(name) then return ns.L.TOG_TOO_FAR, false end
+    return nil
 end
 
 -- members without the addon: nothing known about their quests
@@ -1189,10 +1327,11 @@ function T:UpdateRange()
     for _, b in pairs(f.blocks) do
         for _, r in ipairs(b.rows) do
             if r.member and r.name:IsShown() then
-                local far = r.member ~= me() and T.FarAway(r.member)
-                local a = far and 0.45 or 1
+                local note = self:RowNote(r.member)
+                local a = note and 0.45 or 1
                 r.name:SetAlpha(a); r.icon:SetAlpha(a); r.prog:SetAlpha(a)
-                r.far:SetShown(far and true or false)
+                if note then r.far:SetText(note) end
+                r.far:SetShown(note and true or false)
             else
                 r.far:Hide()
             end
@@ -1442,6 +1581,12 @@ function T:UpdateWindow()
             elseif not q then text = "|cff9d9d9d" .. ns.L.TOG_LACKS .. "|r"
             elseif q.done then text = "|cff20ff20" .. ns.L.TOG_DONE .. "|r"
             else text = (q.prog or ""):gsub(",", "  ·  ") end
+            -- no answer from them: what we have may be old, so it is grey with a "?"
+            local note, stale = self:RowNote(name)
+            if stale and known and text ~= "" then
+                text = "|cff9d9d9d" .. text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") .. " ?|r"
+            end
+            r.far:SetText(note or ns.L.TOG_TOO_FAR)
             -- new progress: the row lights up
             if b.lastProg[name] and b.lastProg[name] ~= text and not b.new then flash(r.flash, 0.35, 1.2) end
             b.lastProg[name] = text
@@ -1531,10 +1676,23 @@ function T:Fold(id, finished)
     end)
 end
 
+-- Something changed: the window, the panel element and Blizzard's tracker follow. Gathered: messages from the group
+-- come in bursts (a bundle of quests, XP and bags at a level up), and drawing everything for each of them cost up to
+-- 60 ms at once - now it is drawn once, a tenth of a second after the first change. (immediate: at once, for tests)
 function T:Changed()
+    if self.immediate then return self:ChangedNow() end
+    if self.changedPending then return end
+    self.changedPending = true
+    C_Timer.After(0.1, function()
+        T.changedPending = false
+        ns.Debug.Call("Together:Changed", T.ChangedNow, T)
+    end)
+end
+
+function T:ChangedNow()
     if ns.Elements and ns.Elements.UpdateTexts then ns.Elements:UpdateTexts() end
-    ns.Debug.Call("Together", T.UpdateWindow, T)
-    ns.Debug.Call("Together", T.CheckTracker, T)
+    ns.Debug.Call("Together:Window", T.UpdateWindow, T)
+    ns.Debug.Call("Together:Tracker", T.CheckTracker, T)
 end
 
 -- Blizzard's quest tracker ---------------------------------------------------------------------------------------
@@ -1786,7 +1944,7 @@ function T:RosterChanged()
     for name in pairs(self.members) do if not roster[name] then self.members[name] = nil end end
     for name in pairs(self.blocked) do if not roster[name] then self.blocked[name] = nil end end
     for name in pairs(self.turnedIn) do if not roster[name] then self.turnedIn[name] = nil end end
-    ns.Comm:SendGroup("Y")
+    self:AskAll()
     self:SendAll()
     self:Changed()
 end
@@ -1800,7 +1958,14 @@ ns.OnLogin(function()
     ns.Comm:On("R", function(f, _, sender) local id = tonumber(f[1]); if id then T:OnRemoved(sender, id) end end)
     ns.Comm:On("H", function(f, _, sender) local id = tonumber(f[1]); if id then T:OnHidden(sender, id) end end)
     -- asked for everything (someone joined or logged in): answered always, even right after our own SendAll
-    ns.Comm:On("Y", function() if db().enabled then T:SendAll(true); T:SendActive() end end)
+    -- Y|name: only that member is asked (their list no longer matched); everything and our check go back
+    ns.Comm:On("Y", function(f)
+        if not db().enabled or (f[1] and f[1] ~= "" and f[1] ~= me()) then return end
+        T:SendAll(true); T:SendActive(); T:SendBeat()
+    end)
+    ns.Comm:On("C", function(f, _, sender) if db().enabled then T:OnBeat(sender, f[1]) end end)
+    ns.Comm:On("Z", function(_, _, sender) if db().enabled then T:OnFullStart(sender) end end)
+    ns.Comm:On("E", function(_, _, sender) if db().enabled then T:OnFullEnd(sender) end end)
     ns.Comm:On("P", function(f, _, sender) local id = tonumber(f[1]); if id then T:OnPicked(sender, id) end end)
     ns.Comm:On("A", function(f, _, sender) T:OnActive(sender, f[1]) end)
     ns.Comm:On("U", function(f, _, sender) local id = tonumber(f[1]); if id then T:OnShare(sender, id, f[2]) end end)
@@ -1850,6 +2015,9 @@ ns.OnLogin(function()
     end)
     pcall(ns.On, "QUEST_LOG_UPDATE", function() if db().enabled then scanSoon() end end)
     pcall(ns.On, "PLAYER_REGEN_ENABLED", function() if T.trackerPending then ns.Debug.Call("Together", T.CheckTracker, T) end end)
+    if C_Timer.NewTicker then
+        T.healthTicker = C_Timer.NewTicker(10, function() ns.Debug.Call("Together:Health", T.Health, T) end)
+    end
     pcall(ns.On, "GROUP_ROSTER_UPDATE", function() C_Timer.After(1, function() ns.Debug.Call("Together", T.RosterChanged, T) end) end)
     -- soon after logging in: your log read again (it may not have been there at once) and the group asked
     C_Timer.After(2, function()

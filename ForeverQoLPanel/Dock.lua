@@ -180,10 +180,10 @@ function Dock:Init()
         ns.Debug.Call("Hearth", ns.Elements.DescribeHearth, ns.Elements)
     end)
     self.lastHover = GetTime()
-    C_Timer.NewTicker(0.1, function() self:CheckHover() end)
+    C_Timer.NewTicker(0.1, function() ns.Debug.Call("Dock:Hover", self.CheckHover, self) end)
     C_Timer.NewTicker(1, function()
-        ns.Elements:UpdateTexts()
-        self:Relayout()
+        ns.Debug.Call("Elements:UpdateTexts", ns.Elements.UpdateTexts, ns.Elements)
+        ns.Debug.Call("Dock:Relayout", self.Relayout, self)
     end)
 end
 

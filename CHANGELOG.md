@@ -1,10 +1,11 @@
-### Forever QoL Panel 1.8.4 – Enemy radar: nearest first
+### Forever QoL Panel 1.8.5 – Questing together: reliable progress
 
 #### New
-- **Enemy radar list:** the nearest enemies are on top now (after the stealthed ones and those targeting you), as far as the game tells: within reach, with a nameplate, seen just now, seen earlier – each group under a small heading in its own colour; placed freely, the list gets a title band with the number of enemies. The game gives no exact distance to enemies, so these are rough steps; in a fight the order catches up afterwards
-- **Enemy radar list:** enemies only reported by your group (never seen by you) are faded
+- **Questing together:** every minute the addon checks whether everyone's quest progress is still up to date and fetches it again if a message got lost; a full list now also removes quests that are gone from a member's log
+- **Questing together:** members who are offline or no longer answer are greyed out with a note ("offline", "no answer") and a "?" behind their progress
 
 #### Fixes
-- **Enemy radar – targeting enemies reported by your group:** their whole name is taken over now (it was ignored when the enemy was known by the first name only), so a click targets them; without a last name the game's loose search by the first name is tried as well
+- **Questing together:** a quest now folds away once everyone has turned it in, even if a member's data is outdated or the message about it got lost (it could stay in the window until hidden by hand)
+- **Performance:** fewer short stutters in a group – messages from the others are now gathered and the window is redrawn once instead of for every message; the enemy radar list and the group's bag display only redraw when something changed
 
 Ideas, wishes or bugs? Let us know on CurseForge or GitHub.

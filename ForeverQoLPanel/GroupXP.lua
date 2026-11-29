@@ -82,6 +82,9 @@ end
 function G:InventoryChanged()
     local free, all = G.Bags()
     local now = tostring(free) .. "/" .. tostring(all) .. "/" .. G.Ammo()
+    -- bag events come often (loot, every arrow shot): the windows are drawn again only when a number changed
+    if now == self.shownInv then return end
+    self.shownInv = now
     if now ~= self.sentInv then self:Send() end
     self:Update()
 end
@@ -428,7 +431,12 @@ ns.OnLogin(function()
     ns.Comm:On("X", function(f, _, sender) if db().enabled then G:OnXP(sender, f) end end)
     -- asked for everything (a new member): our XP too
     local prevY = ns.Comm.handlers.Y
-    ns.Comm:On("Y", function(...) if prevY then prevY(...) end; G:Send(true) end)
+    ns.Comm:On("Y", function(f, ...)
+        if prevY then prevY(f, ...) end
+        -- Y|name asks that member alone
+        if f and f[1] and f[1] ~= "" and f[1] ~= (UnitName("player")) then return end
+        G:Send(true)
+    end)
     for _, ev in ipairs({ "PLAYER_XP_UPDATE", "PLAYER_LEVEL_UP", "UPDATE_EXHAUSTION" }) do
         pcall(ns.On, ev, function() G:Send(); G:Update() end)
     end
@@ -450,5 +458,5 @@ ns.OnLogin(function()
         end)
     end)
     -- the quest window changes: the separate XP window hanging below it follows
-    hooksecurefunc(ns.Together, "Changed", function() if db().xpSeparate and not db().xpPos then G:Update() end end)
+    hooksecurefunc(ns.Together, "ChangedNow", function() if db().xpSeparate and not db().xpPos then G:Update() end end)
 end)

@@ -2,7 +2,7 @@ local ADDON, ns = ...
 
 ns.name = ADDON
 ns.title = "Forever QoL Panel"
-ns.VERSION = "1.8.4"   -- the setup wizard shows the pages of features newer than the last version seen
+ns.VERSION = "1.8.5"   -- the setup wizard shows the pages of features newer than the last version seen
 ns.MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\media\\"
 
 function ns.Tex(name)
@@ -321,7 +321,10 @@ bus:SetScript("OnEvent", function(_, event, ...)
     local list = handlers[event]
     if not list then return end
     for i = 1, #list do
-        local ok, err = pcall(list[i], event, ...)
+        -- timed per event in the development copy (Debug.lua)
+        local ok, err
+        if ns.Debug and ns.Debug.timing then ok, err = ns.Debug.Timed("event " .. event, list[i], event, ...)
+        else ok, err = pcall(list[i], event, ...) end
         if not ok then geterrorhandler()(err) end
     end
 end)
