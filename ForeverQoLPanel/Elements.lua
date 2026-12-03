@@ -543,7 +543,11 @@ local function coordText()
     return x and fmt("%.1f, %.1f", x, y) or "-"
 end
 
-local function openMap() if ToggleWorldMap then ToggleWorldMap() end end
+-- the map opens through the secure cover on the cell (see E.COVERS); this is only reached without it (in combat the
+-- cover is hidden): the map is then not opened by addon code, which would taint it
+local function openMap()
+    print("|cffffd100" .. ns.title .. "|r: " .. L.MAP_USE_KEY)
+end
 
 def("zone", {
     icon = "Interface\\Icons\\INV_Misc_Map_01",
@@ -717,7 +721,7 @@ def("together", {
         -- missing, but the game lets none of them be shared
         if #missing > 0 then return "|cffa0a0a0" .. L.TOG_MISSING_N:format(#missing) .. "|r" end
         local active = 0
-        for id in pairs((ns.db.together.state or {}).active or {}) do active = active + 1 end
+        for id in pairs((ns.db.together.state or {}).active or {}) do if T:Shown(id) then active = active + 1 end end
         return active > 0 and L.TOG_ACTIVE_N:format(active) or ("|cff20ff20" .. L.TOG_SAME .. "|r")
     end,
     pulse = function()
@@ -1058,10 +1062,22 @@ local function flash(c)
     tween(c.glow, 0.35, 0, 0.9, function(v) c.glow:SetAlpha(v) end)
 end
 
--- Hearthstone: using an item needs a secure button. It is not a child of the panel (that would lock the panel's
--- movement in combat); it lies on top of the cell, follows it out of combat and is hidden in combat.
-function E:CreateHearthButton()
-    local ok, b = pcall(CreateFrame, "Button", "ForeverQoLPanelHearthButton", UIParent, "SecureActionButtonTemplate")
+-- Secure covers: the hearthstone (using an item) and the map (opened by addon code, the map's pins would be tainted
+-- for the rest of the session, and the game then blocks them, even when the map is opened with M) need a secure
+-- button. It is not a child of the panel (that would lock the panel's movement in combat); it lies on top of the
+-- cell, follows it out of combat and is hidden in combat.
+E.covers = {}
+E.COVERS = {
+    hearth = function() return "/use item:" .. HEARTHSTONE end,
+    zone = function() return "/run ToggleWorldMap()" end,
+    coords = function() return "/run ToggleWorldMap()" end,
+}
+
+function E:CreateCover(key)
+    local cell = self.cells[key]
+    if not cell then return end
+    local name = key == "hearth" and "ForeverQoLPanelHearthButton" or ("ForeverQoLPanelCover_" .. key)
+    local ok, b = pcall(CreateFrame, "Button", name, UIParent, "SecureActionButtonTemplate")
     if not ok or not b then return end
     b:SetFrameStrata("MEDIUM")
     b:SetFrameLevel(40)
@@ -1069,8 +1085,7 @@ function E:CreateHearthButton()
     b:RegisterForClicks("AnyUp", "AnyDown")
     b:RegisterForDrag("LeftButton")
     b:SetAttribute("type1", "macro")
-    b:SetAttribute("macrotext1", "/use item:" .. HEARTHSTONE)
-    local cell = self.cells.hearth
+    b:SetAttribute("macrotext1", E.COVERS[key]())
     b:SetScript("OnEnter", function() showTip(cell); hover(cell, true) end)
     b:SetScript("OnLeave", function() GameTooltip:Hide(); hover(cell, false) end)
     b:SetScript("PostClick", function(_, button, down)
@@ -1081,8 +1096,13 @@ function E:CreateHearthButton()
     b:SetScript("OnDragStart", function() E:StartDrag(cell) end)
     b:SetScript("OnDragStop", function() E:StopDrag() end)
     b:Hide()
-    self.hearthButton = b
-    ns.On("PLAYER_REGEN_DISABLED", function() b:Hide() end)
+    self.covers[key] = b
+    if key == "hearth" then self.hearthButton = b end
+end
+
+function E:CreateHearthButton()
+    for key in pairs(E.COVERS) do self:CreateCover(key) end
+    ns.On("PLAYER_REGEN_DISABLED", function() for _, b in pairs(E.covers) do b:Hide() end end)
     ns.On("PLAYER_REGEN_ENABLED", function() E:PlaceHearthButton() end)
 end
 
@@ -1095,19 +1115,22 @@ function E:DescribeHearth()
         count = ns.ItemCount(6948) })
 end
 
+-- every cover onto its cell (out of combat)
 function E:PlaceHearthButton()
-    local b, cell = self.hearthButton, self.cells.hearth
-    if not b or InCombatLockdown() then return end
-    local l, t = cell:GetLeft(), cell:GetTop()
-    if not cell:IsVisible() or not l or not ns.db.panel.items.hearth or (ns.Dock.band and ns.Dock.band:GetAlpha() < 0.5) then
-        b:Hide()
-        return
+    if InCombatLockdown() then return end
+    for key, b in pairs(self.covers) do
+        local cell = self.cells[key]
+        local l, t = cell:GetLeft(), cell:GetTop()
+        if not cell:IsVisible() or not l or not ns.db.panel.items[key] or (ns.Dock.band and ns.Dock.band:GetAlpha() < 0.5) then
+            b:Hide()
+        else
+            local s = cell:GetEffectiveScale() / UIParent:GetEffectiveScale()
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l * s, t * s)
+            b:SetSize(cell:GetWidth() * s, cell:GetHeight() * s)
+            b:Show()
+        end
     end
-    local s = cell:GetEffectiveScale() / UIParent:GetEffectiveScale()
-    b:ClearAllPoints()
-    b:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l * s, t * s)
-    b:SetSize(cell:GetWidth() * s, cell:GetHeight() * s)
-    b:Show()
 end
 
 function E:Build(parent)

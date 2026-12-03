@@ -447,12 +447,20 @@ do
     T:UpdateWindow()
     local mb = ForeverQoLPanelTogether.missBtn
     assert(mb:IsShown() and tostring(mb.badge.text:GetText()) == "1", "missing button: " .. tostring(mb.badge.text:GetText()))
-    -- a quest's title opens it in the quest log (here: the plain way, the mock knows no quest window)
-    local opened, realTQL = false, ToggleQuestLog
-    ToggleQuestLog = function() opened = true end
+    -- a quest's title opens its details window - never the map (addon code would taint the map's pins)
+    local shown, mapped = nil, false
+    local realQMF = QuestMapFrame_OpenToQuestDetails
+    QuestMapFrame_OpenToQuestDetails = function() mapped = true end
+    QuestLogPopupDetailFrame = CreateFrame("Frame")
+    QuestLogPopupDetailFrame:Hide()
+    QuestLogPopupDetailFrame_Show = function(arg)
+        if arg == 200 then shown = arg; QuestLogPopupDetailFrame.questID = 200; QuestLogPopupDetailFrame:Show() end
+    end
     T.OpenQuest(200)
-    assert(opened, "quest log not opened")
-    ToggleQuestLog = realTQL
+    assert(shown == 200 and not mapped, "quest details not opened (or the map was)")
+    QuestLogPopupDetailFrame, QuestLogPopupDetailFrame_Show, QuestMapFrame_OpenToQuestDetails = nil, nil, realQMF
+    -- the map opens through a secure cover on the zone cell, never by addon code
+    assert(ns.Elements.covers.zone and ns.Elements.covers.zone:GetAttribute("macrotext1") == "/run ToggleWorldMap()", "map cover")
     -- the partner turned quest 200 in already: "turned in", not offered to share
     ns.Comm:Received("FQP", "D|200", "PARTY", "Partner")
     assert(#T:Missing() == 0, "a quest the partner turned in is still offered")
@@ -491,6 +499,12 @@ do
     ns.Comm:Received("FQP", "Q|100|1|8/8", "PARTY", "Partner")
     local st = ForeverQoLPanelDB.together.state
     assert(st.active[100] and st.allDone[100], "done by all: gone before turning in")
+    -- a moment later it folds out of the window (still followed for the turn-in reminder)
+    T:Tuck(100)
+    assert(st.tucked[100] and not T:Shown(100) and st.active[100], "done by all: not folded away")
+    T.watch[100] = { alarm = true }
+    assert(T:Shown(100), "the turn-in reminder does not bring it back")
+    T.watch[100] = nil
     assert(played[1] and played[1]:find("questdone", 1, true), "no sound when all are done")
     -- my own quest got done in a group: said in the group chat (a moment later; the mock keeps the timer), once
     assert(T.announced.mine[100], "own completed quest not announced")

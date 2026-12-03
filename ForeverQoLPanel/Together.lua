@@ -194,6 +194,7 @@ function T:CheckDone(id)
         st.active[id] = nil
         st.finished[id] = true
         if st.allDone then st.allDone[id] = nil end
+        if st.tucked then st.tucked[id] = nil end
         self:StopAlarm(id, true)
         self:Fold(id, true)
         return
@@ -206,6 +207,14 @@ function T:CheckDone(id)
         self:AllDone(id)
     elseif not all then
         st.allDone[id] = nil
+        if st.tucked and st.tucked[id] then st.tucked[id] = nil; self:Changed() end
+    elseif not (st.tucked and st.tucked[id]) and not self.tuckPending[id] then
+        -- done by all already (before a /reload, or before this version): folds away as well
+        self.tuckPending[id] = true
+        C_Timer.After(self.testing and 2 or T.TUCK_SECS, function()
+            T.tuckPending[id] = nil
+            ns.Debug.Call("Together", T.Tuck, T, id)
+        end)
     end
 end
 
@@ -213,11 +222,33 @@ local function play(file)
     if PlaySoundFile then pcall(PlaySoundFile, ns.MEDIA .. "sounds\\" .. file .. ".ogg", "Master") end
 end
 
+-- Done by all: it glows, then folds out of the window (the turn-in watch goes on: if only some turn it in, it comes
+-- back with the red reminder). T.TUCK_SECS after the glow; kept in st.tucked over a /reload.
+T.TUCK_SECS = 4
+T.tuckPending = {}
 function T:AllDone(id)
     if db().soundAllDone then play("questdone") end
     local b = self.frame and self.frame.blocks[id]
     if b and self.Glow then self.Glow(b, 0.5, 2) end
     self:AnnounceGroup(id)
+    C_Timer.After(self.testing and 2 or T.TUCK_SECS, function() ns.Debug.Call("Together", T.Tuck, T, id) end)
+end
+
+function T:Tuck(id)
+    local st = state()
+    if not (st.active[id] and st.allDone and st.allDone[id]) then return end
+    st.tucked = st.tucked or {}
+    st.tucked[id] = true
+    self:Fold(id, true)
+end
+
+-- a quest shown in the window: active, not hidden, not folded away as done by all (unless the reminder is up)
+function T:Shown(id)
+    local st = state()
+    if not st.active[id] or st.hidden[id] then return false end
+    local w = self.watch[id]
+    if st.tucked and st.tucked[id] and not (w and w.alarm) then return false end
+    return true
 end
 
 -- Said in the group chat (options announceMine, announceGroup), in the addon's language, with a link to the quest:
@@ -1195,11 +1226,20 @@ function T.OpenQuest(id)
     end
     local QL = C_QuestLog
     local function note(way) ns.Debug.Set("openQuest", way) end
-    if QuestMapFrame_OpenToQuestDetails then
-        if pcall(QuestMapFrame_OpenToQuestDetails, id) then note("map") return end
-    end
     local index = QL and QL.GetLogIndexForQuestID and readable(QL.GetLogIndexForQuestID(id))
     if not index and GetQuestLogIndexByID then index = readable(GetQuestLogIndexByID(id)) end
+    -- Newer clients: the quest's own details window, not the map. The map must never be opened by addon code: its
+    -- pins would stay tainted for the session and the game then blocks them (even when the map is opened with M).
+    -- The function takes the log index in some clients and the quest id in others: whichever shows this quest.
+    local popup = rawget(_G, "QuestLogPopupDetailFrame")
+    if popup and QuestLogPopupDetailFrame_Show and not InCombatLockdown() then
+        for _, arg in ipairs({ index or false, id }) do
+            if arg and pcall(QuestLogPopupDetailFrame_Show, arg) and popup:IsShown()
+                and (popup.questID == nil or popup.questID == id) then
+                note("popup " .. tostring(arg)) return
+            end
+        end
+    end
     local frame = rawget(_G, "QuestLogFrame")
     if index and frame and QuestLog_SetSelection then
         if not frame:IsShown() then
@@ -1210,8 +1250,9 @@ function T.OpenQuest(id)
         note("questlog " .. index)
         return
     end
+    -- else (the quest log lives in the map): only selected, opened with the game's key
     if QL and QL.SetSelectedQuest then pcall(QL.SetSelectedQuest, id) end
-    if ToggleQuestLog then pcall(ToggleQuestLog) note("toggle") return end
+    print("|cffffd100" .. ns.title .. "|r: " .. ns.L.MAP_USE_KEY_QUEST)
     note("none")
 end
 
@@ -1533,7 +1574,7 @@ function T:UpdateWindow()
     if not (d.enabled and d.window and self.InGroup()) then f:Hide() return end
     local st = state()
     local ids = {}
-    for id in pairs(st.active) do if not st.hidden[id] then ids[#ids + 1] = id end end
+    for id in pairs(st.active) do if self:Shown(id) and not (f.blocks[id] and f.blocks[id].folding) then ids[#ids + 1] = id end end
     for id, b in pairs(f.blocks) do if b.folding then ids[#ids + 1] = id end end
     local missing = self:Missing()
     local xpList = ns.GroupXP and not d.xpSeparate and ns.GroupXP:List()
