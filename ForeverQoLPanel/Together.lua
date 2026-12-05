@@ -1528,6 +1528,9 @@ end
 -- window can still move in combat), clicked: the game's own code opens the quest log at this quest.
 function T:CoverTitle(b, id)
     if InCombatLockdown() then return false end
+    -- the game's own button opens the quest log (see ns.OpenerMacro); without one: the details window or a hint
+    local macro, opener = ns.OpenerMacro("quests")
+    if not macro then return false end
     local c = self.titleCover
     if not c then
         local ok, btn = pcall(CreateFrame, "Button", "ForeverQoLPanelQuestCover", UIParent, "SecureActionButtonTemplate")
@@ -1543,7 +1546,7 @@ function T:CoverTitle(b, id)
             if s.block then s.block.title:SetTextColor(T.TitleColor(s.id)) end
             if not InCombatLockdown() then s:Hide() end
         end)
-        c:SetScript("PostClick", function(s, _, down) if not down then GameTooltip:Hide(); ns.Debug.Set("openQuest", "cover " .. tostring(s.id)) end end)
+        c:SetScript("PostClick", function(s, _, down) if not down then GameTooltip:Hide(); ns.Debug.Set("openQuest", "cover " .. tostring(s.id) .. " via " .. tostring(s.opener)) end end)
         -- the window still moves by its titles (own window)
         c:SetScript("OnDragStart", function() local f = T.frame; local fn = f and f:GetScript("OnDragStart"); if fn then fn(f) end end)
         c:SetScript("OnDragStop", function(s)
@@ -1559,8 +1562,10 @@ function T:CoverTitle(b, id)
     if not (l and t) then return false end
     local sc = btn:GetEffectiveScale() / UIParent:GetEffectiveScale()
     c.block, c.id = b, id
-    -- the quest log at this quest, by the game's own code; selected first, so the plain quest log shows it too
-    c:SetAttribute("macrotext1", ("/run C_QuestLog.SetSelectedQuest(%d) if QuestMapFrame_OpenToQuestDetails then QuestMapFrame_OpenToQuestDetails(%d) else ToggleQuestLog() end"):format(id, id))
+    -- the quest is selected first (the game's state, not its code), then the game's button opens the quest log
+    if C_QuestLog and C_QuestLog.SetSelectedQuest then pcall(C_QuestLog.SetSelectedQuest, id) end
+    c:SetAttribute("macrotext1", macro)
+    c.opener = opener
     c:ClearAllPoints()
     c:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l * sc, t * sc)
     c:SetSize(btn:GetWidth() * sc, btn:GetHeight() * sc)

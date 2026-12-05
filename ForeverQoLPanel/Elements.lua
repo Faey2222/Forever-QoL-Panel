@@ -1069,8 +1069,8 @@ end
 E.covers = {}
 E.COVERS = {
     hearth = function() return "/use item:" .. HEARTHSTONE end,
-    zone = function() return "/run ToggleWorldMap()" end,
-    coords = function() return "/run ToggleWorldMap()" end,
+    zone = function() return ns.OpenerMacro("map") end,
+    coords = function() return ns.OpenerMacro("map") end,
 }
 
 function E:CreateCover(key)
@@ -1085,7 +1085,7 @@ function E:CreateCover(key)
     b:RegisterForClicks("AnyUp", "AnyDown")
     b:RegisterForDrag("LeftButton")
     b:SetAttribute("type1", "macro")
-    b:SetAttribute("macrotext1", E.COVERS[key]())
+    b:SetAttribute("macrotext1", E.COVERS[key]() or "")
     b:SetScript("OnEnter", function() showTip(cell); hover(cell, true) end)
     b:SetScript("OnLeave", function() GameTooltip:Hide(); hover(cell, false) end)
     b:SetScript("PostClick", function(_, button, down)
@@ -1121,7 +1121,10 @@ function E:PlaceHearthButton()
     for key, b in pairs(self.covers) do
         local cell = self.cells[key]
         local l, t = cell:GetLeft(), cell:GetTop()
-        if not cell:IsVisible() or not l or not ns.db.panel.items[key] or (ns.Dock.band and ns.Dock.band:GetAlpha() < 0.5) then
+        -- the game's button it clicks may come later than the panel: looked up again each time
+        local macro = E.COVERS[key]()
+        if macro and b:GetAttribute("macrotext1") ~= macro then b:SetAttribute("macrotext1", macro) end
+        if not macro or not cell:IsVisible() or not l or not ns.db.panel.items[key] or (ns.Dock.band and ns.Dock.band:GetAlpha() < 0.5) then
             b:Hide()
         else
             local s = cell:GetEffectiveScale() / UIParent:GetEffectiveScale()

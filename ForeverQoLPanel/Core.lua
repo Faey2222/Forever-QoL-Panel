@@ -2,11 +2,26 @@ local ADDON, ns = ...
 
 ns.name = ADDON
 ns.title = "Forever QoL Panel"
-ns.VERSION = "1.8.7"   -- the setup wizard shows the pages of features newer than the last version seen
+ns.VERSION = "1.8.8"   -- the setup wizard shows the pages of features newer than the last version seen
 ns.MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\media\\"
 
 function ns.Tex(name)
     return ns.MEDIA .. name .. ".tga"
+end
+
+-- The map and the quest log must only ever be opened by the game's own code: opened by addon code, the map's pins
+-- stay tainted for the session and the game blocks them (SetPassThroughButtons), even when the map is opened with M.
+-- A "/run" line in a macro counts as addon code too ("ForceTaint_Strong") - so the secure covers click one of the
+-- game's own buttons instead ("/click"), and its own code opens the map or quest log.
+local OPENERS = {
+    map = { "MiniMapWorldMapButton", "WorldMapMicroButton", "QuestLogMicroButton" },
+    quests = { "QuestLogMicroButton", "MiniMapWorldMapButton", "WorldMapMicroButton" },
+}
+function ns.OpenerMacro(kind)
+    for _, name in ipairs(OPENERS[kind] or {}) do
+        local b = rawget(_G, name)
+        if type(b) == "table" and b.Click then return "/click " .. name, name end
+    end
 end
 
 -- Secret values: Forever hides some values from addons (aura tooltips, combat data). They can be passed on, but

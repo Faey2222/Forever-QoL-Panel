@@ -518,10 +518,14 @@ do
         assert(blk, "no block for quest 200")
         if blk then
             blk.titleBtn.GetLeft = function() return 100 end; blk.titleBtn.GetTop = function() return 500 end
+            -- without one of the game's buttons to click: no cover (a /run line would taint the map)
+            blk.titleBtn:GetScript("OnEnter")(blk.titleBtn)
+            assert(not (ForeverQoLPanelQuestCover and ForeverQoLPanelQuestCover:IsShown()), "cover without a game button to click")
+            QuestLogMicroButton = CreateFrame("Button", "QuestLogMicroButton", UIParent)
             blk.titleBtn:GetScript("OnEnter")(blk.titleBtn)
             local cov = ForeverQoLPanelQuestCover
-            assert(cov and cov:IsShown() and cov:GetAttribute("type1") == "macro" and cov:GetAttribute("macrotext1"):find("QuestMapFrame_OpenToQuestDetails(200)", 1, true),
-                "no secure cover over the quest title")
+            assert(cov and cov:IsShown() and cov:GetAttribute("type1") == "macro" and cov:GetAttribute("macrotext1") == "/click QuestLogMicroButton",
+                "no secure cover over the quest title: " .. tostring(cov and cov:GetAttribute("macrotext1")))
             cov:GetScript("OnLeave")(cov)
             assert(not cov:IsShown(), "cover stays after leaving")
         end
@@ -530,7 +534,12 @@ do
     end
     QuestLogPopupDetailFrame, QuestLogPopupDetailFrame_Show, QuestMapFrame_OpenToQuestDetails = nil, nil, realQMF
     -- the map opens through a secure cover on the zone cell, never by addon code
-    assert(ns.Elements.covers.zone and ns.Elements.covers.zone:GetAttribute("macrotext1") == "/run ToggleWorldMap()", "map cover")
+    MiniMapWorldMapButton = CreateFrame("Button", "MiniMapWorldMapButton", UIParent)
+    ns.Elements:PlaceHearthButton()
+    assert(ns.Elements.covers.zone and ns.Elements.covers.zone:GetAttribute("macrotext1") == "/click MiniMapWorldMapButton", "map cover")
+    -- no "/run" in any secure macro: it counts as addon code and taints what it opens
+    for _, b in pairs(ns.Elements.covers) do assert(not tostring(b:GetAttribute("macrotext1")):find("/run", 1, true), "a cover runs Lua") end
+    MiniMapWorldMapButton, QuestLogMicroButton = nil, nil
     -- the partner turned quest 200 in already: "turned in", not offered to share
     ns.Comm:Received("FQP", "D|200", "PARTY", "Partner")
     assert(#T:Missing() == 0, "a quest the partner turned in is still offered")
