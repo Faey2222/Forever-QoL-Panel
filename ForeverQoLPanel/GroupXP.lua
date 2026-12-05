@@ -18,6 +18,11 @@ local function me() return (UnitName("player")) end
 G.members = {}   -- name -> { level, xp, max, rested }
 
 local ROW, BAR, BARY, SIDE, PAD, TOP, W = 40, 10, 22, 8, 14, 34, 260   -- BARY: the bar's top; SIDE: room for the caps
+-- a row at the highest level (no bar); the room for the percentage right of the bar; the middle of the name line
+local ROW_MAX, PCT_W, LINE_Y = 22, 34, -10
+local INV_ICON = 14   -- the bag and ammunition icons
+-- at the highest level there is no XP to show: the row keeps only its name, bags and ammunition
+function G.Maxed(e) return (tonumber(e.level) or 0) >= ((GetMaxPlayerLevel and GetMaxPlayerLevel()) or 60) end
 
 local function mine()
     local maxed = ns.XP.AtMaxLevel and ns.XP.AtMaxLevel()
@@ -126,26 +131,35 @@ local function row(host, i)
     if r then return r end
     r = CreateFrame("Frame", nil, host)
     r:SetHeight(ROW)
-    r.icon = r:CreateTexture(nil, "ARTWORK")
-    r.icon:SetSize(14, 14)
-    r.icon:SetPoint("TOPLEFT", 0, -2)
+    -- "Name (level)" on the left, free bag slots and (hunters) ammunition at the far right
     r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    r.name:SetPoint("LEFT", r.icon, "RIGHT", 5, 0)
-    r.info = r:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    r.info:SetPoint("TOPRIGHT", 0, -3)
-    -- free bag slots and (hunters) ammunition, left of the level
+    r.name:SetPoint("LEFT", r, "TOPLEFT", SIDE - 2, LINE_Y)
+    -- each an icon in the panel's icon look (round with its ring, square or plain) and its number beside it
+    local function iconOf(tex)
+        local fr = CreateFrame("Frame", nil, r)
+        fr:SetSize(INV_ICON, INV_ICON)
+        fr.icon = fr:CreateTexture(nil, "ARTWORK")
+        fr.icon:SetAllPoints()
+        fr.ring = fr:CreateTexture(nil, "OVERLAY")
+        fr.tex = tex
+        return fr
+    end
     r.ammo = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    r.ammo:SetPoint("RIGHT", r.info, "LEFT", -10, 0)
+    r.ammoIco = iconOf("Interface\\Icons\\INV_Ammo_Arrow_02")
     r.bags = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    r.bags:SetPoint("RIGHT", r.ammo, "LEFT", -8, 0)
-    r.name:SetPoint("RIGHT", r.bags, "LEFT", -6, 0)
+    r.bagsIco = iconOf("Interface\\Icons\\INV_Misc_Bag_08")
+    -- the percentage right beside the bar
+    r.pct = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.pct:SetJustifyH("LEFT")
     r.name:SetJustifyH("LEFT")
     r.name:SetWordWrap(false)
     -- the bar, in the XP bar's art (ground, rested part, fill, ticks) with the panel's bar border around it
     r.bar = CreateFrame("Frame", nil, r)
     r.bar:SetPoint("TOPLEFT", SIDE, -BARY)
-    r.bar:SetPoint("RIGHT", -SIDE, 0)
+    r.bar:SetPoint("RIGHT", -SIDE - PCT_W, 0)
     r.bar:SetHeight(BAR)
+    -- right beside the bar's end cap, in the middle of its height
+    r.pct:SetPoint("LEFT", r.bar, "RIGHT", SIDE + 2, 0)
     r.rim = CreateFrame("Frame", nil, r)
     r.rim:SetAllPoints()
     r.rim:SetFrameLevel(r:GetFrameLevel() + 5)
@@ -199,8 +213,6 @@ local function setBar(r, share, rest, width)
     end)
 end
 
-local BAG_ICON = "|TInterface\\Icons\\INV_Misc_Bag_08:12:12:0:0:64:64:5:59:5:59|t"
-local AMMO_ICON = "|TInterface\\Icons\\INV_Ammo_Arrow_02:12:12:0:0:64:64:5:59:5:59|t"
 
 -- low ammunition glows red up and down (nothing else on these numbers moves)
 local function ammoGlow(r, on)
@@ -222,28 +234,49 @@ end
 local function inventory(r, e)
     if e.free and e.slots and e.slots > 0 then
         local c = e.free == 0 and "|cffff3020" or (e.free <= 3 and "|cffffa040" or "|cffffffff")
-        r.bags:SetText(BAG_ICON .. " " .. c .. e.free .. "|r")
+        r.bags:SetText(c .. e.free .. "|r")
     else
         r.bags:SetText("")
     end
     local low = e.ammo and e.ammo >= 0 and e.ammo < G.LOW_AMMO
     if e.ammo and e.ammo >= 0 then
-        r.ammo:SetText(AMMO_ICON .. " " .. (low and "|cffff3020" or "|cffffffff") .. e.ammo .. "|r")
+        r.ammo:SetText((low and "|cffff3020" or "|cffffffff") .. e.ammo .. "|r")
     else
         r.ammo:SetText("")
     end
     ammoGlow(r, low)
 end
 
--- The name in the room the row leaves it: the full name if it fits, else "First L.", else cut with "…" (no line
--- break). When even that gets too tight, the ammunition and then the bag slots leave the row (the tooltip keeps them).
-local MIN_NAME = 48
+-- the right end of the name line: [icon] ammo at the far right, [icon] bags left of it; the name ends before them
+local function placeInventory(r)
+    local right, gap = nil, -2
+    for _, part in ipairs({ { r.ammo, r.ammoIco }, { r.bags, r.bagsIco } }) do
+        local fs, ico = part[1], part[2]
+        local on = (fs:GetText() or "") ~= ""
+        fs:ClearAllPoints(); ico:ClearAllPoints()
+        fs:SetShown(on); ico:SetShown(on)
+        if on then
+            if right then fs:SetPoint("RIGHT", right, "LEFT", gap, 0) else fs:SetPoint("RIGHT", r, "TOPRIGHT", gap, LINE_Y) end
+            ico:SetPoint("RIGHT", fs, "LEFT", -3, 0)
+            ns.StyleIcon(ico, ico.tex, "panel", INV_ICON)
+            right, gap = ico, -9
+        end
+    end
+    r.name:ClearAllPoints()
+    r.name:SetPoint("LEFT", r, "TOPLEFT", SIDE - 2, LINE_Y)
+    if right then r.name:SetPoint("RIGHT", right, "LEFT", -6, 0) else r.name:SetPoint("RIGHT", r, "RIGHT", -2, 0) end
+end
+
+-- "Name (level)" in the room the row leaves it: the full name if it fits, else "First L.", else cut with "…" (no
+-- line break; the level always stays). When even that gets too tight, the ammunition and then the bag slots leave
+-- the row (the tooltip keeps them).
+local MIN_NAME = 70
 local function fitName(r, e, width)
     local T = ns.Together
     local function used()
-        local w = 14 + 5 + (r.info:GetStringWidth() or 0) + 10
-        if (r.ammo:GetText() or "") ~= "" then w = w + (r.ammo:GetStringWidth() or 0) + 8 end
-        if (r.bags:GetText() or "") ~= "" then w = w + (r.bags:GetStringWidth() or 0) + 6 end
+        local w = 2 + 6 + 2
+        if (r.ammo:GetText() or "") ~= "" then w = w + (r.ammo:GetStringWidth() or 0) + INV_ICON + 3 + 9 end
+        if (r.bags:GetText() or "") ~= "" then w = w + (r.bags:GetStringWidth() or 0) + INV_ICON + 3 end
         return w
     end
     if width - used() < MIN_NAME and (r.ammo:GetText() or "") ~= "" then
@@ -251,28 +284,36 @@ local function fitName(r, e, width)
     end
     if width - used() < MIN_NAME then r.bags:SetText("") end
     local room = width - used()
-    r.name:SetText(T.ShowName(e.name, 9999))
-    if (r.name:GetStringWidth() or 0) > room then r.name:SetText(T.ShowName(e.name, 0)) end
+    local lvl = " |cffd0d0d0(" .. tostring(e.level or "?") .. ")|r"
+    r.name:SetText(T.ShowName(e.name, 9999) .. lvl)
+    if (r.name:GetStringWidth() or 0) > room then r.name:SetText(T.ShowName(e.name, 0) .. lvl) end
 end
 
 -- the rows into a frame from its top, as wide as width; returns their height
 function G:Render(host, list, width)
     local T = ns.Together
-    local bw = width - 2 * SIDE
+    local bw = width - 2 * SIDE - PCT_W
     local every = ns.db.panel.ticks or 10
+    local y = 0
     for i, e in ipairs(list) do
         local r = row(host, i)
+        local maxed = G.Maxed(e)
         r:ClearAllPoints()
-        r:SetPoint("TOPLEFT", host, "TOPLEFT", 0, -(i - 1) * ROW)
+        r:SetPoint("TOPLEFT", host, "TOPLEFT", 0, -y)
         r:SetWidth(width)
-        T.ClassIcon(r.icon, e.name)
+        r:SetHeight(maxed and ROW_MAX or ROW)
+        y = y + (maxed and ROW_MAX or ROW)
         local class = T.ClassOf(e.name)
         local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
         if c then r.name:SetTextColor(c.r, c.g, c.b) else r.name:SetTextColor(1, 1, 1) end
-        local share = math.min(1, e.xp / e.max)
-        r.info:SetText(ns.L.LEVEL_N:format(e.level) .. "  |cffffffff" .. string.format("%d %%", math.floor(share * 100 + 0.5)) .. "|r")
+        local share = math.min(1, (e.xp or 0) / math.max(1, e.max or 1))
+        r.pct:SetText(maxed and "" or string.format("%d %%", math.floor(share * 100 + 0.5)))
         inventory(r, e)
         fitName(r, e, width)
+        placeInventory(r)
+        -- the highest level: no bar (nothing to gain), its border hidden
+        r.bar:SetShown(not maxed)
+        r.rim:SetShown(not maxed)
         -- the border like the panel's XP bar, the ticks like its dividers
         ns.Dock:DrawBarBorder(r.S, r, SIDE, BARY, bw, BAR)
         for k, tk in ipairs(r.ticks) do
@@ -316,7 +357,7 @@ function G:Render(host, list, width)
         r:Show()
     end
     for i = #list + 1, #(host.xpRows or {}) do host.xpRows[i]:Hide() end
-    return #list * ROW
+    return y
 end
 
 -- the mouse over a bar: yours is the panel XP bar's tooltip, a member's the same numbers as far as they are known

@@ -501,6 +501,11 @@ local PAGES = {
                 if type(d.caps[cls]) == "table" then d.caps[cls][profile] = nil end
             end },
         }, O2)
+        -- the opening of the upgrade window: only in the development copy
+        if ns.name == "ForeverQoLPanel_Dev" then
+            list[#list + 1] = header(L.SEC_RADAR_TEST)
+            list[#list + 1] = buttons(L.OPT_LO_TEST, L.OPT_LO_TEST_TIP, { { L.OPT_RADAR_TEST, function() ns.LootOpt:TestUpgrade() end } }, O2)
+        end
         return list
     end },
     { group = "NAV_AUTOMATION", icon = "Interface\\Icons\\INV_Scroll_03", title = "SEC_GAMEPLAY",
@@ -553,23 +558,40 @@ local PAGES = {
             check(L.OPT_WARN_AMMO, L.OPT_WARN_AMMO_TIP, warnings, "ammo", { "warnings", "hunter" }),
             slider(L.OPT_WARN_AMMO_MIN, L.OPT_WARN_AMMO_MIN_TIP, "ammoMin", 100, 800, 50, "", { "warnings", "ammo", "hunter" }, warnings, true),
             sound("Ammo", { "warnings", "ammo", "hunter" }),
+            check(L.OPT_WARN_BAG, L.OPT_WARN_BAG_TIP, warnings, "bag", Wd),
+            slider(L.OPT_WARN_BAG_AT, L.OPT_WARN_BAG_AT_TIP, "bagWarnAt", 5, 30, 1, " min", { "warnings", "wbag" }, warnings, true),
+            check(L.OPT_WARN_BAG_RESTING, L.OPT_WARN_BAG_RESTING_TIP, warnings, "bagResting", { "warnings", "wbag" }, { indent = true }),
+            sound("Bag", { "warnings", "wbag" }),
+            check(L.OPT_WARN_GAMMO, L.OPT_WARN_GAMMO_TIP, warnings, "groupAmmo", Wd),
+            { type = "note", label = L.OPT_WARN_GAMMO_NOTE, indent = true },
+            slider(L.OPT_WARN_GAMMO_MIN, L.OPT_WARN_GAMMO_MIN_TIP, "groupAmmoMin", 100, 1500, 50, "", { "warnings", "wgammo" }, warnings, true),
+            sound("GroupAmmo", { "warnings", "wgammo" }),
             header(L.SEC_BEHAVIOUR),
             check(L.OPT_WARN_COMBAT, L.OPT_WARN_COMBAT_TIP, warnings, "combat", Wd),
             check(L.OPT_WARN_WINDOWS, L.OPT_WARN_WINDOWS_TIP, warnings, "hideWithWindows", Wd),
             check(L.OPT_WARN_RESTING, L.OPT_WARN_RESTING_TIP, warnings, "hideResting", Wd),
             choice(L.OPT_WARN_ANIM, L.OPT_WARN_ANIM_TIP, warnings, "anim", { { "pulse", L.ANIM_PULSE }, { "bounce", L.ANIM_BOUNCE },
-                { "flash", L.ANIM_FLASH }, { "wave", L.ANIM_WAVE }, { "none", L.NONE } }, Wd, function() ns.Warnings:PreviewAnim() end),
+                { "flash", L.ANIM_FLASH }, { "wave", L.ANIM_WAVE }, { "pop", L.ANIM_POP }, { "shake", L.ANIM_SHAKE }, { "none", L.NONE } },
+                Wd, function() ns.Warnings:Preview() end),
+            choice(L.OPT_WARN_TEXTANIM, L.OPT_WARN_TEXTANIM_TIP, warnings, "textAnim", { { "none", L.NONE }, { "wave", L.ANIM_TEXTWAVE },
+                { "pulse", L.ANIM_PULSE }, { "glow", L.ANIM_GLOW }, { "slide", L.ANIM_SLIDE } }, Wd, function() ns.Warnings:Preview() end),
             choice(L.OPT_WARN_REPEAT, L.OPT_WARN_REPEAT_TIP, warnings, "animRepeat", { { "once", L.REPEAT_ONCE },
                 { "30", L.REPEAT_HALFMIN }, { "always", L.REPEAT_ALWAYS } }, Wd, nil, true),
             header(L.SEC_LOOK),
             choice(L.OPT_WARN_SHAPE, nil, warnings, "iconShape", SHAPES(), Wd),
             slider(L.OPT_WARN_SCALE, nil, "scale", 0.5, 2, 0.05, "x", Wd, warnings),
+            color(L.OPT_WARN_TEXTCOLOR, nil, warnings, "textColor", Wd),
+            slider(L.OPT_WARN_FONTSIZE, nil, "fontSize", 10, 26, 1, "", Wd, warnings),
+            choice(L.OPT_WARN_ALIGN, L.OPT_WARN_ALIGN_TIP, warnings, "align", { { "left", L.ALIGN_LEFT }, { "center", L.ALIGN_CENTER },
+                { "right", L.ALIGN_RIGHT } }, Wd),
+            slider(L.OPT_WARN_GAP, nil, "rowGap", 0, 24, 1, " px", Wd, warnings),
+            choice(L.OPT_BTN_OUTLINE, nil, warnings, "outline", { { "none", L.NONE }, { "shadow", L.OUTLINE_SHADOW },
+                { "OUTLINE", L.OUTLINE_NORMAL }, { "THICKOUTLINE", L.OUTLINE_THICK } }, Wd),
+            choice(L.OPT_WARN_BG, L.OPT_WARN_BG_TIP, warnings, "background", { { "none", L.NONE }, { "shadow", L.WARN_BG_SHADOW } }, Wd),
+            slider(L.OPT_WARN_BG_ALPHA, nil, "backgroundAlpha", 0.2, 1, 0.05, "", { "warnings", "wbgshadow" }, warnings, true),
             buttons(L.OPT_WARN_MOVE, L.OPT_WARN_MOVE_TIP, {
                 { L.OPT_WARN_MOVE_BTN, function() ns.Mover:Toggle(true) end },
-                { L.OPT_WARN_PREVIEW_BTN, function()
-                    if not ns.Warnings.moving then ns.Warnings:SetMoving(true) end
-                    ns.Warnings:PreviewAnim()
-                end },
+                { L.OPT_WARN_PREVIEW_BTN, function() ns.Warnings:Preview() end },
                 { L.OPT_WARN_RESET_BTN, function() ns.Warnings:ResetPosition() end },
             }, Wd),
         }
@@ -584,8 +606,11 @@ local PAGES = {
             -- the window
             header(L.TOG_SEC_WINDOW),
             check(L.OPT_TOG_WINDOW, L.OPT_TOG_WINDOW_TIP, together, "window", Tg),
-            check(L.OPT_TOG_LOCKED, nil, together, "locked", Tg, { indent = true }),
-            check(L.OPT_TOG_TRACKER, L.OPT_TOG_TRACKER_TIP, together, "minimizeTracker", Tg),
+            -- where it stands: two screenshots to pick from
+            bind({ type = "pictures", label = L.OPT_TOG_PLACE, tip = L.OPT_TOG_PLACE_TIP, values = ns.Together.PlacePictures(),
+                needs = { "together", "togwin" } }, together, "place", function() ns.Together:Changed() end),
+            check(L.OPT_TOG_LOCKED, nil, together, "locked", { "together", "togwin", "togown" }, { indent = true }),
+            check(L.OPT_TOG_TRACKER, L.OPT_TOG_TRACKER_TIP, together, "minimizeTracker", { "together", "togown" }),
             buttons(L.OPT_POS_RESET, nil, { { L.OPT_WARN_RESET_BTN, function()
                 ns.db.together.pos, ns.db.together.xpPos, ns.db.together.width, ns.db.together.maxHeight = nil, nil, nil, nil
                 ns.Together:Changed()
@@ -615,6 +640,7 @@ local PAGES = {
                 { ns.Together.testing and L.TOG_TEST_STOP or L.TOG_TEST_START, function() ns.Together:Test(); O:Render(true) end },
                 { L.TOG_TEST_ADD, function() ns.Together:TestAdd() end },
                 { L.TOG_TEST_UPDATE, function() ns.Together:TestUpdate() end },
+                { L.TOG_TEST_GOAL_DONE, function() ns.Together:TestGoal() end },
                 { L.TOG_TEST_FINISH, function() ns.Together:TestFinish() end } }, Tg) or nil,
             dev and buttons(L.OPT_TOG_TEST_TURNIN, L.OPT_TOG_TEST_TURNIN_TIP, {
                 { L.TOG_TEST_PARTNER_TURNIN, function() ns.Together:TestPartnerTurnIn() end },

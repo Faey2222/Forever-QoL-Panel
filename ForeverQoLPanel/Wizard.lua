@@ -249,6 +249,29 @@ local PAGES = {
     { id = "lootclass", icon = "Interface\\Icons\\INV_Misc_Bag_10_Blue", since = "1.8.0", title = "SEC_LOOTOPT", text = "WZ_LOOTCLASS_TEXT", controls = {
         { "check", "OPT_LO_UPGRADE", lo, "upgrade" },
     } },
+    { id = "warnbag", icon = 133662, since = "1.8.7", title = "WZ_WARNBAG", text = "WZ_WARNBAG_TEXT", controls = {
+        { "check", "OPT_WARN_BAG", wn, "bag" },
+        { "slider", "OPT_WARN_BAG_AT", wn, "bagWarnAt", min = 5, max = 30, step = 1, suffix = " min" },
+        { "check", "OPT_WARN_BAG_RESTING", wn, "bagResting" },
+        { "choice", "OPT_WARN_SOUND_CAT", wn, "soundBag", SOUNDS },
+    } },
+    { id = "warngammo", icon = "Interface\\Icons\\INV_Ammo_Arrow_02", since = "1.8.7", title = "WZ_WARNGAMMO", text = "WZ_WARNGAMMO_TEXT", controls = {
+        { "check", "OPT_WARN_GAMMO", wn, "groupAmmo" },
+        { "slider", "OPT_WARN_GAMMO_MIN", wn, "groupAmmoMin", min = 100, max = 1500, step = 50 },
+        { "choice", "OPT_WARN_SOUND_CAT", wn, "soundGroupAmmo", SOUNDS },
+    } },
+    { id = "warnlook", icon = "Interface\\Icons\\INV_Misc_Note_02", since = "1.8.7", title = "WZ_WARNLOOK", text = "WZ_WARNLOOK_TEXT", controls = {
+        { "slider", "OPT_WARN_FONTSIZE", wn, "fontSize", min = 10, max = 26, step = 1 },
+        { "choice", "OPT_BTN_OUTLINE", wn, "outline", { { "none", "NONE" }, { "shadow", "OUTLINE_SHADOW" }, { "OUTLINE", "OUTLINE_NORMAL" }, { "THICKOUTLINE", "OUTLINE_THICK" } } },
+        { "choice", "OPT_WARN_BG", wn, "background", { { "none", "NONE" }, { "shadow", "WARN_BG_SHADOW" } } },
+        { "choice", "OPT_WARN_TEXTANIM", wn, "textAnim", { { "none", "NONE" }, { "wave", "ANIM_TEXTWAVE" }, { "pulse", "ANIM_PULSE" }, { "glow", "ANIM_GLOW" }, { "slide", "ANIM_SLIDE" } } },
+    } },
+    { id = "togetherplace", icon = "Interface\\Icons\\INV_Misc_Map_01", since = "1.8.7", title = "WZ_TOGPLACE", text = "WZ_TOGPLACE_TEXT", controls = {
+        { "pictures", "OPT_TOG_PLACE", function() return ns.db.together end, "place", pictures = function() return ns.Together.PlacePictures() end,
+            onChange = function() ns.Together:Changed() end },
+    } },
+    { id = "togethertodo", icon = "Interface\\Icons\\INV_Misc_Note_01", since = "1.8.7", title = "WZ_TOGTODO", text = "WZ_TOGTODO_TEXT", controls = {} },
+    { id = "togethersuggest", icon = "Interface\\Icons\\INV_Letter_16", since = "1.8.7", title = "WZ_TOGSUGGEST", text = "WZ_TOGSUGGEST_TEXT", controls = {} },
     { id = "togethersync", icon = "Interface\\Icons\\INV_Misc_PocketWatch_01", since = "1.8.5", title = "WZ_TOGSYNC", text = "WZ_TOGSYNC_TEXT", controls = {} },
     { id = "radarfade", icon = "Interface\\Icons\\Ability_Hunter_EagleEye", since = "1.8.4", title = "WZ_RADARFADE", text = "WZ_RADARFADE_TEXT", controls = {} },
     { id = "radarfree", icon = "Interface\\Icons\\INV_Misc_Spyglass_01", since = "1.8.2", title = "WZ_RADARFREE", text = "WZ_RADARFREE_TEXT", controls = {
@@ -343,8 +366,20 @@ function Wz:IsNew(page)
 end
 
 -- the page's controls as UI specs
+-- a page's text as paragraphs: a line starting with "* " is a point of a list
+local function prose(text)
+    local paras = {}
+    for line in (tostring(text or "") .. "\n"):gmatch("(.-)\n") do
+        local point = line:match("^%* (.+)")
+        if point then paras[#paras + 1] = { text = point, bullet = true }
+        elseif line:find("%S") then paras[#paras + 1] = { text = line } end
+    end
+    return { type = "prose", paras = paras }
+end
+Wz.Prose = prose
+
 local function specs(page)
-    local list = { { type = "text", label = L[page.text] } }
+    local list = { prose(L[page.text]) }
     local _, myClass = UnitClass("player")
     for _, c in ipairs(page.controls) do
         local kind, key, tbl, field = c[1], c[2], c[3], c[4]
@@ -352,12 +387,14 @@ local function specs(page)
         local s = {
             label = L[key], tip = tipOf(key), reload = c.reload,
             get = function() return tbl()[field] end,
-            set = function(v) tbl()[field] = v end,
+            set = function(v) tbl()[field] = v; if c.onChange then c.onChange(v) end end,
         }
         if kind == "check" then
             s.type = "check"
         elseif kind == "slider" then
             s.type, s.min, s.max, s.step, s.suffix = "slider", c.min, c.max, c.step, c.suffix
+        elseif kind == "pictures" then
+            s.type, s.values = "pictures", c.pictures()
         elseif kind then
             s.type = "choice"
             s.values = {}

@@ -89,8 +89,9 @@ function T.Scan()
             zone = readable(info.title)
         elseif id and id > 0 then
             local done = QL.IsComplete and readable(QL.IsComplete(id)) and true or false
+            local group = readable(info.suggestedGroup)
             out[id] = { done = done, prog = progressOf(id), title = readable(info.title), zone = zone,
-                level = readable(info.level) }
+                level = readable(info.level), elite = (type(group) == "number" and group > 1) or readable(info.isElite) and true or nil }
         end
     end
     -- quests under a folded zone header are missing from that list: the ones the others report are asked for
@@ -110,6 +111,43 @@ function T.Scan()
         end
     end
     return out
+end
+
+-- What a quest asks for, for its tooltip: the quest log's short task ("Kill 10 Kobold Vermin ...") and its goals
+-- without anyone's count ("Kobold Vermin slain", 10) - the rows only show counts like "0/5 0/10", which alone say
+-- nothing. Remembered per quest, so it stays known after turning it in. Returns summary (or nil), goals.
+T.todo = {}
+function T.WhatToDo(id)
+    local QL = C_QuestLog
+    local goals = {}
+    local objs = QL and QL.GetQuestObjectives and select(2, pcall(QL.GetQuestObjectives, id))
+    for _, o in ipairs(type(objs) == "table" and objs or {}) do
+        local text = readable(o.text)
+        if type(text) == "string" and text ~= "" then
+            local need = readable(o.numRequired)
+            -- the count at the end ("slain: 3/10") or in front ("3/10 Linen Cloth") is everyone's own: dropped
+            text = text:gsub("%s*:?%s*%d+%s*/%s*%d+%s*$", ""):gsub("^%s*%d+%s*/%s*%d+%s*", "")
+            goals[#goals + 1] = { text = text, need = type(need) == "number" and need > 1 and need or nil }
+        end
+    end
+    local summary
+    local index = QL and QL.GetLogIndexForQuestID and readable(QL.GetLogIndexForQuestID(id))
+    if not index and GetQuestLogIndexByID then index = readable(GetQuestLogIndexByID(id)) end
+    if index and index > 0 and GetQuestLogQuestText then
+        -- older clients read the selected quest: selected for a moment, then the old selection back
+        local sel = GetQuestLogSelection and GetQuestLogSelection()
+        if SelectQuestLogEntry then pcall(SelectQuestLogEntry, index) end
+        local ok, _, obj = pcall(GetQuestLogQuestText, index)
+        if SelectQuestLogEntry and sel then pcall(SelectQuestLogEntry, sel) end
+        obj = ok and readable(obj)
+        if type(obj) == "string" and obj:find("%S") then summary = obj end
+    end
+    if summary or #goals > 0 then
+        T.todo[id] = { summary = summary, goals = goals }
+    elseif T.todo[id] then
+        return T.todo[id].summary, T.todo[id].goals
+    end
+    return summary, goals
 end
 
 -- A quest's colour by how hard it is for you, as the game's quest log shows it (grey: no XP any more, green, yellow,
@@ -225,6 +263,25 @@ end
 -- Done by all: it glows, then folds out of the window (the turn-in watch goes on: if only some turn it in, it comes
 -- back with the red reminder). T.TUCK_SECS after the glow; kept in st.tucked over a /reload.
 T.TUCK_SECS = 4
+T.GOAL_FADE = 1.5   -- a goal everyone has in full: seconds it stays (glowing) before it leaves the list
+T.GOAL_FOLD = 0.45  -- and seconds it takes to fold up
+
+-- While a goal of the block glows and folds up, the window is redrawn every frame (the lines shrink, the block and
+-- the quests below it follow); it stops by itself when no goal of the block is folding any more.
+function T.GoalTicker(b)
+    if b.goalTick and b.goalTick:GetScript("OnUpdate") then return end
+    b.goalTick = b.goalTick or CreateFrame("Frame", nil, b)
+    b.goalTick:SetScript("OnUpdate", function(s)
+        local now, busy, folding = GetTime(), false, false
+        for _, at in pairs(b.goalDone or {}) do
+            local t = now - at - T.GOAL_FADE
+            if t < T.GOAL_FOLD + 0.05 then busy = true end
+            if t >= 0 and t < T.GOAL_FOLD + 0.05 then folding = true end
+        end
+        if folding and T.frame and T.frame:IsShown() then ns.Debug.Call("Together", T.UpdateWindow, T) end
+        if not busy then s:SetScript("OnUpdate", nil) end
+    end)
+end
 T.tuckPending = {}
 function T:AllDone(id)
     if db().soundAllDone then play("questdone") end
@@ -520,6 +577,8 @@ function T:Pick(id, quiet)
     if not self.Leader() then return end
     local st = state()
     st.active[id], st.hidden[id], st.finished[id] = true, nil, nil
+    if st.tucked then st.tucked[id] = nil end
+    self.suggestions[id] = nil
     ns.Comm:SendGroup("P", id)
     if not quiet and db().announcePick then
         self:Say(pick({ "TOG_ANN_PICK_A", "TOG_ANN_PICK_B" }):format(self:AddonNames(), T.QuestLink(id)))
@@ -543,6 +602,8 @@ function T:OnPicked(sender, id)
     if not fromLeader(sender) then return end
     local st = state()
     st.active[id], st.hidden[id], st.finished[id] = true, nil, nil
+    if st.tucked then st.tucked[id] = nil end
+    self.suggested[id] = nil
     self:Changed()
 end
 
@@ -593,11 +654,15 @@ function T.ByZone(list)
     return groups
 end
 
--- quests the leader may pick: everything you hold that is not shown yet
+-- Quests you may pick (leader) or suggest (others): everything you hold that is not shown yet - also quests done
+-- already (marked "done"): a hidden one can be shown again, and quests without a clear goal ("talk to ...") count
+-- as done from the start.
 function T:Pickable()
     local st, out = state(), {}
     for id, q in pairs(self.mine) do
-        if not st.active[id] and not q.done then out[#out + 1] = { id = id, title = q.title or ("#" .. id), zone = q.zone } end
+        if not st.active[id] then
+            out[#out + 1] = { id = id, title = q.title or ("#" .. id), zone = q.zone, done = q.done }
+        end
     end
     table.sort(out, function(a, b) return a.title < b.title end)
     return out
@@ -614,6 +679,55 @@ function T:Hide(id)
     self:Fold(id)
 end
 
+-- Suggestions: members who do not lead pick a quest with the "+" as well; it goes to the leader as a suggestion
+-- (G|id). The leader sees a note in the chat, the "+" lights up and lists the suggestions on top, with who made them.
+T.suggestions = {}   -- leader: [id] = { names }
+T.suggested = {}     -- others: [id] = true (suggested by you, not picked yet)
+
+function T:Suggest(id)
+    if self.Leader() then return self:Pick(id) end
+    self.suggested[id] = true
+    ns.Comm:SendGroup("G", id)
+    self:Changed()
+end
+
+function T:OnSuggest(sender, id)
+    if not self.Leader() or not self.Roster()[sender] then return end
+    local st = state()
+    if st.active[id] and self:Shown(id) then return end
+    local s = self.suggestions[id] or {}
+    for _, n in ipairs(s) do if n == sender then return end end
+    s[#s + 1] = sender
+    self.suggestions[id] = s
+    self:Changed()
+end
+
+-- the leader turns a suggestion down: gone from the list; the ones who made it learn it (J|id)
+function T:Decline(id)
+    if not self.Leader() then return end
+    self.suggestions[id] = nil
+    ns.Comm:SendGroup("J", id)
+    self:Changed()
+end
+
+function T:OnDeclined(sender, id)
+    if not fromLeader(sender) then return end
+    self.suggested[id] = nil
+    self:Changed()
+end
+
+-- the suggestions still open (not shown yet): { { id, title, names } }
+function T:Suggestions()
+    local out = {}
+    for id, names in pairs(self.suggestions) do
+        if not self:Shown(id) then
+            out[#out + 1] = { id = id, title = T.TitleOf(id), names = names }
+        end
+    end
+    table.sort(out, function(a, b) return a.title < b.title end)
+    return out
+end
+
 -- Sharing (the panel element's menu) ---------------------------------------------------------------------
 
 -- your quests that a member using the addon lacks: { { id, title, missing = { names }, pushable } }
@@ -628,7 +742,8 @@ function T:Missing()
     for id, q in pairs(self.mine) do
         local missing, unable = {}, {}
         for name, m in pairs(self.members) do
-            if roster[name] and not m.quests[id] and not q.done then
+            -- also quests done already: quests without a clear goal ("talk to ...") are done from the start
+            if roster[name] and not m.quests[id] then
                 local b = self.blocked[name] and self.blocked[name][id]
                 if self.turnedIn[name] and self.turnedIn[name][id] then b = "has" end
                 if b == "no" then unable[#unable + 1] = name
@@ -648,7 +763,7 @@ function T:Missing()
 end
 
 function T.Pushable(id)
-    if T.testing and id > 900000 then return true end
+    if T.testing then return true end
     local QL = C_QuestLog
     if QL and QL.IsPushableQuest then
         local ok, yes = pcall(QL.IsPushableQuest, id)
@@ -663,8 +778,8 @@ function T.Pushable(id)
 end
 
 function T.Share(id)
-    if T.testing and id > 900000 then
-        -- in the test every second shared quest is refused by the partner, as the game does when a quest before it
+    if T.testing then
+        -- in the test (also with your real quests: nothing is shared) every second shared quest is refused by the partner, as the game does when a quest before it
         -- is missing
         T.testShares = (T.testShares or 0) + 1
         if T.testShares % 2 == 0 then T:Refused(T.TEST_NAME, id, "no") else T:OnQuest(T.TEST_NAME, id, false, "0/10") end
@@ -900,6 +1015,23 @@ end
 -- quest unfolds and glows, a member's progress flashes, a finished or hidden quest folds away.
 
 local ROW, HEAD, PAD, W, TOP = 16, 22, 14, 300, 34
+-- in place of Blizzard's objectives (option place = "tracker"): the game's tracker look, no frame, a header bar
+local TRACK_HEAD, TRACK_INDENT, TRACK_SEC, TRACK_POI = 34, 15, 30, 31
+local TRACK_TITLE, TRACK_GAP = 17, 2   -- tracker look: where a quest's lines start under its title; space to the next quest
+function T.AsTracker() return db().place == "tracker" end
+
+-- the two places to choose from, each with a screenshot of how it looks (options and the "What's new" page)
+function T.PlacePictures()
+    local L = ns.L
+    return {
+        { "window", L.TOG_PLACE_WINDOW, tex = ns.Tex("preview-together-window"), u = 1, v = 366 / 512, aspect = 256 / 366 },
+        { "tracker", L.TOG_PLACE_TRACKER, tex = ns.Tex("preview-together-tracker"), u = 1, v = 378 / 512, aspect = 256 / 378 },
+    }
+end
+local function padX() return T.AsTracker() and 0 or PAD end
+-- tracker look: how far the game's art reaches left of its own frame (measured; ours starts there, so everything
+-- inside is placed this much further right than in the game's frame)
+local function tx() return T.trackExtra or db().trackExtra or 16 end
 local GOLD = { 0.77, 0.63, 0.43 }
 
 -- a member's class: yours, from the group's unit, the test partner's made up
@@ -1057,15 +1189,16 @@ function T:Frame()
     f:SetMovable(true)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", function(s) if not db().locked then s:StartMoving() end end)
+    f:SetScript("OnDragStart", function(s) if not db().locked and not T.AsTracker() then s:StartMoving() end end)
     f:SetScript("OnDragStop", function(s)
+        if T.AsTracker() then return end
         s:StopMovingOrSizing()
         local l, t = s:GetLeft(), s:GetTop()
         if l and t then db().pos = { l, t - UIParent:GetHeight() } end
     end)
     f:SetScript("OnSizeChanged", function(s)
-        ns.UI.Skin(s)
-        if s.content then s.content:SetWidth(math.max(10, s:GetWidth() - 2 * PAD)) end
+        if T.AsTracker() then ns.UI.Unskin(s) else ns.UI.Skin(s) end
+        if s.content then s.content:SetWidth(math.max(10, s:GetWidth() - 2 * padX())) end
     end)
     -- the title bar: a golden band fading downwards, the title in it, the buttons on the right
     f.band = f:CreateTexture(nil, "ARTWORK")
@@ -1089,8 +1222,41 @@ function T:Frame()
         function() return db().locked and ns.L.TOG_UNLOCK or ns.L.TOG_LOCK end,
         function() db().locked = not db().locked; T:UpdateLock() end)
     f.lock:SetPoint("RIGHT", f.band, "RIGHT", -6, 0)
-    f.add = iconButton(f, ICON_ADD[1], ICON_ADD[2], ICON_ADD[3], ns.L.TOG_PICK_TIP, function(b) T:PickMenu(b) end)
+    f.add = iconButton(f, ICON_ADD[1], ICON_ADD[2], ICON_ADD[3], function() return T.Leader() and ns.L.TOG_PICK_TIP or ns.L.TOG_SUGGEST_TIP end, function(b) T:PickMenu(b) end)
     f.add:SetPoint("RIGHT", f.lock, "LEFT", -GAP, 0)
+    f.add.badge = badge(f.add)
+    f.add.badge:Hide()
+    -- the header in the tracker look: the game's objective header bar, the title in its font, its fold button
+    f.thead = CreateFrame("Frame", nil, f)
+    f.thead:SetPoint("TOPLEFT", 0, 0)
+    f.thead:SetPoint("TOPRIGHT", 0, 0)
+    f.thead:SetHeight(TRACK_HEAD - 4)
+    f.thead.bg = f.thead:CreateTexture(nil, "BACKGROUND")
+    if not ns.SetAtlas(f.thead.bg, "togTrackHead", { "ui-questtracker-primary-objective-header", "Objective-Header" }) then f.thead.bg:SetColorTexture(0, 0, 0, 0.4) end
+    f.thead.bg:SetPoint("TOPLEFT", 0, 4)
+    f.thead.bg:SetHeight(40)
+    f.thead.text = f.thead:CreateFontString(nil, "OVERLAY", rawget(_G, "GameFontNormalMed2") and "GameFontNormalMed2" or "GameFontNormal")
+    f.thead.text:SetPoint("LEFT", 8, 0)
+    f.thead.toggle = CreateFrame("Button", nil, f.thead)
+    f.thead.toggle:SetSize(16, 16)
+    f.thead.toggle:SetPoint("RIGHT", -2, 0)
+    f.thead.toggle.tex = f.thead.toggle:CreateTexture(nil, "ARTWORK")
+    f.thead.toggle.tex:SetAllPoints()
+    f.thead.toggle.hl = f.thead.toggle:CreateTexture(nil, "HIGHLIGHT")
+    f.thead.toggle.hl:SetAllPoints()
+    if not ns.SetAtlas(f.thead.toggle.hl, "togTrackHl", { "ui-questtrackerbutton-red-highlight" }) then f.thead.toggle.hl:SetColorTexture(1, 1, 1, 0.15) end
+    f.thead.toggle.hl:SetBlendMode("ADD")
+    f.thead.toggle:SetScript("OnClick", function()
+        db().trackerCollapsed = not db().trackerCollapsed
+        T:UpdateWindow()
+    end)
+    f.thead.toggle:SetScript("OnEnter", function(b)
+        GameTooltip:SetOwner(b, "ANCHOR_LEFT")
+        GameTooltip:SetText(db().trackerCollapsed and ns.L.TOG_EXPAND or ns.L.TOG_COLLAPSE, 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    f.thead.toggle:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    f.thead:Hide()
     -- the quests a member lacks: a button with their number, its menu shares them (by zone)
     f.missBtn = iconButton(f, ICON_MISS[1], ICON_MISS[2], ICON_MISS[3], ns.L.TOG_MISSING_HEAD, function(b) T:MissingMenu(b) end)
     f.missBtn.badge = badge(f.missBtn)
@@ -1099,7 +1265,7 @@ function T:Frame()
     f.scroll:SetPoint("TOPLEFT", PAD, -TOP)
     f.scroll:SetPoint("BOTTOMRIGHT", -PAD, 22)   -- room below for the grip
     f.content = CreateFrame("Frame", nil, f.scroll)
-    f.content:SetSize(W - 2 * PAD, 10)
+    f.content:SetSize(W - 2 * padX(), 10)
     f.scroll:SetScrollChild(f.content)
     f.scroll:EnableMouseWheel(true)
     f.scroll:SetScript("OnMouseWheel", function(sf, delta)
@@ -1137,6 +1303,10 @@ function T:Frame()
     f.xp.host = CreateFrame("Frame", nil, f.xp)
     f.xp.host:SetPoint("TOPLEFT", 0, -20)
     f.xp.host:SetPoint("RIGHT")
+    f.xp.sec = T.SectionHeader(f.xp, "xp")
+    f.xp.sec:SetPoint("TOPLEFT", 0, 0)
+    f.xp.sec:SetPoint("TOPRIGHT", 0, 0)
+    f.qhead = T.SectionHeader(f.content, "quests")
     f.xp.line = CreateFrame("Frame", nil, f.xp)
     f.xp.line:SetPoint("BOTTOMLEFT"); f.xp.line:SetPoint("BOTTOMRIGHT"); f.xp.line:SetHeight(1)
     fadeLine(f.xp.line)
@@ -1205,11 +1375,67 @@ function T:UpdateMissingButton(f, missing, x)
     return b
 end
 
+-- A section header in the tracker look ("Quests" in the game's tracker): the secondary header art, the title, the
+-- small fold button on the right. key: the setting that folds it (db().fold[key]).
+function T.SectionHeader(parent, key)
+    local h = CreateFrame("Frame", nil, parent)
+    h:SetHeight(TRACK_SEC - 4)
+    h.bg = h:CreateTexture(nil, "BACKGROUND")
+    if not ns.SetAtlas(h.bg, "togTrackSec", { "ui-questtracker-secondary-objective-header", "Objective-Header" }) then h.bg:SetColorTexture(0, 0, 0, 0.3) end
+    h.bg:SetPoint("TOPLEFT", 0, 2)
+    h.bg:SetHeight(30)
+    h.text = h:CreateFontString(nil, "OVERLAY", rawget(_G, "GameFontNormalMed2") and "GameFontNormalMed2" or "GameFontNormal")
+    h.text:SetPoint("LEFT", 6, 0)
+    h.toggle = CreateFrame("Button", nil, h)
+    h.toggle:SetSize(16, 16)
+    h.toggle:SetPoint("RIGHT", -2, 0)
+    h.toggle.tex = h.toggle:CreateTexture(nil, "ARTWORK")
+    h.toggle.tex:SetAllPoints()
+    h.toggle.hl = h.toggle:CreateTexture(nil, "HIGHLIGHT")
+    h.toggle.hl:SetAllPoints()
+    if not ns.SetAtlas(h.toggle.hl, "togTrackSecHl", { "ui-questtrackerbutton-yellow-highlight" }) then h.toggle.hl:SetColorTexture(1, 1, 1, 0.15) end
+    h.toggle.hl:SetBlendMode("ADD")
+    h.toggle:SetScript("OnClick", function()
+        local d = db()
+        d.fold = type(d.fold) == "table" and d.fold or {}
+        d.fold[key] = not d.fold[key] or nil
+        T:UpdateWindow()
+    end)
+    function h:Update(text)
+        local folded = T.Folded(key)
+        self.text:ClearAllPoints()
+        self.text:SetPoint("LEFT", tx() + 3, 0)
+        -- as far past the frame's right as it starts left of it (the scroll area reaches out that far)
+        self.bg:SetPoint("RIGHT", self, "RIGHT", tx(), 0)
+        self.text:SetText(text)
+        local look = T:TrackerLook()
+        if look.headFont then self.text:SetFont(unpack(look.headFont)) end
+        ns.SetAtlas(self.toggle.tex, folded and "togSecExpand" or "togSecCollapse", folded and { "ui-questtrackerbutton-secondary-expand", "Objective-Tracker-Expand" }
+            or { "ui-questtrackerbutton-secondary-collapse", "Objective-Tracker-Collapse" })
+    end
+    h:Hide()
+    return h
+end
+function T.Folded(key) local f = db().fold; return type(f) == "table" and f[key] and true or false end
+
 -- the leader's "+": every quest you hold that is not shown yet
+-- (others: the same list, a click suggests the quest to the leader)
 function T:PickMenu(owner)
     if not (MenuUtil and MenuUtil.CreateContextMenu) then return end
     MenuUtil.CreateContextMenu(owner, function(_, root)
-        root:CreateTitle(ns.L.TOG_PICK)
+        local leader = T.Leader()
+        if leader then
+            local sug = T:Suggestions()
+            if #sug > 0 then
+                root:CreateTitle(ns.L.TOG_SUGGESTIONS)
+                for _, q in ipairs(sug) do
+                    root:CreateButton(T.ColoredTitle(q.id, q.title) .. "  |cff9d9d9d(" .. table.concat(q.names, ", ") .. ")|r",
+                        function() T:Pick(q.id); return T.KeepOpen() end)
+                end
+                root:CreateDivider()
+            end
+        end
+        root:CreateTitle(leader and ns.L.TOG_PICK or ns.L.TOG_SUGGEST)
         local list = T:Pickable()
         if #list == 0 then root:CreateTitle("|cff9d9d9d" .. ns.L.TOG_PICK_NONE .. "|r") end
         T.PickEntries(root, list)
@@ -1240,6 +1466,21 @@ function T.OpenQuest(id)
             end
         end
     end
+    -- Forever has the details window but not the game's function that shows it: done as that function does it
+    -- (the quest selected, the window told which quest, filled, shown as a panel)
+    if popup and not InCombatLockdown() then
+        if QL and QL.SetSelectedQuest then pcall(QL.SetSelectedQuest, id) end
+        popup.questID = id
+        local fill = rawget(_G, "QuestLogPopupDetailFrame_Update") or (popup.Update and function(full) popup:Update(full) end)
+        if fill then pcall(fill, true) end
+        if ShowUIPanel then pcall(ShowUIPanel, popup) end
+        if not popup:IsShown() then pcall(popup.Show, popup) end
+        if popup:IsShown() then
+            if PlaySound and SOUNDKIT and SOUNDKIT.IG_QUEST_LOG_OPEN then pcall(PlaySound, SOUNDKIT.IG_QUEST_LOG_OPEN) end
+            note("popup own " .. (fill and "filled" or "unfilled"))
+            return
+        end
+    end
     local frame = rawget(_G, "QuestLogFrame")
     if index and frame and QuestLog_SetSelection then
         if not frame:IsShown() then
@@ -1253,7 +1494,79 @@ function T.OpenQuest(id)
     -- else (the quest log lives in the map): only selected, opened with the game's key
     if QL and QL.SetSelectedQuest then pcall(QL.SetSelectedQuest, id) end
     print("|cffffd100" .. ns.title .. "|r: " .. ns.L.MAP_USE_KEY_QUEST)
+    -- why the details window did not open (for the debug data): is it there, what did showing it say
+    local why = { popup = popup and "yes" or "no", show = QuestLogPopupDetailFrame_Show and "yes" or "no",
+        combat = InCombatLockdown() and "yes" or "no", index = tostring(index), id = id,
+        questLogFrame = frame and "yes" or "no" }
+    if popup and QuestLogPopupDetailFrame_Show then
+        local ok, err = pcall(QuestLogPopupDetailFrame_Show, id)
+        why.try = tostring(ok) .. " " .. tostring(err) .. " shown=" .. tostring(popup:IsShown()) .. " qid=" .. tostring(popup.questID)
+    end
+    -- what the client has for it: functions named after the window, the window's own methods
+    local names = {}
+    for k, v in pairs(_G) do
+        if type(k) == "string" and type(v) == "function" and (k:find("^QuestLogPopup") or k:find("^QuestMapFrame_Open") or k:find("^QuestLog_")) then names[#names + 1] = k end
+    end
+    table.sort(names)
+    why.globals = table.concat(names, " ")
+    if popup then
+        local m = {}
+        local idx = getmetatable(popup) and getmetatable(popup).__index
+        for k, v in pairs(type(idx) == "table" and idx or {}) do if type(k) == "string" and (k:find("Quest") or k:find("Update")) then m[#m + 1] = k end end
+        for k, v in pairs(popup) do if type(k) == "string" and type(v) == "function" then m[#m + 1] = k end end
+        table.sort(m)
+        why.methods = table.concat(m, " ")
+        why.ownShown = tostring(popup:IsShown())
+    end
+    ns.Debug.Set("openQuestWhy", why)
     note("none")
+end
+
+-- The quest log lives in the map here, and the map must not be opened by addon code (its pins would stay tainted
+-- for the session, the game then blocks them). A secure button opens it instead - as the panel's zone cell does:
+-- one shared cover, laid over the title under the mouse (out of combat only; not a child of the window, so the
+-- window can still move in combat), clicked: the game's own code opens the quest log at this quest.
+function T:CoverTitle(b, id)
+    if InCombatLockdown() then return false end
+    local c = self.titleCover
+    if not c then
+        local ok, btn = pcall(CreateFrame, "Button", "ForeverQoLPanelQuestCover", UIParent, "SecureActionButtonTemplate")
+        if not ok or not btn then return false end
+        c = btn
+        c:SetFrameStrata("DIALOG")
+        c:RegisterForClicks("AnyUp", "AnyDown")
+        c:RegisterForDrag("LeftButton")
+        c:SetAttribute("type1", "macro")
+        c:SetScript("OnEnter", function(s) if s.block then s.block:TitleTip(s) end end)
+        c:SetScript("OnLeave", function(s)
+            GameTooltip:Hide()
+            if s.block then s.block.title:SetTextColor(T.TitleColor(s.id)) end
+            if not InCombatLockdown() then s:Hide() end
+        end)
+        c:SetScript("PostClick", function(s, _, down) if not down then GameTooltip:Hide(); ns.Debug.Set("openQuest", "cover " .. tostring(s.id)) end end)
+        -- the window still moves by its titles (own window)
+        c:SetScript("OnDragStart", function() local f = T.frame; local fn = f and f:GetScript("OnDragStart"); if fn then fn(f) end end)
+        c:SetScript("OnDragStop", function(s)
+            local f = T.frame; local fn = f and f:GetScript("OnDragStop"); if fn then fn(f) end
+            if not InCombatLockdown() then s:Hide() end
+        end)
+        c:Hide()
+        ns.On("PLAYER_REGEN_DISABLED", function() c:Hide() end)
+        self.titleCover = c
+    end
+    local btn = b.titleBtn
+    local l, t = btn:GetLeft(), btn:GetTop()
+    if not (l and t) then return false end
+    local sc = btn:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    c.block, c.id = b, id
+    -- the quest log at this quest, by the game's own code; selected first, so the plain quest log shows it too
+    c:SetAttribute("macrotext1", ("/run C_QuestLog.SetSelectedQuest(%d) if QuestMapFrame_OpenToQuestDetails then QuestMapFrame_OpenToQuestDetails(%d) else ToggleQuestLog() end"):format(id, id))
+    c:ClearAllPoints()
+    c:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l * sc, t * sc)
+    c:SetSize(btn:GetWidth() * sc, btn:GetHeight() * sc)
+    c:Show()
+    b:TitleTip(c)
+    return true
 end
 
 -- what a menu entry answers so the menu does not close after the click
@@ -1263,7 +1576,12 @@ function T.KeepOpen() return MenuResponse and MenuResponse.Open or nil end
 function T.PickEntries(root, list)
     for _, g in ipairs(T.ByZone(list)) do
         local sub = root:CreateButton(g.zone .. "  |cff9d9d9d(" .. #g.items .. ")|r")
-        for _, q in ipairs(g.items) do sub:CreateButton(T.ColoredTitle(q.id, q.title), function() T:Pick(q.id); return T.KeepOpen() end) end
+        for _, q in ipairs(g.items) do
+            local label = T.ColoredTitle(q.id, q.title)
+            if q.done then label = label .. "  |cff20ff20(" .. ns.L.TOG_DONE .. ")|r" end
+            if T.suggested[q.id] and not T.Leader() then label = label .. "  |cff9d9d9d(" .. ns.L.TOG_SUGGESTED_TAG .. ")|r" end
+            sub:CreateButton(label, function() T:Suggest(q.id); return T.KeepOpen() end)
+        end
     end
 end
 
@@ -1296,20 +1614,51 @@ local function block(f, id)
     b.titleBtn:SetScript("OnDragStop", function() local s = f:GetScript("OnDragStop"); if s then s(f) end end)
     b.titleBtn:SetScript("OnClick", function() T.OpenQuest(id) end)
     b.titleBtn:SetScript("OnEnter", function(s)
+        -- out of combat the secure cover lies over the title (it opens the quest log in the map); in combat the
+        -- click lands here: the details window, else a hint
+        if T.mine[id] and id < 900000 and T:CoverTitle(b, id) then return end
+        b:TitleTip(s)
+    end)
+    function b:TitleTip(owner)
         b.title:SetTextColor(1, 1, 1)
-        GameTooltip:SetOwner(s, "ANCHOR_TOPLEFT")
+        GameTooltip:SetOwner(owner, "ANCHOR_TOPLEFT")
         GameTooltip:SetText(b.title:GetText() or "", 1, 0.82, 0)
+        -- what is to be done, in words (the rows only have counts)
+        local summary, goals = T.WhatToDo(id)
+        if summary then GameTooltip:AddLine(summary, 1, 1, 1, true) end
+        if #goals > 0 then
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine(ns.L.TOG_TODO, 1, 0.82, 0)
+            for _, g in ipairs(goals) do
+                GameTooltip:AddLine("- " .. (g.need and (g.need .. " x ") or "") .. g.text, 0.9, 0.9, 0.9, true)
+            end
+        end
+        if summary or #goals > 0 then GameTooltip:AddLine(" ") end
         if T.mine[id] then
             GameTooltip:AddLine(ns.L.TOG_OPEN_QUEST, 0.82, 0.82, 0.82)
         else
             GameTooltip:AddLine(ns.L.TOG_NOT_IN_LOG, 0.82, 0.82, 0.82)
         end
         GameTooltip:Show()
-    end)
+    end
     b.titleBtn:SetScript("OnLeave", function()
         b.title:SetTextColor(T.TitleColor(id))
         GameTooltip:Hide()
     end)
+    -- the tracker look: the quest's icon in front of its title (in progress / done by everyone)
+    b.poiBase = b:CreateTexture(nil, "ARTWORK")
+    b.poiBase:SetSize(TRACK_POI, TRACK_POI)
+    b.poiBase:SetPoint("CENTER", b, "TOPLEFT", 12, -9)
+    b.poiBase:Hide()
+    b.poi = b:CreateTexture(nil, "ARTWORK", nil, 1)
+    b.poi:SetSize(TRACK_POI * 0.75, TRACK_POI * 0.75)
+    b.poi:SetPoint("CENTER", b.poiBase)
+    b.poi:Hide()
+    b.poiGlow = b:CreateTexture(nil, "ARTWORK", nil, 2)
+    b.poiGlow:SetSize(TRACK_POI * 2, TRACK_POI * 2)
+    b.poiGlow:SetPoint("CENTER", b.poiBase)
+    b.poiGlow:SetBlendMode("ADD")
+    b.poiGlow:SetAlpha(0)
     b.hide = iconButton(b, ICON_HIDE[1], ICON_HIDE[2], ICON_HIDE[3], ns.L.TOG_HIDE, function() T:Hide(id) end, 14)
     b.hide:SetPoint("TOPRIGHT", 0, -6)
     b.rows = {}
@@ -1333,6 +1682,10 @@ local function row(b, i)
     r.name:SetWordWrap(false)
     r.prog = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     r.prog:SetJustifyH("RIGHT")
+    -- the tracker look: a dash in front of each line, as the game writes objectives
+    r.dash = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.dash:SetText("-")
+    r.dash:Hide()
     r.far = b:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     r.far:SetPoint("LEFT", r.name, "RIGHT", 6, 0)
     r.far:SetText(ns.L.TOG_TOO_FAR)
@@ -1394,10 +1747,17 @@ local function flash(tex, peak, secs)
     end)
 end
 
+-- the block's glow in a colour: a plain colour as own window; in the tracker look the game's glow art, tinted
+local function glowColor(b, r, g, bl)
+    if b.trackerGlow then b.glow:SetVertexColor(r, g, bl) else b.glow:SetColorTexture(r, g, bl, 1) end
+end
+-- the additive glow art of the tracker look needs a stronger peak than the plain colour
+local function peak(b, v) return b.trackerGlow and math.min(1, v * 3) or v end
+
 -- a block's glow lit once (all done: golden)
-T.Glow = function(b, peak, secs)
-    b.glow:SetColorTexture(1, 0.82, 0.3, 1)
-    flash(b.glow, peak, secs)
+T.Glow = function(b, pk, secs)
+    glowColor(b, 1, 0.82, 0.3)
+    flash(b.glow, peak(b, pk), secs)
 end
 
 -- a block pulsing red while a quest waits for the others to turn it in (until the leader confirms)
@@ -1407,7 +1767,7 @@ local function alarmPulse(b, on)
         if b.alarming then
             b.alarmer:SetScript("OnUpdate", nil)
             b.glow:SetAlpha(0)
-            b.glow:SetColorTexture(1, 0.82, 0.3, 1)
+            glowColor(b, 1, 0.82, 0.3)
             b.alarming = false
         end
         return
@@ -1415,11 +1775,11 @@ local function alarmPulse(b, on)
     if b.alarming then return end
     b.alarming = true
     if b.glow.ticker then b.glow.ticker:SetScript("OnUpdate", nil) end
-    b.glow:SetColorTexture(0.9, 0.1, 0.05, 1)
+    glowColor(b, 0.9, 0.1, 0.05)
     local t = 0
     b.alarmer:SetScript("OnUpdate", function(_, elapsed)
         t = t + elapsed
-        b.glow:SetAlpha(0.08 + 0.32 * (0.5 + 0.5 * math.sin(t * 5)))
+        b.glow:SetAlpha(peak(b, 0.08 + 0.32 * (0.5 + 0.5 * math.sin(t * 5))))
     end)
 end
 
@@ -1478,6 +1838,93 @@ function T:ShowTurnInNote(id)
     self:LayoutNotes()
 end
 
+-- The leader's popover for suggestions (where: see T:PlacePopover), the first open suggestion with who made it, "Accept" (shown for the group) and "Decline"; more waiting: "+N more".
+local POP_W, POP_H = 250, 96
+function T:SuggestPopover()
+    local p = self.popover
+    if p then return p end
+    p = CreateFrame("Frame", "ForeverQoLPanelTogetherSuggest", UIParent, "BackdropTemplate")
+    p:SetSize(POP_W, POP_H)
+    p:SetFrameStrata("DIALOG")
+    p:SetClampedToScreen(true)
+    p.head = p:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    p.head:SetPoint("TOPLEFT", 14, -12)
+    p.head:SetPoint("RIGHT", -14, 0)
+    p.head:SetJustifyH("LEFT")
+    p.head:SetWordWrap(false)
+    p.title = p:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    p.title:SetPoint("TOPLEFT", p.head, "BOTTOMLEFT", 0, -6)
+    p.title:SetPoint("RIGHT", -14, 0)
+    p.title:SetJustifyH("LEFT")
+    p.title:SetWordWrap(false)
+    p.more = p:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    p.more:SetPoint("TOPLEFT", p.title, "BOTTOMLEFT", 0, -3)
+    p.more:SetJustifyH("LEFT")
+    p.yes = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
+    p.yes:SetSize(104, 22)
+    p.yes:SetPoint("BOTTOMLEFT", 16, 14)
+    p.yes:SetText(ns.L.TOG_ACCEPT)
+    p.yes:SetScript("OnClick", function() if p.id then T:Pick(p.id) end end)
+    p.no = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
+    p.no:SetSize(104, 22)
+    p.no:SetPoint("BOTTOMRIGHT", -16, 14)
+    p.no:SetText(ns.L.TOG_DECLINE)
+    p.no:SetScript("OnClick", function() if p.id then T:Decline(p.id) end end)
+    ns.UI.Skin(p)
+    p:Hide()
+    self.popover = p
+    return p
+end
+
+-- where the popover goes: beside the window, in the middle of its height, on the side with room for it (right or
+-- left; else above or below) - in both looks. Its own width, made for its two buttons.
+function T:PlacePopover()
+    local p, f = self.popover, self.frame
+    if not (p and p:IsShown()) then return end
+    p:ClearAllPoints()
+    p.side = nil
+    p:SetWidth(POP_W)
+    local bw = math.floor((POP_W - 2 * 16 - 10) / 2)
+    p.yes:SetWidth(bw); p.no:SetWidth(bw)
+    local l, r, t, b = f and f:IsShown() and f:GetLeft(), f and f:GetRight(), f and f:GetTop(), f and f:GetBottom()
+    if not (l and r and t and b) then
+        p:SetPoint("TOP", UIParent, "TOP", 0, -160)
+        return
+    end
+    local sc = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    l, r, t, b = l * sc, r * sc, t * sc, b * sc
+    -- in the tracker look the header art reaches past the frame's right: the popover keeps clear of it
+    local reach = T.AsTracker() and tx() or 0
+    local sw, sh, gap = UIParent:GetWidth(), UIParent:GetHeight(), 8
+    local roomR, roomL, roomU, roomD = sw - r - reach, l, sh - t, b
+    if math.max(roomR, roomL) >= POP_W + gap then
+        if roomR >= roomL then p:SetPoint("LEFT", f, "RIGHT", gap + reach, 0); p.side = "right"
+        else p:SetPoint("RIGHT", f, "LEFT", -gap, 0); p.side = "left" end
+    elseif roomU >= roomD then
+        p:SetPoint("BOTTOM", f, "TOP", 0, gap); p.side = "up"
+    else
+        p:SetPoint("TOP", f, "BOTTOM", 0, -gap); p.side = "down"
+    end
+end
+
+function T:UpdatePopover()
+    local list = self.Leader() and db().enabled and self.InGroup() and self:Suggestions() or {}
+    if #list == 0 then
+        if self.popover then self.popover:Hide(); self.popover.id = nil end
+        return
+    end
+    local p = self:SuggestPopover()
+    local q = list[1]
+    local fresh = p.id ~= q.id or not p:IsShown()
+    p.id = q.id
+    p.head:SetText(ns.L.TOG_SUGGEST_FROM:format(table.concat(q.names, ", ")))
+    p.title:SetText(T.ColoredTitle(q.id, q.title))
+    p.more:SetText(#list > 1 and ns.L.TOG_SUGGEST_MORE:format(#list - 1) or "")
+    p:Show()
+    self:PlacePopover()
+    if fresh and ns.db.panel.animations ~= false and UIFrameFadeIn then UIFrameFadeIn(p, 0.25, 0, 1) end
+end
+
 -- The notes beside the window, on the side with room (left of it when the window stands in the right half of the
 -- screen). Each next to its quest, but never over the one above it: then right below that one.
 function T:LayoutNotes()
@@ -1492,7 +1939,9 @@ function T:LayoutNotes()
         if n:IsShown() and f.blocks[id] then list[#list + 1] = n else n:Hide() end
     end
     table.sort(list, function(a, b) return (order[a.id] or 999) < (order[b.id] or 999) end)
-    local prev
+    -- the suggestion popover on the same side: the notes start below it
+    local pop = self.popover
+    local prev = pop and pop:IsShown() and pop.side == (left and "left" or "right") and pop or nil
     for _, n in ipairs(list) do
         local b = f.blocks[n.id]
         n:ClearAllPoints()
@@ -1519,10 +1968,21 @@ function T:Layout()
         f.xp:ClearAllPoints()
         f.xp:SetPoint("TOPLEFT", c, "TOPLEFT", 0, 0)
         f.xp:SetPoint("RIGHT", c, "RIGHT", 0, 0)
-        y = f.xp:GetHeight() + 6
+        y = f.xp:GetHeight() + (T.AsTracker() and 2 or 6)
+    end
+    local tracker = T.AsTracker()
+    local qFolded = tracker and T.Folded("quests")
+    f.qhead:SetShown(tracker)
+    if tracker then
+        f.qhead:Update(ns.L.TOG_SEC_QUESTS)
+        f.qhead:ClearAllPoints()
+        f.qhead:SetPoint("TOPLEFT", c, "TOPLEFT", 0, -y)
+        f.qhead:SetPoint("RIGHT", c, "RIGHT", 0, 0)
+        y = y + TRACK_SEC + 2
     end
     for _, id in ipairs(f.order) do
         local b = f.blocks[id]
+        if b and qFolded then b:Hide() end
         if b and b:IsShown() then
             b:ClearAllPoints()
             b:SetPoint("TOPLEFT", c, "TOPLEFT", 0, -y)
@@ -1530,9 +1990,10 @@ function T:Layout()
             y = y + b:GetHeight()
         end
     end
+    if qFolded then f.empty:Hide() end
     if f.empty:IsShown() then
         f.empty:ClearAllPoints()
-        f.empty:SetPoint("TOPLEFT", c, "TOPLEFT", 0, -y - 6)
+        f.empty:SetPoint("TOPLEFT", c, "TOPLEFT", T.AsTracker() and tx() + 3 or 0, -y - 6)
         f.empty:SetPoint("RIGHT", c, "RIGHT", 0, 0)
         -- as many lines as the text needs at this width
         y = y + 6 + math.ceil(f.empty:GetStringHeight() or 14) + 8
@@ -1547,8 +2008,14 @@ function T:Layout()
     -- as tall as the content, at most maxHeight (then it scrolls); while the grip is held the user decides
     if f.sizing then return end
     -- the scroll area ends 22 above the window's bottom (the grip's strip): the window is that much taller
-    local maxH = db().maxHeight or 600
-    f:SetHeight(math.min(TOP + y + 24, math.max(120, maxH)))
+    if T.AsTracker() then
+        -- as tall as the content, at most as tall as Blizzard's objectives are set (Edit Mode)
+        local maxH = (self.trackRect and self.trackRect[4]) or 600
+        f:SetHeight(db().trackerCollapsed and TRACK_HEAD or math.min(TRACK_HEAD + y + 4, math.max(TRACK_HEAD + 20, maxH)))
+    else
+        local maxH = db().maxHeight or 600
+        f:SetHeight(math.min(TOP + y + 24, math.max(120, maxH)))
+    end
     local maxY = math.max(0, y - (f.scroll:GetHeight() or 0))
     if (f.scroll:GetVerticalScroll() or 0) > maxY then f.scroll:SetVerticalScroll(maxY) end
 end
@@ -1568,10 +2035,179 @@ local function glide(b, to, done)
     end)
 end
 
+-- The two looks of the window. Own window: the panel's frame, the golden title bar, lock, grip. In place of
+-- Blizzard's objectives: no frame, the game's header bar with the title and a fold button, the quests in the
+-- tracker's fonts with the quest icon in front.
+function T:ApplyStyle(f, tracker)
+    if f.styled == tracker then return end
+    f.styled = tracker
+    f.band:SetShown(not tracker)
+    f.bandLine[1]:GetParent():SetShown(not tracker)
+    f.title:SetShown(not tracker)
+    f.lock:SetShown(not tracker)
+    f.grip:SetShown(not tracker)
+    f.thead:SetShown(tracker)
+    f.add:ClearAllPoints()
+    if tracker then f.add:SetPoint("RIGHT", f.thead.toggle, "LEFT", -10, 0) else f.add:SetPoint("RIGHT", f.lock, "LEFT", -GAP, 0) end
+    f.scroll:ClearAllPoints()
+    if tracker then
+        f.scroll:SetPoint("TOPLEFT", 0, -TRACK_HEAD)
+        f.scroll:SetPoint("BOTTOMRIGHT", tx(), 0)   -- past the frame's right: room for the section art
+    else
+        f.scroll:SetPoint("TOPLEFT", PAD, -TOP)
+        f.scroll:SetPoint("BOTTOMRIGHT", -PAD, 22)
+    end
+end
+
+-- Blizzard's objective tracker (newer clients) or the classic quest watch: where it stands and how big it is set
+local function blizzTracker()
+    return rawget(_G, "ObjectiveTrackerFrame") or rawget(_G, "QuestWatchFrame")
+end
+T.BlizzTracker = blizzTracker
+
+-- Placed exactly where the game's objectives are, as wide, at most as tall (in UIParent's units). Never anchored to
+-- them: they hold protected buttons. Read again every two seconds (Edit Mode may move them); the last known place
+-- is kept for when they cannot be read.
+function T:PlaceAsTracker(f)
+    local t = blizzTracker()
+    local l, top, w, h = t and t:GetLeft(), t and t:GetTop(), t and t:GetWidth(), t and t:GetHeight()
+    if l and top and w and h and w > 10 then
+        local k = (t:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)
+        -- the game draws its header art and the quest icons left of the frame itself: from the left edge of the
+        -- header's art (else about 16 further left), so ours covers the same width
+        local artL
+        local head = t.Header
+        if type(head) == "table" and head.GetRegions then
+            for _, r in ipairs({ head:GetRegions() }) do
+                if r.GetObjectType and r:GetObjectType() == "Texture" and r:IsShown() then
+                    local rl = r:GetLeft()
+                    if rl and (not artL or rl < artL) then artL = rl end
+                end
+            end
+        end
+        local extra = artL and math.max(0, math.min(40, l - artL)) or 16
+        l, w = l - extra, w + extra
+        self.trackExtra = extra
+        db().trackExtra = extra
+        self.trackRect = { l * k, top * k, w * k, h * k }
+        db().trackRect = self.trackRect
+    end
+    local r = self.trackRect or db().trackRect
+    f:ClearAllPoints()
+    if r then
+        f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", r[1], r[2])
+        f:SetWidth(math.max(160, r[3]))
+    else
+        f:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -60, -260)
+        f:SetWidth(W)
+    end
+    ns.Debug.Set("togTrackerPlace", { found = t and (t:GetName() or "?") or "none", rect = r and table.concat(r, ", ") or "none",
+        extra = self.trackExtra })
+end
+
+-- Blizzard's objectives made invisible while our window stands in their place (not hidden: they hold protected
+-- buttons, hiding them could be blocked in a fight); visible again as soon as it is not so
+function T:FadeTracker(on)
+    local t = blizzTracker()
+    if not t then return end
+    if on then
+        if not self.trackerFaded then self.trackerFaded = true end
+        if t:GetAlpha() ~= 0 then t:SetAlpha(0) end
+    elseif self.trackerFaded then
+        self.trackerFaded = nil
+        t:SetAlpha(1)
+    end
+end
+
+-- The look of the game's tracker: read from its own text where it shows a quest (title font, objective font and
+-- colour, header font), else the game's font objects; the quest icons from the client's art. What was read goes to
+-- the debug data, with the tracker's parts (to match its look more closely).
+T.POI_BASE = { "ui-questpoi-questnumber", "questobjective" }
+T.POI = { "quest-in-progress-icon-yellow", "Objective-Nub" }
+T.POI_DONE = { "ui-questpoi-questbangturnin", "questturnin" }
+function T:TrackerLook()
+    if self.look and (self.look.read or GetTime() - (self.look.at or 0) < 10) then return self.look end
+    local look = self.look or {}
+    look.at = GetTime()
+    self.look = look
+    look.titleObj = rawget(_G, "ObjectiveTrackerHeaderFont") or rawget(_G, "ObjectiveFont") or GameFontNormal
+    look.lineObj = rawget(_G, "ObjectiveTrackerLineFont") or rawget(_G, "ObjectiveFont") or GameFontHighlight
+    look.lineColor = look.lineColor or { 0.8, 0.8, 0.8 }
+    look.poiBase, look.poi, look.poiDone = T.POI_BASE, T.POI, T.POI_DONE
+    local t = blizzTracker()
+    if not t or not t.GetChildren then return look end
+    -- quest titles of your log, to know a title line when it is seen
+    local titles = {}
+    for _, q in pairs(self.mine or {}) do if q.title then titles[q.title] = true end end
+    local dump, seen = {}, 0
+    -- the tracker's text is in its own scale (Edit Mode's size): converted to ours
+    local k = (t:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)
+    local function sized(font, size, flags) return { font, math.floor(size * k + 0.5), flags or "" } end
+    local function walk(frame, depth, path)
+        if depth > 7 or seen > 400 then return end
+        for _, r in ipairs({ frame:GetRegions() }) do
+            seen = seen + 1
+            local kind = r.GetObjectType and r:GetObjectType()
+            if kind == "FontString" then
+                local text = readable(r:GetText())
+                local font, size, flags = r:GetFont()
+                if text and font then
+                    local plain = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+                    local key = r.GetParentKey and r:GetParentKey()
+                    local parent = r:GetParent()
+                    -- a quest's title: the block's HeaderText, or a text matching a title of your log
+                    if not look.titleFont and (key == "HeaderText" or titles[plain] or titles[(plain:gsub("^%[[^%]]*%]%s*", ""))]) then look.titleFont = sized(font, size, flags) end
+                    -- an objective line: its dash or its text (in a line frame with a Dash)
+                    if not look.lineFont and (key == "Dash" or plain:find("^%-") or (key == "Text" and parent and parent.Dash)) then
+                        look.lineFont = sized(font, size, flags)
+                        look.lineColor = { r:GetTextColor() }
+                    end
+                    -- a header ("Quests", "All Objectives"): the text beside a fold button
+                    if not look.headFont and key == "Text" and parent and parent.MinimizeButton then look.headFont = sized(font, size, flags) end
+                    local fo = r.GetFontObject and r:GetFontObject()
+                    if #dump < 60 then dump[#dump + 1] = ("%s.%s FS %q %s %s %s"):format(path, tostring(key), plain:sub(1, 30), tostring(font):match("[^\\/]+$") or "?",
+                        tostring(size), fo and fo.GetName and tostring(fo:GetName()) or "-") end
+                end
+            elseif kind == "Texture" and #dump < 140 then
+                local atlas = r.GetAtlas and readable(r:GetAtlas())
+                local tex = r.GetTexture and readable(r:GetTexture())
+                if atlas or tex then dump[#dump + 1] = ("%s TX %s"):format(path, tostring(atlas or tex)) end
+            end
+        end
+        for _, c in ipairs({ frame:GetChildren() }) do
+            walk(c, depth + 1, path .. "/" .. (c.GetName and c:GetName() or c.GetParentKey and c:GetParentKey() or "?"))
+        end
+    end
+    pcall(walk, t, 0, t:GetName() or "tracker")
+    -- read as pure white (text coloured by its markup): the game's objective grey instead
+    if (look.lineColor[1] or 1) > 0.95 and (look.lineColor[2] or 1) > 0.95 and (look.lineColor[3] or 1) > 0.95 then look.lineColor = { 0.8, 0.8, 0.8 } end
+    look.read = look.titleFont ~= nil and look.lineFont ~= nil and look.headFont ~= nil
+    ns.Debug.Set("togTrackerLook", { title = look.titleFont and table.concat(look.titleFont, " ", 1, 2) or "default",
+        line = look.lineFont and table.concat(look.lineFont, " ", 1, 2) or "default",
+        head = look.headFont and table.concat(look.headFont, " ", 1, 2) or "default", scale = k, parts = dump })
+    return look
+end
+
 function T:UpdateWindow()
     local d = db()
     local f = self:Frame()
-    if not (d.enabled and d.window and self.InGroup()) then f:Hide() return end
+    local editing = self.AsTracker() and EditModeManagerFrame and EditModeManagerFrame.IsShown and EditModeManagerFrame:IsShown()
+    if not (d.enabled and d.window and self.InGroup()) or editing then f:Hide(); self:FadeTracker(false); self:UpdatePopover() return end
+    local tracker = self.AsTracker()
+    self:ApplyStyle(f, tracker)
+    -- folded (tracker look): only the header bar
+    local folded = tracker and d.trackerCollapsed
+    f.scroll:SetShown(not folded)
+    if tracker then
+        local tg = f.thead.toggle
+        ns.SetAtlas(tg.tex, folded and "togExpand" or "togCollapse", folded and { "ui-questtrackerbutton-expand-all", "Objective-Tracker-Expand" }
+            or { "ui-questtrackerbutton-collapse-all", "Objective-Tracker-Collapse" })
+        f.thead.bg:SetWidth(f:GetWidth() + tx())   -- as Blizzard's header art: as far past its frame right as left
+        f.thead.text:ClearAllPoints()
+        f.thead.text:SetPoint("LEFT", tx() + 4, 0)
+        local look = self:TrackerLook()
+        if look.headFont then f.thead.text:SetFont(unpack(look.headFont)) end
+    end
     local st = state()
     local ids = {}
     for id in pairs(st.active) do if self:Shown(id) and not (f.blocks[id] and f.blocks[id].folding) then ids[#ids + 1] = id end end
@@ -1582,10 +2218,19 @@ function T:UpdateWindow()
     table.sort(ids)
     f.order = ids
     f.title:SetText(ns.L.SEC_TOGETHER)
+    f.thead.text:SetText(ns.L.SEC_TOGETHER)
     local leader = self.Leader()
-    f.add:SetShown(leader and #self:Pickable() > 0)
+    -- the "+": the leader picks (lit while members suggested something), the others suggest
+    local sugs = leader and #self:Suggestions() or 0
+    f.add:SetShown(#self:Pickable() > 0 or sugs > 0)
+    -- the number of open suggestions in a badge on the "+"
+    if f.add.badge then
+        f.add.badge.text:SetText(sugs)
+        f.add.badge.bg:SetVertexColor(0.78, 0.08, 0.06)
+        f.add.badge:SetShown(sugs > 0)
+    end
     -- the buttons from the right: lock, "+" (if shown), the missing quests (if any)
-    self:UpdateMissingButton(f, missing, f.add:IsShown() and f.add or f.lock)
+    self:UpdateMissingButton(f, missing, f.add:IsShown() and f.add or (tracker and f.thead.toggle or f.lock))
     local names = { me() }
     for name in pairs(self.Roster()) do names[#names + 1] = name end
     table.sort(names, function(a, b) if a == me() then return true elseif b == me() then return false end return a < b end)
@@ -1593,54 +2238,234 @@ function T:UpdateWindow()
     for n, id in ipairs(ids) do
         local b = block(f, id)
         shown[b] = true
-        b.sep:SetShown(n > 1)
-        b.title:SetText(T.TitleOf(id))
+        b.sep:SetShown(n > 1 and not tracker)
+        -- the tracker look: icon, title beside it in the tracker's font; else the title at the left edge
+        b.title:ClearAllPoints()
+        b.titleBtn:ClearAllPoints()
+        if tracker then
+            local look = self:TrackerLook()
+            local st = state()
+            local done = (st.allDone and st.allDone[id]) and true or false
+            -- the game's quest icons: a ring with three dots while in progress, the question mark when done by all
+            b.poiBase:Show(); b.poi:Show()
+            ns.SetAtlas(b.poiBase, "togPoiBase", look.poiBase)
+            ns.SetAtlas(b.poi, done and "togPoiDone" or "togPoi", done and look.poiDone or look.poi)
+            -- just done by all: the icon pops with a glow, like the game's tracker
+            if done and b.wasDone == false then self:PoiPop(b) end
+            b.wasDone = done
+            b.title:SetPoint("TOPLEFT", tx() + TRACK_INDENT, -5)
+            -- the icon just left of where the game's frame begins (as there)
+            b.poiBase:ClearAllPoints()
+            b.poiBase:SetPoint("CENTER", b, "TOPLEFT", tx() + 1, -11)
+            b.titleBtn:SetPoint("TOPLEFT", 0, -1)
+            if look.titleFont then b.title:SetFont(unpack(look.titleFont)) else b.title:SetFontObject(look.titleObj) end
+            -- glows in the tracker's art: behind the title (new, done, waiting) and under a line (progress)
+            if not b.trackerGlow then
+                b.trackerGlow = true
+                ns.SetAtlas(b.glow, "togBarGlow", { "ui-questtracker-objfx-barglow" })
+                b.glow:SetBlendMode("ADD")
+                b.glow:ClearAllPoints()
+                b.glow:SetPoint("TOPLEFT", -8, 4)
+                b.glow:SetPoint("RIGHT", 0, 0)
+                b.glow:SetHeight(28)
+                b.glow:SetVertexColor(1, 0.82, 0.3)
+                ns.SetAtlas(b.poiGlow, "togPoiGlow", { "ui-questpoi-outerglow" })
+            end
+        else
+            if b.trackerGlow then
+                b.trackerGlow = nil
+                b.glow:SetBlendMode("BLEND")
+                b.glow:ClearAllPoints()
+                b.glow:SetAllPoints()
+                b.glow:SetColorTexture(1, 0.82, 0.3, 1)
+            end
+            b.poiBase:Hide()
+            b.poi:Hide()
+            b.title:SetPoint("TOPLEFT", 0, -7)
+            b.titleBtn:SetPoint("TOPLEFT", 0, -3)
+            b.title:SetFontObject(GameFontNormal)
+        end
+        b.title:SetPoint("RIGHT", -22, 0)
+        b.titleBtn:SetPoint("RIGHT", -22, 0)
+        -- "[25] Title", "[25+]" for group quests, as the game's tracker writes it
+        local q = T.mine[id]
+        local lvl = q and tonumber(q.level)
+        b.title:SetText((lvl and lvl > 0 and ("[" .. lvl .. (q.elite and "+" or "") .. "] ") or "") .. (T.TitleOf(id) or ""))
         b.title:SetTextColor(T.TitleColor(id))
         b.hide:SetShown(leader and not b.folding and true or false)
+        -- the X: the game's golden X in the tracker look, its red X in the own window (both in their own colours)
+        if b.hide.lookTracker ~= tracker then
+            b.hide.lookTracker = tracker
+            for _, t in ipairs({ b.hide.tex, b.hide.hl }) do
+                t:SetDesaturated(false); t:SetVertexColor(1, 1, 1)
+                if tracker or not ns.SetAtlas(t, ICON_HIDE[1], ICON_HIDE[2]) then t:SetTexture(ICON_HIDE[3]); t:SetTexCoord(0, 1, 0, 1) end
+            end
+        end
         -- waiting for the others to turn it in: red pulse, the note kept up to date
         local w = self.watch[id]
         alarmPulse(b, w and w.alarm and not b.folding)
         if w and w.alarm and self.notes and self.notes[id] and self.notes[id]:IsShown() then self:ShowTurnInNote(id) end
-        local k = 0
         b.lastProg = b.lastProg or {}
+        local look = tracker and self:TrackerLook()
+        local width = f.content:GetWidth()
+        -- each member's state: still at it (with the counts), or a word (done, lacks it, turned in, no addon)
+        local people = {}
         for _, name in ipairs(names) do
             local q = name == me() and self.mine[id] or (self.members[name] and self.members[name].quests[id])
             local known = name == me() or self.members[name] or ns.Comm.seen[name]
             local gaveIn = self.turnedIn[name] and self.turnedIn[name][id]
+            local word
+            if not q and gaveIn then word = "|cff20ff20" .. ns.L.TOG_TURNEDIN .. "|r"
+            elseif not known then word = "|cff9d9d9d" .. ns.L.TOG_NOADDON .. "|r"
+            elseif not q then word = "|cff9d9d9d" .. ns.L.TOG_LACKS .. "|r"
+            elseif q.done then word = "|cff20ff20" .. ns.L.TOG_DONE .. "|r" end
+            local parts = {}
+            if not word then for have, need in tostring(q.prog or ""):gmatch("(%d+)/(%d+)") do parts[#parts + 1] = { tonumber(have), tonumber(need) } end end
+            people[#people + 1] = { name = name, word = word, parts = parts, prog = q and q.prog }
+        end
+        -- The lines: with the quest's goals known, each member still at it gets their name and below it their goals
+        -- ("- Kobold Vermin slain: 3/10") - so each number says what it counts. A goal everyone has in full glows
+        -- once and then leaves the list. Who is done (or lacks it) gets one line ("Name: done"). Goals not known
+        -- (not in your log): one line per member with the counts, as before.
+        local _, goals = T.WhatToDo(id)
+        local lines = {}
+        local busy = {}
+        for _, p in ipairs(people) do if not p.word then busy[#busy + 1] = p end end
+        local byGoal = #goals > 0 and #busy > 0
+        if byGoal then for _, p in ipairs(busy) do if #p.parts ~= #goals then byGoal = false end end end
+        if byGoal then
+            -- goals done by everyone: shown a moment longer (they glow), then they fold up and are left out
+            b.goalDone = b.goalDone or {}
+            local now = GetTime()
+            local size = {}   -- [gi] = 1 shown, 0..1 folding, 0 gone
+            local animate = ns.db.panel.animations ~= false
+            for gi in ipairs(goals) do
+                local all = true
+                for _, p in ipairs(busy) do if p.parts[gi][1] < p.parts[gi][2] then all = false end end
+                size[gi] = 1
+                if not all then
+                    b.goalDone[gi] = nil
+                else
+                    b.goalDone[gi] = b.goalDone[gi] or now
+                    local t = now - b.goalDone[gi] - T.GOAL_FADE
+                    if t >= 0 then size[gi] = (animate and t < T.GOAL_FOLD) and (1 - t / T.GOAL_FOLD) or 0 end
+                    T.GoalTicker(b)
+                end
+            end
+            for _, p in ipairs(busy) do
+                lines[#lines + 1] = { who = p.name, key = p.name }
+                for gi, g in ipairs(goals) do
+                    if size[gi] > 0 then
+                        local have, need = p.parts[gi][1], p.parts[gi][2]
+                        lines[#lines + 1] = { goal = g.text, member = p.name, sub = true, key = p.name .. "#" .. gi, size = size[gi],
+                            text = (have >= need and "|cff20ff20" or "") .. have .. "/" .. need .. (have >= need and "|r" or "") }
+                    end
+                end
+            end
+            for _, p in ipairs(people) do if p.word then lines[#lines + 1] = { name = p.name, text = p.word, key = p.name } end end
+        else
+            for _, p in ipairs(people) do
+                lines[#lines + 1] = { name = p.name, key = p.name, text = p.word or tostring(p.prog or ""):gsub(",", "  ·  ") }
+            end
+        end
+        local k, acc = 0, 0
+        for _, ln in ipairs(lines) do
             k = k + 1
             local r = row(b, k)
-            local yy = -HEAD - 6 - (k - 1) * ROW
-            r.icon:ClearAllPoints(); r.icon:SetPoint("TOPLEFT", 6, yy)
-            classIcon(r.icon, name)
-            r.prog:ClearAllPoints(); r.prog:SetPoint("TOPRIGHT", 0, yy)
-            r.flash:ClearAllPoints(); r.flash:SetPoint("TOPLEFT", 0, yy + 2); r.flash:SetPoint("RIGHT"); r.flash:SetHeight(ROW)
-            r.name:SetText(T.ShowName(name, f.content:GetWidth())); r.name:SetTextColor(classColor(name))
-            r.member = name
-            local text
-            if not q and gaveIn then text = "|cff20ff20" .. ns.L.TOG_TURNEDIN .. "|r"
-            elseif not known then text = "|cff9d9d9d" .. ns.L.TOG_NOADDON .. "|r"
-            elseif not q then text = "|cff9d9d9d" .. ns.L.TOG_LACKS .. "|r"
-            elseif q.done then text = "|cff20ff20" .. ns.L.TOG_DONE .. "|r"
-            else text = (q.prog or ""):gsub(",", "  ·  ") end
-            -- no answer from them: what we have may be old, so it is grey with a "?"
-            local note, stale = self:RowNote(name)
-            if stale and known and text ~= "" then
-                text = "|cff9d9d9d" .. text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") .. " ?|r"
+            local name = ln.name or ln.who
+            local size = ln.size or 1
+            -- in the tracker look the lines sit right under their title, the space goes between the quests (law of
+            -- proximity: what belongs together stands together)
+            local yy = (tracker and -TRACK_TITLE or -HEAD - 6) - acc
+            acc = acc + ROW * size
+            local left = (tracker and (tx() + TRACK_INDENT) or 6) + (ln.sub and 12 or 0)
+            r.icon:ClearAllPoints(); r.icon:SetPoint("TOPLEFT", left, yy)
+            r.name:ClearAllPoints()
+            r.prog:ClearAllPoints()
+            r.dash:ClearAllPoints()
+            local fonts = { r.dash, r.name, r.prog }
+            if tracker then
+                for _, fs in ipairs(fonts) do
+                    if look.lineFont then fs:SetFont(unpack(look.lineFont)) else fs:SetFontObject(look.lineObj) end
+                end
+            else
+                for _, fs in ipairs(fonts) do fs:SetFontObject(GameFontHighlightSmall) end
             end
-            r.far:SetText(note or ns.L.TOG_TOO_FAR)
-            -- new progress: the row lights up
-            if b.lastProg[name] and b.lastProg[name] ~= text and not b.new then flash(r.flash, 0.35, 1.2) end
-            b.lastProg[name] = text
+            local grey = tracker and look.lineColor or { 0.82, 0.82, 0.82 }
+            local text = ln.text or ""
+            if ln.goal then
+                -- one of the member's goals: "- Kobold Vermin slain: 3/10" (the count right of the window, own window)
+                r.icon:Hide()
+                r.dash:SetPoint("TOPLEFT", left, yy - 1); r.dash:Show()
+                r.dash:SetTextColor(unpack(grey))
+                r.name:SetPoint("TOPLEFT", r.dash, "TOPRIGHT", 2, 0)
+                r.name:SetText(ln.goal .. (tracker and ":" or ""))
+                r.name:SetTextColor(unpack(grey))
+                if tracker then r.prog:SetPoint("LEFT", r.name, "RIGHT", 4, 0) else r.prog:SetPoint("TOPRIGHT", 0, yy) end
+                r.member = nil
+                r.far:Hide()
+            else
+                if tracker then
+                    -- "Name:" over the member's goals, or "-Name: done" for one who is not at it
+                    r.icon:Hide()
+                    if ln.who then
+                        r.dash:Hide()
+                        r.name:SetPoint("TOPLEFT", left, yy - 1)
+                    else
+                        r.dash:SetPoint("TOPLEFT", left, yy - 1); r.dash:Show()
+                        r.dash:SetTextColor(unpack(grey))
+                        r.name:SetPoint("TOPLEFT", r.dash, "TOPRIGHT", 1, 0)
+                    end
+                    r.prog:SetPoint("LEFT", r.name, "RIGHT", 4, 0)
+                else
+                    r.dash:Hide()
+                    r.icon:Show()
+                    classIcon(r.icon, name)
+                    r.name:SetPoint("LEFT", r.icon, "RIGHT", 4, 0)
+                    r.prog:SetPoint("TOPRIGHT", 0, yy)
+                end
+                r.name:SetText(T.ShowName(name, width) .. ((tracker or ln.who) and ":" or "")); r.name:SetTextColor(classColor(name))
+                r.member = name
+                -- no answer from them: what we have may be old, so it is grey with a "?"
+                local note, stale = self:RowNote(name)
+                local known = name == me() or self.members[name] or ns.Comm.seen[name]
+                if stale and known and text ~= "" then
+                    text = "|cff9d9d9d" .. text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") .. " ?|r"
+                end
+                r.far:SetText(note or ns.L.TOG_TOO_FAR)
+            end
+            -- new progress: the line lights up
+            if b.lastProg[ln.key] and b.lastProg[ln.key] ~= text and not b.new then flash(r.flash, tracker and 0.9 or 0.35, tracker and 0.9 or 1.2) end
+            b.lastProg[ln.key] = text
             r.prog:SetText(text)
-            -- the name never runs into the progress (nor "too far away" behind it): shorter, else cut
-            local room = f.content:GetWidth() - 22 - (r.prog:GetStringWidth() or 0) - 12
-                - (r.member ~= me() and ((r.far:GetStringWidth() or 0) + 6) or 0)
-            if (r.name:GetStringWidth() or 0) > room then r.name:SetText(T.ShowName(name, 0)) end
+            r.prog:SetTextColor(unpack(tracker and grey or { 1, 1, 1 }))
+            -- nothing runs past the edge: the name (or goal) gets shorter, else cut; the counts end at the edge
+            local progW = math.min(r.prog:GetStringWidth() or 0, width - left - 60)
+            local room = width - left - 16 - progW - 12
+                - (r.member and r.member ~= me() and ((r.far:GetStringWidth() or 0) + 6) or 0)
+            if name and (r.name:GetStringWidth() or 0) > room then r.name:SetText(T.ShowName(name, 0) .. ((tracker or ln.who) and ":" or "")) end
             r.name:SetWidth(math.max(30, math.min((r.name:GetStringWidth() or 0) + 2, room)))
+            r.prog:SetWidth(progW + 2)
+            r.prog:SetWordWrap(false)
+            r.flash:ClearAllPoints()
+            if tracker then
+                -- the tracker's line glow under the row
+                if not r.trackerFlash then
+                    r.trackerFlash = true
+                    ns.SetAtlas(r.flash, "togLineGlow", { "ui-questtracker-objfx_lineglow" })
+                    r.flash:SetBlendMode("ADD")
+                end
+                r.flash:SetPoint("TOPLEFT", left - 6, yy - ROW + 4); r.flash:SetPoint("RIGHT"); r.flash:SetHeight(8)
+            else
+                if r.trackerFlash then r.trackerFlash = nil; r.flash:SetBlendMode("BLEND"); r.flash:SetColorTexture(1, 0.82, 0.3, 1) end
+                r.flash:SetPoint("TOPLEFT", 0, yy + 2); r.flash:SetPoint("RIGHT"); r.flash:SetHeight(ROW)
+            end
             r.name:Show(); r.prog:Show()
+            -- a folding line fades as it shrinks
+            for _, part in ipairs({ r.name, r.prog, r.dash, r.icon }) do part:SetAlpha(size) end
         end
-        for x = k + 1, #b.rows do b.rows[x].name:Hide(); b.rows[x].prog:Hide(); b.rows[x].icon:Hide(); b.rows[x].far:Hide() end
-        b.full = HEAD + 10 + k * ROW
+        for x = k + 1, #b.rows do b.rows[x].name:Hide(); b.rows[x].prog:Hide(); b.rows[x].icon:Hide(); b.rows[x].far:Hide(); b.rows[x].dash:Hide() end
+        b.full = tracker and (TRACK_TITLE + acc + TRACK_GAP) or (HEAD + 10 + acc)
         b:Show()
         if b.new then
             -- a new quest unfolds and glows
@@ -1648,7 +2473,7 @@ function T:UpdateWindow()
             b:SetHeight(0.1)
             b:SetAlpha(0)
             glide(b, b.full)
-            flash(b.glow, 0.28, 1.6)
+            flash(b.glow, peak(b, 0.28), 1.6)
         elseif not b.folding and not b:GetScript("OnUpdate") then
             b:SetHeight(b.full)
         end
@@ -1656,15 +2481,40 @@ function T:UpdateWindow()
     for id, b in pairs(f.blocks) do if not shown[b] then b:Hide(); f.blocks[id] = nil end end
     -- no quest followed yet
     -- the hint to the "+" only when there is something to pick
-    f.empty:SetText(leader and #self:Pickable() > 0 and ns.L.TOG_NONE_LEADER or ns.L.TOG_NONE)
+    f.empty:SetText(#self:Pickable() == 0 and ns.L.TOG_NONE or leader and ns.L.TOG_NONE_LEADER or ns.L.TOG_NONE_MEMBER)
     f.empty:SetShown(#ids == 0)
+    -- placed and sized first: the XP bars are drawn as wide as the window is now (in the tracker's place on the first
+    -- draw it was still as wide as the own window, the bars stuck out past the screen's edge)
+    if tracker then
+        self:PlaceAsTracker(f)
+    else
+        local pos = d.pos
+        f:ClearAllPoints()
+        if pos then f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", pos[1], pos[2]) else f:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -260, -260) end
+        if not f.sizing then f:SetWidth(d.width or W) end
+    end
+    f.content:SetWidth(math.max(10, f:GetWidth() - 2 * padX()))
     -- the group's XP section
     if xpList then
-        f.content:SetWidth(math.max(10, (f.sizing and f:GetWidth() or (d.width or W)) - 2 * PAD))
         f.xp.head:SetText(ns.L.SEC_GROUPXP)
-        local h = ns.GroupXP:Render(f.xp.host, xpList, f.content:GetWidth())
-        f.xp.host:SetHeight(h)
-        f.xp:SetHeight(20 + h + 6)
+        f.xp.head:SetShown(not tracker)
+        f.xp.sec:SetShown(tracker)
+        f.xp.line:SetShown(not tracker)
+        f.xp.host:ClearAllPoints()
+        f.xp.host:SetPoint("TOPLEFT", tracker and tx() or 0, tracker and -TRACK_SEC or -20)
+        f.xp.host:SetPoint("RIGHT")
+        if tracker then f.xp.sec:Update(ns.L.SEC_GROUPXP) end
+        if tracker and T.Folded("xp") then
+            -- folded: only its header
+            f.xp.host:Hide()
+            ns.GroupXP.HideRows(f.xp.host)
+            f.xp:SetHeight(TRACK_SEC)
+        else
+            f.xp.host:Show()
+            local h = ns.GroupXP:Render(f.xp.host, xpList, f.content:GetWidth() - (tracker and tx() or 0))
+            f.xp.host:SetHeight(h)
+            f.xp:SetHeight((tracker and TRACK_SEC or 20) + h + (tracker and 0 or 6))
+        end
         f.xp:Show()
     else
         f.xp:Hide()
@@ -1672,22 +2522,41 @@ function T:UpdateWindow()
     end
     local without = self:WithoutAddon()
     f.foot:SetText(#without > 0 and ns.L.TOG_WITHOUT:format(table.concat(without, ", ")) or "")
-    local pos = d.pos
-    f:ClearAllPoints()
-    if pos then f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", pos[1], pos[2]) else f:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -260, -260) end
-    if not f.sizing then f:SetWidth(d.width or W) end
-    f.content:SetWidth(math.max(10, f:GetWidth() - 2 * PAD))
+    f.content:SetWidth(math.max(10, f:GetWidth() - 2 * padX()))
     self:Layout()
-    ns.UI.Skin(f)
+    if tracker then ns.UI.Unskin(f) else ns.UI.Skin(f) end
     f:Show()
+    self:PlacePopover()   -- follows the window's width and height
+    self:FadeTracker(tracker)
+    self:UpdatePopover()
     self:UpdateRange()
     -- the distance is looked at again every two seconds while the window is up
     if not self.rangeTicker and C_Timer.NewTicker then
-        self.rangeTicker = C_Timer.NewTicker(2, function() ns.Debug.Call("Together", T.UpdateRange, T) end)
+        self.rangeTicker = C_Timer.NewTicker(2, function()
+            ns.Debug.Call("Together", T.UpdateRange, T)
+            -- in the objectives' place: follow them when Edit Mode moved or resized them
+            local fr = T.frame
+            if fr and fr:IsShown() and T.AsTracker() then ns.Debug.Call("Together", function() T:PlaceAsTracker(fr); T:Layout() end) end
+        end)
     end
 end
 
 -- a hidden quest folds away at once; one finished by everyone first pulses golden three times, so it is seen
+-- the quest icon pops when everyone is done: a little bigger with the game's glow behind it, then back
+function T:PoiPop(b)
+    if ns.db.panel.animations == false then return end
+    b.poiFx = b.poiFx or CreateFrame("Frame", nil, b)
+    local t = 0
+    b.poiFx:SetScript("OnUpdate", function(s, elapsed)
+        t = t + elapsed
+        local k = math.min(1, t / 0.6)
+        local sz = TRACK_POI * (1 + 0.3 * math.sin(math.pi * k))
+        b.poiBase:SetSize(sz, sz); b.poi:SetSize(sz * 0.75, sz * 0.75)
+        b.poiGlow:SetAlpha(math.sin(math.pi * k) * 0.9)
+        if k >= 1 then s:SetScript("OnUpdate", nil); b.poiBase:SetSize(TRACK_POI, TRACK_POI); b.poi:SetSize(TRACK_POI * 0.75, TRACK_POI * 0.75); b.poiGlow:SetAlpha(0) end
+    end)
+end
+
 function T:Fold(id, finished)
     local f = self.frame
     local b = f and f.blocks[id]
@@ -1712,7 +2581,7 @@ function T:Fold(id, finished)
     ticker:SetScript("OnUpdate", function(s, elapsed)
         t = t + elapsed
         local k = math.min(1, t / secs)
-        b.glow:SetAlpha(0.32 * (0.5 - 0.5 * math.cos(k * 3 * 2 * math.pi)))   -- three pulses
+        b.glow:SetAlpha(peak(b, 0.32 * (0.5 - 0.5 * math.cos(k * 3 * 2 * math.pi))))   -- three pulses
         if k >= 1 then s:SetScript("OnUpdate", nil); b.glow:SetAlpha(0); away() end
     end)
 end
@@ -1769,7 +2638,7 @@ end
 function T:CheckTracker()
     local d = db()
     local users, n = self:AddonShare()
-    local want = d.enabled and d.minimizeTracker and self.InGroup() and not self.testing and n > 1 and users * 2 > n
+    local want = d.enabled and d.minimizeTracker and not self.AsTracker() and self.InGroup() and not self.testing and n > 1 and users * 2 > n
     if InCombatLockdown and InCombatLockdown() then self.trackerPending = true return end
     self.trackerPending = false
     local t = tracker()
@@ -1788,21 +2657,31 @@ function T:CheckTracker()
 end
 
 -- Test -----------------------------------------------------------------------------------------------------
--- Step by step, at your own pace (development copy only): start the test (a made-up partner, no real quests shown,
--- nothing sent), add a quest (it unfolds), update one (a row flashes), finish one (it pulses, then folds away).
+-- Step by step, at your own pace (development copy only): start the test (a made-up partner, nothing sent; the
+-- quests are the ones in your log - their real goals, their tooltip - and made-up ones only once those run out), add a quest (it unfolds), update one (a row flashes), finish one (it pulses, then folds away).
 -- Every third added quest is missing for the partner (the "missing" section and the element show it).
 T.TEST_NAME = "Testpartner"
 local TEST_BASE = 900000
 
 function T:Test()
     if self.testing then return self:EndTest() end
-    self.saved = { mine = self.mine, members = self.members, state = db().state, turnedIn = self.turnedIn }
-    self.turnedIn = {}
+    self.saved = { mine = self.mine, members = self.members, state = db().state, turnedIn = self.turnedIn,
+        suggestions = self.suggestions }
+    self.turnedIn, self.suggestions = {}, {}
     self.testing = true
     -- a clean window: no quest of the real group left in it (not even one still folding away)
     local f = self.frame
     if f then for id, b in pairs(f.blocks) do b:SetScript("OnUpdate", nil); b:Hide(); f.blocks[id] = nil end end
     self.testN = 0
+    -- your real quests (in log order), used first: then the window shows what you really have to do
+    self.testReal = {}
+    local real = self.saved.mine or {}
+    local QL = C_QuestLog
+    for i = 1, (QL and QL.GetNumQuestLogEntries and QL.GetNumQuestLogEntries() or 0) do
+        local info = QL.GetInfo and QL.GetInfo(i)
+        local id = info and not info.isHeader and readable(info.questID)
+        if id and real[id] and not real[id].done then self.testReal[#self.testReal + 1] = id end
+    end
     db().state = nil
     self.mine = {}
     self.members = { [T.TEST_NAME] = { quests = {} } }
@@ -1815,22 +2694,55 @@ end
 
 local function copyMine()
     local m = {}
-    for id, q in pairs(T.mine) do m[id] = { done = q.done, prog = q.prog, title = q.title, zone = q.zone } end
+    for id, q in pairs(T.mine) do m[id] = { done = q.done, prog = q.prog, title = q.title, zone = q.zone, level = q.level, elite = q.elite } end
     return m
+end
+
+-- a progress ("3/10,0/1") with every count at nothing, one step further (never done), or all done
+local function eachPart(prog, fn)
+    local parts = {}
+    for have, need in tostring(prog or ""):gmatch("(%d+)/(%d+)") do parts[#parts + 1] = { tonumber(have), tonumber(need) } end
+    if #parts == 0 then parts[1] = { 0, 10 } end
+    fn(parts)
+    local out = {}
+    for i, p in ipairs(parts) do out[i] = p[1] .. "/" .. p[2] end
+    return table.concat(out, ",")
+end
+T.TestZero = function(prog) return eachPart(prog, function(ps) for _, p in ipairs(ps) do p[1] = 0 end end) end
+T.TestDone = function(prog) return eachPart(prog, function(ps) for _, p in ipairs(ps) do p[1] = p[2] end end) end
+T.TestStep = function(prog)
+    return eachPart(prog, function(ps)
+        for _, p in ipairs(ps) do
+            if p[1] < p[2] - 1 then p[1] = math.min(p[2] - 1, p[1] + math.random(1, math.max(1, math.ceil(p[2] / 4)))) return end
+        end
+    end)
 end
 
 function T:TestAdd()
     if not self.testing then return end
     self.testN = self.testN + 1
-    local id = TEST_BASE + self.testN
     local m = copyMine()
-    -- test quests in two zones (the one you are in and a made-up one), to see the zone grouping
-    local zone = self.testN % 2 == 1 and readable(GetRealZoneText and GetRealZoneText()) or ns.L.TOG_TEST_ZONE
-    m[id] = { done = false, prog = "0/10", title = ns.L.TOG_TEST_QUEST:format(self.testN), zone = zone }
+    local realId = self.testReal and self.testReal[self.testN]
+    local id
+    if realId then
+        -- one of your quests, as it stands in your log (the partner starts it from nothing)
+        local q = self.saved.mine[realId]
+        id = realId
+        m[id] = { done = false, prog = q.prog ~= "" and q.prog or "0/1", title = q.title, zone = q.zone, level = q.level, elite = q.elite }
+    else
+        id = TEST_BASE + self.testN
+        -- test quests in two zones (the one you are in and a made-up one), to see the zone grouping
+        local zone = self.testN % 2 == 1 and readable(GetRealZoneText and GetRealZoneText()) or ns.L.TOG_TEST_ZONE
+        m[id] = { done = false, prog = "0/10", title = ns.L.TOG_TEST_QUEST:format(self.testN), zone = zone }
+        T.todo[id] = { goals = { { text = ns.L.TOG_TEST_GOAL, need = 10 } } }
+    end
     self:ApplyMine(m)
     if self.testN % 3 ~= 0 then
-        self:OnQuest(T.TEST_NAME, id, false, "0/10")
+        self:OnQuest(T.TEST_NAME, id, false, T.TestZero(m[id].prog))
         self:Pick(id, true)
+    else
+        -- every third: the partner suggests it to you (the popover beside the window)
+        self:OnSuggest(T.TEST_NAME, id)
     end
     self:Changed()
 end
@@ -1852,7 +2764,7 @@ function T:TestUpdate()
     if gx then gx.xp = math.min(gx.max - 1, gx.xp + math.random(300, 900)); ns.GroupXP:Update() end
     local id = open[math.random(#open)]
     self.testFlip = not self.testFlip
-    local function step(prog) local have = tonumber(prog:match("^(%d+)")) or 0; return math.min(9, have + math.random(1, 3)) .. "/10" end
+    local step = T.TestStep
     local partner = self.members[T.TEST_NAME].quests[id]
     if self.testFlip and partner then
         self:OnQuest(T.TEST_NAME, id, false, step(partner.prog))
@@ -1863,13 +2775,45 @@ function T:TestUpdate()
     end
 end
 
+-- every member reaches one goal of a quest in full (not the last): to see it glow and leave the list
+function T:TestGoal()
+    if not self.testing then return end
+    local partners = self.members[T.TEST_NAME].quests
+    for _, id in ipairs(openTests()) do
+        local mine, theirs = self.mine[id], partners[id]
+        if mine and theirs and not mine.done and not theirs.done then
+            local a, c = {}, {}
+            for have, need in tostring(mine.prog or ""):gmatch("(%d+)/(%d+)") do a[#a + 1] = { tonumber(have), tonumber(need) } end
+            for have, need in tostring(theirs.prog or ""):gmatch("(%d+)/(%d+)") do c[#c + 1] = { tonumber(have), tonumber(need) } end
+            local open = 0
+            for i in ipairs(a) do if c[i] and (a[i][1] < a[i][2] or c[i][1] < c[i][2]) then open = open + 1 end end
+            if #a >= 2 and #a == #c and open >= 2 then
+                for i in ipairs(a) do
+                    if a[i][1] < a[i][2] or c[i][1] < c[i][2] then
+                        a[i][1], c[i][1] = a[i][2], c[i][2]
+                        break
+                    end
+                end
+                local function join(t) local o = {} for i, v in ipairs(t) do o[i] = v[1] .. "/" .. v[2] end return table.concat(o, ",") end
+                self:OnQuest(T.TEST_NAME, id, false, join(c))
+                local m = copyMine()
+                m[id].prog = join(a)
+                self:ApplyMine(m)
+                return id
+            end
+        end
+    end
+    print("|cffffd100" .. ns.title .. "|r: " .. ns.L.TOG_TEST_GOAL_NONE)
+end
+
 function T:TestFinish()
     if not self.testing then return end
     local id = openTests()[1]
     if not id then return end
-    if self.members[T.TEST_NAME].quests[id] then self:OnQuest(T.TEST_NAME, id, true, "10/10") end
     local m = copyMine()
-    m[id].done, m[id].prog = true, "10/10"
+    local partner = self.members[T.TEST_NAME].quests[id]
+    if partner then self:OnQuest(T.TEST_NAME, id, true, T.TestDone(partner.prog)) end
+    m[id].done, m[id].prog = true, T.TestDone(m[id].prog)
     self:ApplyMine(m)
 end
 
@@ -1920,6 +2864,7 @@ function T:EndTest()
     if f then for id, b in pairs(f.blocks) do b:Hide(); f.blocks[id] = nil end end
     self.mine, self.members, db().state = self.saved.mine, self.saved.members, self.saved.state
     self.turnedIn = self.saved.turnedIn or {}
+    self.suggestions = self.saved.suggestions or {}
     if ns.GroupXP then ns.GroupXP.members[T.TEST_NAME] = nil; ns.GroupXP:Update() end
     self.saved = nil
     self:Changed()
@@ -1975,6 +2920,7 @@ function T:RosterChanged()
     if not self.InGroup() then
         -- the group is over: everything of it forgotten
         self.members, self.blocked, self.turnedIn, self.watch = {}, {}, {}, {}
+        self.suggestions, self.suggested = {}, {}
         for _, n in pairs(self.notes or {}) do n:Hide() end
         db().state = nil
         self:Changed()
@@ -2008,6 +2954,8 @@ ns.OnLogin(function()
     ns.Comm:On("Z", function(_, _, sender) if db().enabled then T:OnFullStart(sender) end end)
     ns.Comm:On("E", function(_, _, sender) if db().enabled then T:OnFullEnd(sender) end end)
     ns.Comm:On("P", function(f, _, sender) local id = tonumber(f[1]); if id then T:OnPicked(sender, id) end end)
+    ns.Comm:On("G", function(f, _, sender) local id = tonumber(f[1]); if id and db().enabled then T:OnSuggest(sender, id) end end)
+    ns.Comm:On("J", function(f, _, sender) local id = tonumber(f[1]); if id then T:OnDeclined(sender, id) end end)
     ns.Comm:On("A", function(f, _, sender) T:OnActive(sender, f[1]) end)
     ns.Comm:On("U", function(f, _, sender) local id = tonumber(f[1]); if id then T:OnShare(sender, id, f[2]) end end)
     ns.Comm:On("N", function(f, _, sender) local id = tonumber(f[1]); if id then T:Refused(sender, id, "no") end end)
@@ -2023,6 +2971,12 @@ ns.OnLogin(function()
     pcall(ns.On, "QUEST_ACCEPT_CONFIRM", function(_, ...) ns.Debug.Call("Together", T.AcceptConfirm, T, ...) end)
     pcall(ns.On, "CHAT_MSG_SYSTEM", function(_, msg) ns.Debug.Call("Together", T.SystemMessage, T, msg) end)
     T.mine = T.Scan()
+    -- in the objectives' place: Edit Mode shows the game's objectives to move them; our window steps aside meanwhile
+    local em = rawget(_G, "EditModeManagerFrame")
+    if em and em.HookScript then
+        em:HookScript("OnShow", function() T:Changed() end)
+        em:HookScript("OnHide", function() T:Changed() end)
+    end
     -- test quests a development copy sent before it kept them to itself: out of the saved group state
     local st0 = db().state
     if type(st0) == "table" then

@@ -2,7 +2,7 @@ local ADDON, ns = ...
 
 ns.name = ADDON
 ns.title = "Forever QoL Panel"
-ns.VERSION = "1.8.6"   -- the setup wizard shows the pages of features newer than the last version seen
+ns.VERSION = "1.8.7"   -- the setup wizard shows the pages of features newer than the last version seen
 ns.MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\media\\"
 
 function ns.Tex(name)
@@ -278,9 +278,12 @@ ns.defaults = {
     warnings = { enabled = true, classBuffs = true, food = true, weapon = true, expiring = true, sound = false,
         combat = false, scale = 1, foodWhere = "instance", flask = true, flaskWhere = "raid",
         iconShape = "panel", anim = "pulse", animRepeat = "once",
-        hideWithWindows = true, ammo = true, ammoMin = 200, hideResting = false },   -- pos / link: placement of the two groups
+        textColor = { 1, 0.82, 0 }, fontSize = 15, outline = "OUTLINE", background = "none", backgroundAlpha = 0.7, textAnim = "none", rowGap = 8, align = "center",
+        hideWithWindows = true, ammo = true, ammoMin = 200, hideResting = false,
+        bag = true, bagWarnAt = 15, bagResting = true, soundBag = "ready",   -- sleeping bag: its buff missing / running out (below 60)
+        groupAmmo = true, groupAmmoMin = 600, soundGroupAmmo = "raid" },   -- a hunter of the group low on ammunition   -- pos / link: placement of the two groups
     -- questing together (Together.lua): window with the group's active quests (pos, locked); state: this group's
-    together = { enabled = true, window = true, locked = false, xpWindow = true, xpSeparate = false, xpLocked = false,
+    together = { enabled = true, window = true, place = "window", trackerCollapsed = false, locked = false, xpWindow = true, xpSeparate = false, xpLocked = false,
         minimizeTracker = true, autoAccept = true, soundAllDone = true, turnInWatch = true, soundTurnIn = true,
         announceMine = true, announceGroup = true, announcePick = true, announceHide = true },   -- done quests said in the group chat   -- autoAccept: quests shared through the addon are accepted   -- Blizzard's quest tracker folds up while most of the group uses the addon   -- xpPos when the XP window is moved
     -- enemy radar (Radar.lua): sounds, the stealth warning, the list below the element; stealthPos when moved

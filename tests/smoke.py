@@ -410,6 +410,48 @@ do
     ns.Comm:Received("FQP", "C|0-0", "PARTY", "Partner")
     assert(T:StaleReason("Partner") == nil, "an answer did not end silent")
     T.askedAt, T.askedOne, T.members.Partner.beat = nil, {}, nil
+    -- quests done already (a "talk to ..." quest is done from the start): pickable (marked) and shareable
+    T.mine[300] = { done = true, prog = "", title = "Sprich mit Zarah" }
+    local p300
+    for _, q in ipairs(T:Pickable()) do if q.id == 300 then p300 = q end end
+    assert(p300 and p300.done, "a done quest is not pickable")
+    local m300
+    for _, m in ipairs(T:Missing()) do if m.id == 300 then m300 = m end end
+    assert(m300, "a done quest the partner lacks is not offered to share")
+    -- not the leader: the "+" suggests (G); the leader collects it, picking it ends the suggestion
+    T:Suggest(300)
+    assert(T.suggested[300] and not ForeverQoLPanelDB.together.state.active[300], "a member picked instead of suggesting")
+    local realL = T.Leader
+    T.Leader = function() return true end
+    ns.Comm:Received("FQP", "G|300", "PARTY", "Partner")
+    assert(T.suggestions[300] and T.suggestions[300][1] == "Partner" and #T:Suggestions() == 1, "suggestion not received")
+    -- the leader's popover beside the window, with Accept / Decline (no chat)
+    T:UpdatePopover()
+    local pop = ForeverQoLPanelTogetherSuggest
+    assert(pop and pop:IsShown() and pop.id == 300, "suggestion popover not shown")
+    do
+        local p1, rel, p2 = pop:GetPoint(1)
+        -- own window: beside it, at its own width; both buttons inside it
+        assert(pop:GetWidth() == 250, "popover not at its own width")
+        assert(pop.yes:GetWidth() * 2 + 2 * 16 + 10 <= 250, "popover buttons wider than the popover")
+    end
+    -- declined: gone, the popover closes; suggested again: back
+    pop.no:GetScript("OnClick")()
+    assert(not T.suggestions[300] and not pop:IsShown(), "decline did not end the suggestion")
+    ns.Comm:Received("FQP", "G|300", "PARTY", "Partner")
+    T:UpdatePopover()
+    assert(pop:IsShown() and pop.id == 300, "a new suggestion did not bring the popover back")
+    T:Pick(300, true)
+    assert(ForeverQoLPanelDB.together.state.active[300] and not T.suggestions[300], "suggestion not picked")
+    T:UpdatePopover()
+    assert(not pop:IsShown(), "popover still up after accepting")
+    T:Hide(300)
+    local again
+    for _, q in ipairs(T:Pickable()) do if q.id == 300 then again = true end end
+    assert(again, "a hidden done quest cannot be shown again")
+    T.Leader = realL
+    T.mine[300], T.suggested, T.suggestions = nil, {}, {}
+    ForeverQoLPanelDB.together.state.hidden[300] = nil
     -- sharing: the game says the partner already has it -> no longer offered
     ERR_QUEST_PUSH_ONQUEST_S = "%s hat diese Quest bereits."
     ERR_QUEST_PUSH_INVALID_S = "%s kann diese Quest nicht annehmen."
@@ -458,6 +500,34 @@ do
     end
     T.OpenQuest(200)
     assert(shown == 200 and not mapped, "quest details not opened (or the map was)")
+    -- Forever: the details window is there, the function to show it is not - shown as that function would
+    QuestLogPopupDetailFrame:Hide(); QuestLogPopupDetailFrame.questID = nil
+    QuestLogPopupDetailFrame_Show = nil
+    local filled = false
+    QuestLogPopupDetailFrame_Update = function() filled = true end
+    T.OpenQuest(200)
+    assert(QuestLogPopupDetailFrame:IsShown() and QuestLogPopupDetailFrame.questID == 200 and filled and not mapped, "details window not shown without its function")
+    QuestLogPopupDetailFrame_Update = nil
+    -- out of combat a secure cover over the title opens the quest log in the map (the game's own code, by macro)
+    do
+        local st = ForeverQoLPanelDB.together.state
+        local was = st.active[200]
+        st.active[200] = st.active[200] or true
+        T:UpdateWindow()
+        local blk = ForeverQoLPanelTogether.blocks[200]
+        assert(blk, "no block for quest 200")
+        if blk then
+            blk.titleBtn.GetLeft = function() return 100 end; blk.titleBtn.GetTop = function() return 500 end
+            blk.titleBtn:GetScript("OnEnter")(blk.titleBtn)
+            local cov = ForeverQoLPanelQuestCover
+            assert(cov and cov:IsShown() and cov:GetAttribute("type1") == "macro" and cov:GetAttribute("macrotext1"):find("QuestMapFrame_OpenToQuestDetails(200)", 1, true),
+                "no secure cover over the quest title")
+            cov:GetScript("OnLeave")(cov)
+            assert(not cov:IsShown(), "cover stays after leaving")
+        end
+        st.active[200] = was
+        T:UpdateWindow()
+    end
     QuestLogPopupDetailFrame, QuestLogPopupDetailFrame_Show, QuestMapFrame_OpenToQuestDetails = nil, nil, realQMF
     -- the map opens through a secure cover on the zone cell, never by addon code
     assert(ns.Elements.covers.zone and ns.Elements.covers.zone:GetAttribute("macrotext1") == "/run ToggleWorldMap()", "map cover")
@@ -544,10 +614,18 @@ do
     assert(ns.GroupXP.members.Partner.free == 7 and ns.GroupXP.members.Partner.ammo == 150, "bags and ammo of a member")
     -- a narrow row: ammunition and bag slots step aside, the name keeps some room
     local host = CreateFrame("Frame")
-    ns.GroupXP:Render(host, { { name = "Partner", level = 25, xp = 3000, max = 10000, rested = 0, quest = 0, free = 7, slots = 80, ammo = 150 } }, 150)
+    ns.GroupXP:Render(host, { { name = "Partner", level = 25, xp = 3000, max = 10000, rested = 0, quest = 0, free = 7, slots = 80, ammo = 150 } }, 80)
     assert(host.xpRows[1].ammo:GetText() == "" and host.xpRows[1].bags:GetText() == "", "narrow row keeps bags and ammo")
     ns.GroupXP:Render(host, { { name = "Partner", level = 25, xp = 3000, max = 10000, rested = 0, quest = 0, free = 7, slots = 80, ammo = 150 } }, 400)
     assert(host.xpRows[1].ammo:GetText() ~= "" and host.xpRows[1].bags:GetText() ~= "", "wide row lost bags and ammo")
+    -- bags and ammunition as icons in the panel's icon look, beside their numbers
+    assert(host.xpRows[1].ammoIco:IsShown() and host.xpRows[1].bagsIco:IsShown() and host.xpRows[1].ammo:GetText():find("150"), "bag/ammo icons missing")
+    -- "Name (level)", the percentage beside the bar, no class icon
+    local xr = host.xpRows[1]
+    assert(xr.name:GetText():find("(25)", 1, true) and xr.pct:GetText() == "30 %" and not xr.icon, "XP row: " .. tostring(xr.name:GetText()) .. " / " .. tostring(xr.pct:GetText()))
+    -- at the highest level no bar, a shorter row
+    local hh = ns.GroupXP:Render(host, { { name = "Partner", level = 60, xp = 0, max = 1, rested = 0, quest = 0, free = 7, slots = 80 } }, 400)
+    assert(not host.xpRows[1].bar:IsShown() and host.xpRows[1].pct:GetText() == "" and hh < 40, "bar at the highest level")
     assert(ns.GroupXP.members.Partner and ns.GroupXP.members.Partner.level == 25 and ForeverQoLPanelTogether.xp:IsShown(), "group XP in the quest window")
     ForeverQoLPanelDB.together.xpSeparate = true; ns.GroupXP:Update()
     assert(ForeverQoLPanelGroupXP:IsShown() and not ForeverQoLPanelTogether.xp:IsShown(), "group XP in its own window")
@@ -598,6 +676,104 @@ do
     assert(T:Missing()[1] and T:Missing()[1].id == 900003, "third test quest missing for the partner")
     assert(ForeverQoLPanelTogether.xp:IsShown(), "group XP in the test")
     T:TestUpdate()
+    -- in place of Blizzard's objectives: exactly where they stand, as wide, in the game's look; they turn invisible
+    do
+        local alpha = 1
+        local obj = obj("Frame")
+        obj.GetLeft = function() return 1500 end; obj.GetTop = function() return 800 end
+        obj.GetWidth = function() return 260 end; obj.GetHeight = function() return 500 end
+        obj.GetName = function() return "ObjectiveTrackerFrame" end
+        obj.SetAlpha = function(_, a) alpha = a end; obj.GetAlpha = function() return alpha end
+        obj.GetChildren = function() end; obj.GetRegions = function() end
+        ObjectiveTrackerFrame = obj
+        ForeverQoLPanelDB.together.place = "tracker"
+        ForeverQoLPanelDB.together.width = 420; T.frame:SetWidth(420)
+        -- redrawing must never play a sound or count as "done by all" (it once did on every update)
+        local sounds, realPSF2 = 0, PlaySoundFile
+        PlaySoundFile = function() sounds = sounds + 1 end
+        T:UpdateWindow(); T:UpdateWindow(); T:UpdateWindow()
+        PlaySoundFile = realPSF2
+        assert(sounds == 0, "redrawing the tracker look played a sound")
+        local f = ForeverQoLPanelTogether
+        -- the XP bars as wide as the tracker's place, not as the own window was (they stuck out past the screen)
+        for _, r in ipairs(f.xp.host.xpRows or {}) do
+            if r:IsShown() then assert(r:GetWidth() <= 276, "XP bar wider than the window: " .. r:GetWidth()) end
+        end
+        -- the sections: group XP and quests with the tracker's header, foldable
+        assert(f.qhead:IsShown() and f.xp.sec:IsShown() and not f.xp.head:IsShown(), "no section headers in the tracker look")
+        f.xp.sec.toggle:GetScript("OnClick")()
+        assert(T.Folded("xp") and not f.xp.host:IsShown(), "group XP not folded")
+        f.xp.sec.toggle:GetScript("OnClick")()
+        assert(not T.Folded("xp") and f.xp.host:IsShown(), "group XP not unfolded")
+        f.qhead.toggle:GetScript("OnClick")()
+        for _, blk in pairs(f.blocks) do assert(not blk:IsShown(), "quests not folded") end
+        f.qhead.toggle:GetScript("OnClick")()
+        local p1, rel, p2, x, y = f:GetPoint(1)
+        assert(p1 == "TOPLEFT" and rel == UIParent and x == 1484 and y == 800 and f:GetWidth() == 276, "not in the objectives' place: " .. tostring(x) .. "," .. tostring(y))
+        assert(f.thead:IsShown() and not f.band:IsShown() and not f.grip:IsShown(), "not in the tracker look")
+        assert(alpha == 0, "Blizzard's objectives still visible")
+        local anyPoi = false
+        for _, blk in pairs(f.blocks) do if blk.poi:IsShown() then anyPoi = true end end
+        assert(anyPoi, "no quest icon in the tracker look")
+        -- with its goals known a quest is shown by goal: the goal's line, everyone's count below it
+        local goalLine = false
+        for _, blk in pairs(f.blocks) do
+            for _, rw in ipairs(blk.rows) do if rw.name:IsShown() and (rw.name:GetText() or ""):find(ns.L.TOG_TEST_GOAL, 1, true) and not rw.member then goalLine = true end end
+        end
+        assert(goalLine, "no goal line under the quest")
+        -- three goals ("0/10 · 5/5 · 10/10" said nothing): each member's name, their three goals below it
+        local qid
+        for id2 in pairs(f.blocks) do if T.mine[id2] and T.members[T.TEST_NAME].quests[id2] and not T.mine[id2].done then qid = id2 end end
+        T.todo[qid] = { goals = { { text = "Totem" }, { text = "Wolf" }, { text = "Bear" } } }
+        T.mine[qid].prog = "0/10,5/5,3/10"; T.members[T.TEST_NAME].quests[qid].prog = "1/10,0/5,0/10"
+        T:UpdateWindow()
+        local blk, goalsSeen, counts = f.blocks[qid], 0, 0
+        for _, rw in ipairs(blk.rows) do
+            if rw.name:IsShown() then if rw.member then counts = counts + 1 else goalsSeen = goalsSeen + 1 end end
+        end
+        assert(goalsSeen == 6 and counts == 2, "by member: " .. goalsSeen .. " goal lines, " .. counts .. " names")
+        -- a goal everyone has in full glows a moment, then leaves the list
+        T.mine[qid].prog = "10/10,5/5,3/10"; T.members[T.TEST_NAME].quests[qid].prog = "10/10,0/5,0/10"
+        T:UpdateWindow()
+        assert(blk.goalDone[1], "goal done by all not noticed")
+        -- while it folds up: its lines shrink and fade, the block gets shorter
+        local fullBefore = blk.full
+        blk.goalDone[1] = GetTime() - T.GOAL_FADE - T.GOAL_FOLD / 2
+        T:UpdateWindow()
+        local listed = 0
+        for _, rw in ipairs(blk.rows) do if rw.name:IsShown() and not rw.member then listed = listed + 1 end end
+        assert(listed == 6 and blk.full < fullBefore and blk.full > fullBefore - 2 * 16, "goal not folding: " .. tostring(blk.full) .. " / " .. tostring(fullBefore))
+        blk.goalDone[1] = blk.goalDone[1] - 5
+        T:UpdateWindow()
+        goalsSeen = 0
+        for _, rw in ipairs(blk.rows) do if rw.name:IsShown() and not rw.member then goalsSeen = goalsSeen + 1 end end
+        assert(goalsSeen == 4, "goal done by all still listed: " .. goalsSeen)
+        -- the level in front of the title, "+" for group quests, as the game's tracker writes it
+        T.mine[qid].level, T.mine[qid].elite = 25, true
+        T:UpdateWindow()
+        assert(blk.title:GetText():sub(1, 6) == "[25+] ", "no level before the title: " .. tostring(blk.title:GetText()))
+        T.mine[qid].level, T.mine[qid].elite = nil, nil
+        T.todo[qid] = nil
+        -- folded: only the header
+        ForeverQoLPanelDB.together.trackerCollapsed = true; T:UpdateWindow()
+        assert(not f.scroll:IsShown(), "not folded")
+        ForeverQoLPanelDB.together.trackerCollapsed = false
+        -- back to its own window: Blizzard's objectives come back
+        ForeverQoLPanelDB.together.place = "window"; T:UpdateWindow()
+        assert(alpha == 1 and f.band:IsShown() and not f.thead:IsShown(), "own window not restored")
+        ObjectiveTrackerFrame = nil
+    end
+    -- the tooltip says what to do: the goals in words, without the counts
+    do
+        local realGQO = C_QuestLog.GetQuestObjectives
+        C_QuestLog.GetQuestObjectives = function() return { { text = "Kobold Vermin slain: 3/10", numRequired = 10 }, { text = "2/5 Linen Cloth", numRequired = 5 }, { text = "Speak to Marshal", numRequired = 1 } } end
+        local _, goals = T.WhatToDo(123)
+        assert(#goals == 3 and goals[1].text == "Kobold Vermin slain" and goals[1].need == 10 and goals[2].text == "Linen Cloth" and goals[3].need == nil, "goals: " .. tostring(goals[1] and goals[1].text))
+        C_QuestLog.GetQuestObjectives = function() return {} end
+        local _, kept = T.WhatToDo(123)
+        assert(#kept == 3, "goals not remembered")
+        C_QuestLog.GetQuestObjectives = realGQO
+    end
     -- done by both: as leader (in the test you lead) the group message - only as a preview, nothing to the chat
     local chatted, realSCM = {}, SendChatMessage
     SendChatMessage = function(msg, ch) chatted[#chatted + 1] = msg end
@@ -659,6 +835,26 @@ do
     T:Test()   -- the same button ends it
     assert(T.mine == before and not T.testing, "together test not cleaned up")
     assert(not next(T.members) and not ForeverQoLPanelDB.together.state, "group left, not forgotten")
+    -- with quests in your log the test uses those first (their real goals and tooltip), made-up ones after them
+    do
+        local QL = C_QuestLog
+        local rN, rI, rM = QL.GetNumQuestLogEntries, QL.GetInfo, T.mine
+        QL.GetNumQuestLogEntries = function() return 2 end
+        QL.GetInfo = function(i) return i == 1 and { isHeader = true, title = "Elwynn" } or { questID = 4711, title = "Kobolds" } end
+        T.mine = { [4711] = { done = false, prog = "3/10,0/1", title = "Kobolds", zone = "Elwynn" } }
+        T:Test(); T:TestAdd(); T:TestAdd()
+        assert(T.mine[4711] and T.mine[4711].prog == "3/10,0/1", "real quest not used first")
+        assert(T.members[T.TEST_NAME].quests[4711].prog == "0/10,0/1", "partner not from nothing: " .. tostring(T.members[T.TEST_NAME].quests[4711].prog))
+        assert(T.mine[900002], "made-up quest not after the real ones")
+        -- "Goal done": everyone reaches one open goal of a quest in full (not the last)
+        assert(T:TestGoal() == 4711 and T.mine[4711].prog == "10/10,0/1" and T.members[T.TEST_NAME].quests[4711].prog == "10/10,0/1",
+            "test goal: " .. tostring(T.mine[4711].prog) .. " / " .. tostring(T.members[T.TEST_NAME].quests[4711].prog))
+        assert(T:TestGoal() == nil, "test goal done with only one open goal left")
+        assert(T.TestStep("9/10,0/1") == "9/10,0/1" and T.TestDone("3/10,0/1") == "10/10,1/1", "test progress steps")
+        T:Test()
+        assert(T.mine == T.mine and not T.testing, "test with real quests not ended")
+        QL.GetNumQuestLogEntries, QL.GetInfo, T.mine = rN, rI, rM
+    end
 end
 -- the settings the newest version brought carry the "new" mark, and so does their page in the navigation
 do
@@ -994,6 +1190,99 @@ for i = 1, #ns.Options.PAGES do
         assert(ns.Elements:Available("shards"), "shards for warlocks")
         ns.Elements.defs.shards.text(); ns.Elements.defs.shards.tip(GameTooltip)
         for _, w in ipairs(ns.Warnings:Check()) do assert(w[4] ~= "ammo", "ammo warning for a warlock") end
+        -- sleeping bag: carried, its buff missing -> warning; the buff running out -> short note every 2.5 min, steady from 5
+        do
+            local W = ns.Warnings
+            local realCount, realLvl, realTime = ns.ItemCount, UnitLevel, GetTime
+            ns.ItemCount = function(id) return id == 211527 and 1 or realCount(id) end
+            UnitLevel = function() return 30 end
+            local function has(key) for _, w in ipairs(W:Check()) do if w[4] == key then return w end end end
+            assert(has("bag"), "no warning without the sleeping bag buff")
+            local t = 1000
+            GetTime = function() return t end
+            local list = { ["Gut erholt"] = { expires = t + 15 * 60 - 5, duration = 7200, mine = true, spellId = 4242 } }
+            assert(W:BagWarning(list, t), "no note at 15 min (15 set)")
+            assert(ForeverQoLPanelDB.warnings.bagBuffId == 4242, "buff id not learned")
+            assert(not W:BagWarning(list, t + 30), "the short note did not go away")
+            assert(W:BagWarning(list, t + 150), "no note 2.5 min after the first")
+            assert(W:BagWarning(list, t + 600) and W:BagWarning(list, t + 650), "not steady in the last 5 minutes")
+            -- learned id, another name; level 60: nothing
+            local list2 = { Other = { expires = t + 3600, duration = 7200, mine = true, spellId = 4242 } }
+            assert(not W:BagWarning(list2, t), "learned buff not recognized")
+            UnitLevel = function() return 60 end
+            assert(not W:BagWarning({}, t), "sleeping bag warning at level 60")
+            ns.ItemCount, UnitLevel, GetTime = realCount, realLvl, realTime
+            ForeverQoLPanelDB.warnings.bagBuffId = nil
+        end
+        -- a hunter of the group low on ammunition: a short note for everyone, once until restocked
+        do
+            local W, T, G = ns.Warnings, ns.Together, ns.GroupXP
+            local realIG, realRoster, realTime, realMembers = T.InGroup, T.Roster, GetTime, G.members
+            local t = 500
+            GetTime = function() return t end
+            T.InGroup = function() return true end
+            T.Roster = function() return { Jaeger = "party1" } end
+            G.members = { Jaeger = { ammo = 450 } }
+            W.groupAmmo = {}
+            local out = {}
+            W:GroupAmmoWarnings(t, out)
+            assert(out[1] and out[1][4] == "gammoJaeger", "no group ammo note")
+            out = {}; t = 520; W:GroupAmmoWarnings(t, out)
+            assert(#out == 0, "group ammo note did not go away")
+            G.members.Jaeger.ammo = 900; W:GroupAmmoWarnings(t, {})
+            G.members.Jaeger.ammo = 300; out = {}; W:GroupAmmoWarnings(t, out)
+            assert(out[1], "no new note after restocking")
+            T.InGroup, T.Roster, GetTime, G.members = realIG, realRoster, realTime, realMembers
+            W.groupAmmo = {}
+        end
+        -- hidden in rested areas: all warnings but the sleeping bag's (unless switched off there too)
+        do
+            local W = ns.Warnings
+            local realCheck, realRest = W.Check, IsResting
+            W.Check = function() return { { 1, "Bag", "cons", "bag" }, { 2, "Food", "cons", "food" } } end
+            IsResting = function() return true end
+            ForeverQoLPanelDB.warnings.hideResting = true
+            W:Update()
+            assert(W.count == 1, "rested area: bag warning not alone: " .. tostring(W.count))
+            ForeverQoLPanelDB.warnings.bagResting = false; W:Update()
+            assert(W.count == 0, "bag warning shown in a rested area though switched off")
+            ForeverQoLPanelDB.warnings.bagResting = true; ForeverQoLPanelDB.warnings.hideResting = false
+            W.Check, IsResting = realCheck, realRest
+            W:Update()
+        end
+        -- "Play" in the warnings' look: the examples outside move mode, for a while, in the chosen look
+        do
+            local W = ns.Warnings
+            ForeverQoLPanelDB.warnings.background = "shadow"; ForeverQoLPanelDB.warnings.outline = "shadow"
+            W:Preview()
+            assert(not W.moving and W.previewing, "preview opened move mode")
+            assert(W.frames.buffs:IsShown() and not W.frames.buffs.box:IsShown(), "preview not shown or in a blue box")
+            assert(W.frames.buffs.rows[1].bg:IsShown(), "warning background not shown")
+            W:Update()
+            assert(W.frames.buffs:IsShown(), "preview cut short by the next update")
+            W.previewing = nil
+            -- every icon and text animation runs and ends with the row as before
+            MOCK_GetFont = function() return "font", 15, "OUTLINE" end
+            MOCK_GetShadowOffset = function() return 0, 0 end
+            W.readyAt = 0; ForeverQoLPanelDB.motion = "full"
+            for _, kind in ipairs({ "pulse", "bounce", "flash", "wave", "pop", "shake", "none" }) do
+                for _, tk in ipairs({ "none", "wave", "pulse", "glow", "slide" }) do
+                    ForeverQoLPanelDB.warnings.anim, ForeverQoLPanelDB.warnings.textAnim = kind, tk
+                    ForeverQoLPanelDB.warnings.align = ({ pulse = "left", bounce = "right" })[kind] or "center"
+                    W:Preview()
+                    local r = W.frames.buffs.rows[1]
+                    if kind ~= "none" or tk ~= "none" then assert(r.scripts.OnUpdate, "not animated: " .. kind .. "/" .. tk) end
+                    if tk == "wave" then assert(r.letterCount and r.letterCount > 3 and not r.text:IsShown(), "letter wave not split") end
+                    for _ = 1, 80 do if r.scripts.OnUpdate then r.scripts.OnUpdate(r, 0.1) end end
+                    assert(not r.scripts.OnUpdate and r.text:IsShown() and (r.dx or 0) == 0 and (r.dy or 0) == 0, "animation left traces: " .. kind .. "/" .. tk)
+                    W.previewing = nil
+                end
+            end
+            MOCK_GetFont, MOCK_GetShadowOffset = nil, nil
+            ForeverQoLPanelDB.warnings.anim, ForeverQoLPanelDB.warnings.textAnim, ForeverQoLPanelDB.warnings.align = "pulse", "none", "center"
+            ForeverQoLPanelDB.warnings.background = "none"; ForeverQoLPanelDB.warnings.outline = "OUTLINE"
+            W:Update()
+        end
         -- loot optimizer: a warrior, chest +10 Str +5 Sta against worn +5 Str
         do
             local LO = ns.LootOpt
@@ -1019,6 +1308,22 @@ for i = 1, #ns.Options.PAGES do
             assert(r and r.slot == 5 and r.pct and r.pct > 100, "loot compare: " .. tostring(r and r.pct))
             assert(LO:Compare("plate") == nil, "plate before level 40")
             assert(LO:Compare("robe"), "cloth for a warrior")
+            -- weapon skills: an axe only once one-handed axes are learned; nothing readable leaves nothing out
+            do
+                local realII, realStats2, realIPS = ns.ItemInfo, GetItemStats, IsPlayerSpell
+                ns.ItemInfo = function(link)
+                    if link == "axe" then return "Axe", "axe", 2, 20, 15, "", "", 1, "INVTYPE_WEAPON", 1, 100, 2, 0, 2 end
+                    return realII(link)
+                end
+                GetItemStats = function(link) if link == "axe" then return { ITEM_MOD_STRENGTH_SHORT = 8 } end return realStats2(link) end
+                IsPlayerSpell = function() return false end
+                assert(LO:Compare("axe"), "axe left out with no skills readable")
+                IsPlayerSpell = function(id) return id == 201 end
+                assert(LO:Compare("axe") == nil, "axe offered without the axe skill")
+                IsPlayerSpell = function(id) return id == 201 or id == 196 end
+                assert(LO:Compare("axe"), "axe not offered with the axe skill")
+                ns.ItemInfo, GetItemStats, IsPlayerSpell = realII, realStats2, realIPS
+            end
             -- Forever talents (traits): a shaman with 0 / 20 / 0 points is rated as enhancement
             do
                 local realClass2, realSI, realT = UnitClass, C_SpecializationInfo, C_Traits
@@ -1050,6 +1355,49 @@ for i = 1, #ns.Options.PAGES do
             assert(GameTooltip.fqpLoot and GameTooltip.fqpLoot.text:find("besser") and ForeverQoLPanelLootTip:IsShown(), "loot tooltip")
             LO:ShowUpgrade("new", r)
             assert(LO.up:IsShown(), "upgrade window")
+            -- why it is better: a row per changed stat (strength first: it counts most), and the rating in points
+            do
+                local up = LO.up
+                assert(up.rows[1]:IsShown() and up.rows[1].entry.key == "Strength", "stat table: " .. tostring(up.rows[1].entry and up.rows[1].entry.key))
+                assert(up.rows[1].d:GetText():find("+5", 1, true) and up.rows[1].bar:IsShown(), "stat change or bar missing")
+                assert(up.score:GetText():find("ChatFrameExpandArrow", 1, true) and not up.score:GetText():find("→", 1, true), "rating line: " .. tostring(up.score:GetText()))
+                up.rows[1].scripts.OnEnter(up.rows[1])
+                assert(up.equip.kind == "primary" and up.ignore.kind == "ghost", "upgrade buttons")
+            end
+            -- the opening: starts invisible and small, ends at full size with the whole percentage
+            do
+                local up = LO.up
+                local alpha, scale = 1, 1
+                local realSA, realSS = up.SetAlpha, up.SetScale
+                up.SetAlpha = function(_, a) alpha = a end
+                up.SetScale = function(_, sc) scale = sc end
+                up:Hide()
+                up.result = "test"; LO:ShowUpgrade("new", r)
+                local run = up.anim.scripts.OnUpdate
+                assert(run, "upgrade window not animated")
+                run(up.anim, 0.05)
+                assert(alpha < 1 and scale < 1, "upgrade window did not start small")
+                for _ = 1, 40 do if up.anim.scripts.OnUpdate then up.anim.scripts.OnUpdate(up.anim, 0.05) end end
+                assert(not up.anim.scripts.OnUpdate and alpha == 1 and scale == 1, "upgrade animation did not end")
+                assert(up.pct:GetText():find(tostring(math.floor(r.pct + 0.5)), 1, true), "percentage not counted up: " .. up.pct:GetText())
+                ForeverQoLPanelDB.motion = "off"
+                up:Hide(); LO:ShowUpgrade("new", r)
+                assert(not up.anim.scripts.OnUpdate, "animated with animations off")
+                ForeverQoLPanelDB.motion = "full"
+                up.SetAlpha, up.SetScale = realSA, realSS
+                -- the try-out in the development copy puts nothing on
+                local equipped = false
+                local realEquip = LO.Equip
+                LO.Equip = function() equipped = true end
+                up:Hide(); up.testing = true; LO:ShowUpgrade("new", r)
+                up.equip.scripts.OnClick(up.equip)
+                -- it closes with a short animation
+                assert(up.closing and up:IsShown(), "no closing animation")
+                for _ = 1, 10 do if up.anim.scripts.OnUpdate then up.anim.scripts.OnUpdate(up.anim, 0.05) end end
+                assert(not equipped and not up:IsShown() and not up.closing, "try-out put the piece on or did not close")
+                LO.Equip = realEquip
+                LO:ShowUpgrade("new", r)
+            end
             -- a fight begins: the window steps aside (armour cannot be changed) and waits for the end of the fight
             MOCK_fire("PLAYER_REGEN_DISABLED")
             assert(not LO.up:IsShown() and LO.afterCombat, "upgrade window stays in a fight")
@@ -1455,9 +1803,23 @@ for i = 1, #ns.Options.PAGES do
         for _ = 1, 30 do ns.Wizard:Go(1) end
         assert(ForeverQoLPanelDB.wizard == ns.VERSION, "wizard not finished")
         ForeverQoLPanelDB.wizard = "0.1.0"; ns.Wizard:Open(false)
-        assert(#ns.Wizard.pages == 44, "update pages: " .. #ns.Wizard.pages)
+        assert(#ns.Wizard.pages == 50, "update pages: " .. #ns.Wizard.pages)
         for i = 1, 8 do ns.Wizard:Jump(i) end
-        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 2 and ns.Wizard.pages[2].id == "togethersync", "news pages: " .. #ns.Wizard.pages)
+        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 7 and ns.Wizard.pages[2].id == "warnbag", "news pages: " .. #ns.Wizard.pages)
+        -- the place is chosen by two screenshots; the page's text stands in a card as paragraphs and list points
+        local placeAt
+        for i, pg in ipairs(ns.Wizard.pages) do if pg.id == "togetherplace" then placeAt = i end end
+        ns.Wizard:Jump(placeAt)
+        local pics = ns.Wizard.frame.pool.picture
+        assert(pics and pics.n == 2, "place pictures: " .. tostring(pics and pics.n))
+        local was = ForeverQoLPanelDB.together.place
+        local other = was == "tracker" and pics[1] or pics[2]
+        other:GetScript("OnClick")(other)
+        assert(ForeverQoLPanelDB.together.place ~= was, "picture click did not choose the place")
+        ForeverQoLPanelDB.together.place = was; ns.Together:Changed()
+        local pr = ns.Wizard.Prose("Intro\\n* one\\n* two\\nEnd")
+        assert(#pr.paras == 4 and pr.paras[2].bullet and not pr.paras[4].bullet and pr.paras[3].text == "two", "prose parse")
+        assert(ns.Wizard.frame.pool.para and ns.Wizard.frame.pool.para.n >= 4, "page text not as paragraphs")
         ns.Wizard.frame.tiles[1]:GetScript("OnClick")(ns.Wizard.frame.tiles[1])
         ns.Wizard:Finish()
         SlashCmdList.FOREVERQOLPANEL("reset")

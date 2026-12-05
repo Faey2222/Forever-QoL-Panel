@@ -24,6 +24,13 @@ local FLASKS = { 17626, 17627, 17628, 17629 }
 local ELIXIRS = { 17538, 11405, 11334, 3593, 17539, 11474, 26276, 21920, 11348, 17535, 11390, 11406, 3164, 2367, 7844, 11328 }
 local IMBUES = { 8017, 8024, 8033, 8232, 2842 }                    -- shaman weapon imbues, rogue poisons
 
+-- Cozy Sleeping Bag: resting on it gives "Well Rested" (more XP, up to 2 hours). The buff's id is not known for sure:
+-- found by its name in the client's languages, and learned when it appears after using the bag (db().bagBuffId).
+local SLEEPING_BAG, BAG_ICON = 211527, 133662
+local BAG_BUFFS = { ["Well Rested"] = true, ["Gut erholt"] = true, ["Bien reposé"] = true, ["Bien descansado"] = true,
+    ["Хорошо отдохнувший"] = true, ["休息充分"] = true }
+local BAG_REPEAT, BAG_SHORT, BAG_STEADY = 150, 12, 300   -- a short note every 2.5 min (12 s long), steady from 5 min
+
 local name, icon = ns.SpellName, ns.SpellIcon
 local FOOD_ICON = "Interface\\Icons\\Spell_Misc_Food"      -- the "Well Fed" buff
 local FLASK_ICON = "Interface\\Icons\\INV_Potion_97"       -- Flask of the Titans
@@ -36,7 +43,7 @@ local CHARGED   -- charge buffs by name, below
 local function auras()
     local list = {}
     for i = 1, 40 do
-        local n, dur, exp, src, ic, inst, stacks, _
+        local n, dur, exp, src, ic, inst, stacks, sid, _
         if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
             -- Forever locks auras as "secret" in combat and some encounters; reading them then throws
             local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
@@ -47,14 +54,16 @@ local function auras()
             ic = not ns.Secret(a.icon) and a.icon or nil
             inst = not ns.Secret(a.auraInstanceID) and a.auraInstanceID or nil
             stacks = not ns.Secret(a.applications) and a.applications or nil
+            sid = not ns.Secret(a.spellId) and a.spellId or nil
         else
-            n, ic, stacks, _, dur, exp, src = UnitBuff("player", i)
+            n, ic, stacks, _, dur, exp, src, _, _, sid = UnitBuff("player", i)
             if not n then break end
         end
         if n then
             -- a buff with one charge shows no stack and reads 0
             local charges = stacks and math.max(stacks, 1) or nil
-            list[n] = { expires = exp or 0, duration = dur or 0, mine = src == "player", icon = ic, id = inst, charges = charges }
+            list[n] = { expires = exp or 0, duration = dur or 0, mine = src == "player", icon = ic, id = inst, charges = charges,
+                spellId = sid }
             local rule = CHARGED[n]
             if rule and charges then rule.full = math.max(rule.full or 0, charges) end
         end
@@ -188,6 +197,102 @@ function W:Cast(spellID)
     return true
 end
 
+-- the sleeping bag's buff in a list of buffs: { name, aura } or nil; its id is learned on the way
+function W:BagBuff(list)
+    local d = db()
+    for n, a in pairs(list or {}) do
+        if (d.bagBuffId and a.spellId == d.bagBuffId) or BAG_BUFFS[n] then
+            if a.spellId and not d.bagBuffId then d.bagBuffId = a.spellId end
+            return n, a
+        end
+    end
+    -- just used the bag: a long buff that came after it is its buff (any language)
+    if self.bagUsedAt and GetTime() - self.bagUsedAt < 300 then
+        for n, a in pairs(list or {}) do
+            if a.spellId and a.duration >= 1800 and a.expires - a.duration >= self.bagUsedAt - 1 then
+                d.bagBuffId = a.spellId
+                return n, a
+            end
+        end
+    end
+end
+
+-- the bag can be used now (not waiting for its cooldown)
+local function bagReady()
+    local f = (C_Container and C_Container.GetItemCooldown) or GetItemCooldown
+    if not f then return true end
+    local ok, start, dur = pcall(f, SLEEPING_BAG)
+    if not ok or ns.Secret(start) or ns.Secret(dur) or type(start) ~= "number" or type(dur) ~= "number" then return true end
+    return dur <= 1.5 or start + dur - GetTime() <= 0
+end
+W.BagReady = bagReady
+
+-- Sleeping bag (below level 60, while you carry it): its buff missing (the bag ready, not in a rested place: it does
+-- not work there), and its buff running out - a short note from db().bagWarnAt minutes on, every 2.5 minutes, steady
+-- in the last 5. Returns the warning or nil.
+-- what it saw, in the debug data: the buffs (name, id, minutes left of the whole), whether the bag counts and why not
+local function bagDebug(why, extra, list, now)
+    local seen = {}
+    for n, a in pairs(list or {}) do
+        seen[#seen + 1] = ("%s #%s %s/%s"):format(tostring(n), tostring(a.spellId), a.expires and a.expires > 0 and math.floor((a.expires - now) / 60) or "-",
+            a.duration and math.floor(a.duration / 60) or "-")
+    end
+    table.sort(seen)
+    local t = { why = why, buffs = seen, count = ns.ItemCount(SLEEPING_BAG), level = UnitLevel("player"),
+        resting = IsResting and IsResting() or false, ready = bagReady(), learnedId = db().bagBuffId }
+    for k, v in pairs(extra or {}) do t[k] = v end
+    ns.Debug.Set("bagWarning", t)
+end
+
+function W:BagWarning(list, now)
+    local d = db()
+    if not d.bag then return nil end
+    if (UnitLevel("player") or 60) >= 60 or ns.ItemCount(SLEEPING_BAG) == 0 then bagDebug("level or no bag", nil, list, now); return nil end
+    local n, a = self:BagBuff(list)
+    if not n then
+        -- in towns and inns too, unless switched off there
+        if bagReady() and (d.bagResting ~= false or not (IsResting and IsResting())) then
+            bagDebug("missing", nil, list, now)
+            return { ns.ItemIcon(SLEEPING_BAG) or BAG_ICON, L.WARN_BAG, "cons", "bag" }
+        end
+        bagDebug("buff not found, bag not ready or resting", nil, list, now)
+        return nil
+    end
+    if (a.expires or 0) <= 0 then bagDebug("buff without an end", { buff = n }, list, now); return nil end
+    local left, at = a.expires - now, math.min(d.bagWarnAt or 15, 30) * 60
+    if left <= 0 then return nil end
+    -- steady from 5 minutes
+    local steady = BAG_STEADY
+    local show = left <= steady or (left <= at and (at - left) % BAG_REPEAT < BAG_SHORT)
+    bagDebug(show and "expiring" or "buff ok", { buff = n, left = math.floor(left), at = at, steady = steady }, list, now)
+    if not show then return nil end
+    return { a.icon or BAG_ICON, L.WARN_BAG_EXPIRING:format(math.ceil(left / 60)), "buffs", "bagexp" }
+end
+
+-- A hunter of the group low on ammunition (from the group's XP data): a short note for everyone using the addon, once
+-- when it drops below db().groupAmmoMin; again only after it went back up.
+W.groupAmmo = {}
+W.GROUP_AMMO_SECS = 10
+function W:GroupAmmoWarnings(now, out)
+    local d = db()
+    local G, T = ns.GroupXP, ns.Together
+    if not (d.groupAmmo and G and G.members and T and T.InGroup()) then return end
+    local roster = T.Roster()
+    for who, m in pairs(G.members) do
+        local ammo = type(m) == "table" and tonumber(m.ammo)
+        if roster[who] and ammo and ammo >= 0 then
+            if ammo < (d.groupAmmoMin or 600) then
+                self.groupAmmo[who] = self.groupAmmo[who] or now
+                if now - self.groupAmmo[who] < W.GROUP_AMMO_SECS then
+                    out[#out + 1] = { "Interface\\Icons\\INV_Ammo_Arrow_02", L.WARN_GROUP_AMMO:format(who, ammo), "cons", "gammo" .. who }
+                end
+            else
+                self.groupAmmo[who] = nil
+            end
+        end
+    end
+end
+
 -- what is missing now: { { icon, text, group ("buffs" / "cons"), key (stable, for the appear animation) } }
 function W:Check()
     local out = {}
@@ -236,10 +341,14 @@ function W:Check()
             out[#out + 1] = { tex, text, "cons", "ammo" }
         end
     end
+    local now = GetTime()
+    local bag = self:BagWarning(list, now)
+    if bag then out[#out + 1] = bag end
+    self:GroupAmmoWarnings(now, out)
     if db().expiring then
-        local now = GetTime()
+        local bagBuff = self:BagBuff(list)
         for n, a in pairs(list) do
-            if a.mine and a.duration >= 120 and a.expires > 0 and a.expires - now < 60 then
+            if n ~= bagBuff and a.mine and a.duration >= 120 and a.expires > 0 and a.expires - now < 60 then
                 out[#out + 1] = { a.icon, L.WARN_EXPIRING:format(n, math.max(0, math.floor(a.expires - now))), "buffs", "exp" .. n }
             end
         end
@@ -399,18 +508,29 @@ end
 -- which cut Blizzard's animations short. Pulse fades the row, bounce lifts it, flash brightens the icon in its own
 -- shape, wave sends rings outwards from the icon.
 
-local PERIOD = { pulse = 1.0, bounce = 0.5, flash = 0.8, wave = 1.1 }
+local PERIOD = { pulse = 1.0, bounce = 0.5, flash = 0.8, wave = 1.1, pop = 0.7, shake = 0.6 }
+local TEXT_PERIOD = { wave = 1.2, pulse = 1.0, glow = 1.0, slide = 1.0 }
 
 -- how often a new warning animates: 0 = never
 local function repeats()
     local m = ns.Motion and ns.Motion() or "full"
-    if m == "off" or (db().anim or "pulse") == "none" then return 0 end
+    if m == "off" or ((db().anim or "pulse") == "none" and (db().textAnim or "none") == "none") then return 0 end
     return m == "reduced" and 1 or 3
 end
 
 local function anchorRow(r)
     r:ClearAllPoints()
-    r:SetPoint("TOP", r:GetParent(), "TOP", 0, (r.baseY or 0) + (r.dy or 0))
+    r:SetPoint("TOP", r:GetParent(), "TOP", r.dx or 0, (r.baseY or 0) + (r.dy or 0))
+end
+
+local function anchorText(r, x)
+    r.text:ClearAllPoints()
+    r.text:SetPoint("LEFT", r.icon, "RIGHT", 8 + (x or 0), 0)
+end
+
+local function textColor()
+    local c = db().textColor or { 1, 0.82, 0 }
+    return c[1], c[2], c[3]
 end
 
 local function stopAnims(r)
@@ -418,7 +538,14 @@ local function stopAnims(r)
     r:SetAlpha(1)
     r.flash:Hide()
     r.wave:Hide()
-    if (r.dy or 0) ~= 0 then r.dy = 0; anchorRow(r) end
+    if r.popped then r.popped = nil; r.icon:SetSize(ICON, ICON); if r.ringSize then r.ring:SetSize(r.ringSize, r.ringSize) end end
+    if (r.dy or 0) ~= 0 or (r.dx or 0) ~= 0 then r.dy, r.dx = 0, 0; anchorRow(r) end
+    -- the text back to its place, look and whole
+    if r.textMoved then r.textMoved = nil; anchorText(r) end
+    r.text:SetAlpha(1)
+    r.text:SetTextColor(textColor())
+    for _, l in ipairs(r.letters or {}) do l:Hide() end
+    r.text:Show()
 end
 
 -- the flash is a brighter copy of the icon (additive), masked like the icon: round stays round
@@ -441,15 +568,55 @@ local function prepareWave(r)
     r.wave:SetVertexColor(1, 0.82, 0.3)
 end
 
+-- the letter wave: the text split into one font string per letter (UTF-8 aware), each placed where it stands in
+-- the whole text, so the letters can rise one after another
+local function prepareLetters(r)
+    local text = r.text:GetText() or ""
+    if text:find("|") then return false end   -- colour codes and textures stay whole
+    local font, size, flags = r.text:GetFont()
+    if not font then return false end
+    r.letters = r.letters or {}
+    r.measure = r.measure or r:CreateFontString(nil, "OVERLAY")
+    r.measure:SetFont(font, size, flags)
+    r.measure:Hide()
+    local sx, sy = r.text:GetShadowOffset()
+    local cr, cg, cb = textColor()
+    local n, prefix = 0, ""
+    for ch in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+        n = n + 1
+        local l = r.letters[n] or r:CreateFontString(nil, "OVERLAY")
+        r.letters[n] = l
+        l:SetFont(font, size, flags)
+        l:SetShadowOffset(sx or 0, sy or 0)
+        l:SetShadowColor(0, 0, 0, 1)
+        l:SetTextColor(cr, cg, cb)
+        l:SetText(ch)
+        r.measure:SetText(prefix)
+        l.x = (prefix == "" and 0 or (r.measure:GetStringWidth() or 0))
+        l:ClearAllPoints()
+        l:SetPoint("LEFT", r.icon, "RIGHT", 8 + l.x, 0)
+        l:Show()
+        prefix = prefix .. ch
+    end
+    for k = n + 1, #r.letters do r.letters[k]:Hide() end
+    r.letterCount = n
+    r.text:Hide()
+    return n > 0
+end
+
 local function playAnim(r)
     stopAnims(r)
     local n = repeats()
     if n == 0 then return end
     local kind = db().anim or "pulse"
-    local period = PERIOD[kind] or 1
+    local tkind = db().textAnim or "none"
+    local period = kind ~= "none" and (PERIOD[kind] or 1) or (TEXT_PERIOD[tkind] or 1)
     local t, total = 0, n * period
     if kind == "flash" then prepareFlash(r); r.flash:SetAlpha(0); r.flash:Show() end
     if kind == "wave" then prepareWave(r); r.wave:SetAlpha(0); r.wave:Show() end
+    if kind == "pop" then r.popped = true; r.ringSize = r.ring:GetWidth() end
+    if tkind == "wave" and not prepareLetters(r) then tkind = "none" end
+    local cr, cg, cb = textColor()
     r:SetScript("OnUpdate", function(self, elapsed)
         t = t + elapsed
         if t >= total then stopAnims(self) return end
@@ -464,8 +631,37 @@ local function playAnim(r)
             local size = ICON * (1.15 + 1.1 * phase)
             self.wave:SetSize(size, size)
             self.wave:SetAlpha(0.9 * (1 - phase) * (1 - phase))
-        else
+        elseif kind == "pop" then
+            local k = 1 + 0.35 * math.sin(math.pi * math.min(1, phase * 1.6)) * (phase < 0.625 and 1 or 0)
+            self.icon:SetSize(ICON * k, ICON * k)
+            if self.ringSize then self.ring:SetSize(self.ringSize * k, self.ringSize * k) end
+        elseif kind == "shake" then
+            self.dx = 5 * math.sin(phase * 6 * math.pi) * (1 - phase)
+            anchorRow(self)
+        elseif kind == "pulse" then
             self:SetAlpha(1 - 0.65 * wave)
+        end
+        -- the text: its own animation on the same beat
+        local tp = (t % (TEXT_PERIOD[tkind] or 1)) / (TEXT_PERIOD[tkind] or 1)
+        if tkind == "wave" then
+            for k = 1, self.letterCount or 0 do
+                local l = self.letters[k]
+                local v = math.sin(2 * math.pi * tp - (k - 1) * 0.35)
+                l:SetPoint("LEFT", self.icon, "RIGHT", 8 + l.x, v > 0 and 5 * v or 0)
+            end
+        elseif tkind == "pulse" then
+            self.text:SetAlpha(1 - 0.6 * (0.5 - 0.5 * math.cos(2 * math.pi * tp)))
+        elseif tkind == "glow" then
+            local g = 0.75 * (0.5 - 0.5 * math.cos(2 * math.pi * tp))
+            self.text:SetTextColor(cr + (1 - cr) * g, cg + (1 - cg) * g, cb + (1 - cb) * g)
+        elseif tkind == "slide" and t < 0.45 then
+            -- once, at the start: the text glides in from the right and fades in
+            local k = t / 0.45
+            self.textMoved = true
+            anchorText(self, 40 * (1 - k) * (1 - k))
+            self.text:SetAlpha(k)
+        elseif tkind == "slide" and self.textMoved then
+            self.textMoved = nil; anchorText(self); self.text:SetAlpha(1)
         end
     end)
 end
@@ -489,25 +685,60 @@ local function row(f, i)
     r.wave:SetPoint("CENTER", r.icon, "CENTER")
     r.wave:SetBlendMode("ADD")
     r.wave:Hide()
+    -- the optional background: a soft dark shadow behind icon and text (no hard edges)
+    r.bg = r:CreateTexture(nil, "BACKGROUND")
+    r.bg:Hide()
     r.text = r:CreateFontString(nil, "OVERLAY")
     r.text:SetFont(ns.FontFile(), 15, "OUTLINE")
     r.text:SetTextColor(1, 0.82, 0)
     -- icon anchored to the row (a mask on a texture that hangs on a font string stays empty), text on the icon
-    r.text:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
+    anchorText(r)
     f.rows[i] = r
     return r
+end
+
+-- the look of a row's text and background, as set in the options
+local function styleRow(r, width)
+    local d = db()
+    local c = d.textColor or { 1, 0.82, 0 }
+    local outline = d.outline or "OUTLINE"
+    r.text:SetFont(ns.FontFile(), d.fontSize or 15, outline ~= "none" and outline ~= "shadow" and outline or "")
+    r.text:SetTextColor(c[1], c[2], c[3])
+    if outline == "shadow" then r.text:SetShadowOffset(1.5, -1.5); r.text:SetShadowColor(0, 0, 0, 1)
+    else r.text:SetShadowOffset(0, 0) end
+    if (d.background or "none") == "shadow" then
+        if not r.bgSet then
+            r.bgSet = true
+            if not ns.SetAtlas(r.bg, "warnShadow", { "OBJFX_Glow" }) then r.bg:SetColorTexture(0, 0, 0, 0.35) end
+            r.bg:SetVertexColor(0, 0, 0)
+        end
+        r.bg:ClearAllPoints()
+        r.bg:SetPoint("CENTER", r.icon, "LEFT", width / 2, 0)
+        r.bg:SetSize(width + 90, ICON + 26)
+        r.bg:SetAlpha(d.backgroundAlpha or 0.7)
+        r.bg:Show()
+    else
+        r.bg:Hide()
+    end
 end
 
 local function showGroup(f, list)
     local seen = {}
     for i, w in ipairs(list) do
         local r = row(f, i)
-        r.baseY = -(i - 1) * (ICON + 8)
+        local gap = db().rowGap or 8
+        r.baseY = -(i - 1) * (ICON + gap)
         anchorRow(r)
         r.text:SetText(w[2])
+        styleRow(r, 0)
         local width = ICON + 8 + (r.text:GetStringWidth() or 0)
+        -- centred, or aligned to the left or right edge of the box
         r.icon:ClearAllPoints()
-        r.icon:SetPoint("LEFT", r, "CENTER", -width / 2, 0)
+        local align = db().align or "center"
+        if align == "left" then r.icon:SetPoint("LEFT", r, "LEFT", 0, 0)
+        elseif align == "right" then r.icon:SetPoint("LEFT", r, "RIGHT", -width, 0)
+        else r.icon:SetPoint("LEFT", r, "CENTER", -width / 2, 0) end
+        styleRow(r, width)
         styleIcon(r, w[1])
         r:Show()
         if i == 1 then
@@ -535,7 +766,8 @@ local function showGroup(f, list)
     for i = #list + 1, #f.rows do stopAnims(f.rows[i]); f.rows[i]:Hide() end
     f.shown = seen
     -- an empty frame collapses, so a group closes up; in move mode both stay visible
-    f:SetHeight(#list > 0 and #list * (ICON + 8) - 4 or 1)
+    local gap = db().rowGap or 8
+    f:SetHeight(#list > 0 and #list * (ICON + gap) - gap + 4 or 1)
     f:SetShown(#list > 0)
 end
 
@@ -553,13 +785,15 @@ W.SOUNDS = {   -- choice -> SOUNDKIT name (or false), id when the name is missin
 }
 W.SOUND_ORDER = { "fsEnemy", "fsAlarm", "fsTarget", "raid", "boss", "ready", "bgReady", "alarm", "alarmB", "alarmC", "whisper", "invite", "ping",
     "questFail", "levelUp", "auction", "coins" }
-W.SOUND_CATS = { "Class", "Expiring", "Food", "Flask", "Weapon", "Ammo" }   -- db key: "sound" .. cat
+W.SOUND_CATS = { "Class", "Expiring", "Food", "Flask", "Weapon", "Ammo", "Bag", "GroupAmmo" }   -- db key: "sound" .. cat
 
 -- the category of a warning, from its stable key
 local function category(key)
     key = tostring(key or "")
     if key:find("^class") then return "Class" end
     if key:find("^exp") then return "Expiring" end
+    if key:find("^bag") then return "Bag" end
+    if key:find("^gammo") then return "GroupAmmo" end
     return ({ food = "Food", flask = "Flask", weapon = "Weapon", ammo = "Ammo" })[key]
 end
 
@@ -642,7 +876,26 @@ end
 function W:ApplyLook()
     if not self.frames.buffs then return end
     placeAll()
-    if self.moving then self:Show(samples()) else self:Update() end
+    if self.moving or self.previewing then self:Show(samples()) else self:Update() end
+end
+
+-- "Play" in the options: the examples for a few seconds, animated, outside move mode (in move mode: animate them)
+W.PREVIEW_SECS = 6
+function W:Preview()
+    if self.moving then return self:PreviewAnim() end
+    frames()
+    local seen = self.seen
+    self.previewing = (self.previewing or 0) + 1
+    local mine = self.previewing
+    for _, f in pairs(self.frames) do f.shown = {} end
+    self:Show(samples())
+    self.seen = seen   -- the examples must not count as known warnings
+    C_Timer.After(W.PREVIEW_SECS, function()
+        if self.previewing ~= mine then return end
+        self.previewing = nil
+        for _, f in pairs(self.frames) do f.shown = {} end
+        self:Update()
+    end)
 end
 
 -- a game window that the warnings would cover: a UI panel (character, talents, professions, ...) or the map
@@ -661,13 +914,22 @@ local function windowOpen()
 end
 
 function W:Update()
-    if self.moving then return end
+    if self.moving or self.previewing then return end
     local d = db()
     local quiet = not d.enabled or (InCombatLockdown() and not d.combat) or UnitIsDeadOrGhost("player")
         or UnitOnTaxi("player") or (IsMounted and IsMounted() and not InCombatLockdown())
         or (d.hideWithWindows and windowOpen())
-        or (d.hideResting and IsResting and IsResting())
-    self:Show(quiet and {} or self:Check())
+    if quiet then return self:Show({}) end
+    local list = self:Check()
+    -- hidden in rested areas: all but the sleeping bag (unless that is switched off there too)
+    if d.hideResting and IsResting and IsResting() then
+        local keep = {}
+        for _, w in ipairs(list) do
+            if d.bagResting ~= false and tostring(w[4] or ""):find("^bag") then keep[#keep + 1] = w end
+        end
+        list = keep
+    end
+    self:Show(list)
 end
 
 ns.OnLogin(function()
@@ -676,6 +938,9 @@ ns.OnLogin(function()
     for _, cat in ipairs(W.SOUND_CATS) do
         if d["sound" .. cat] == nil then d["sound" .. cat] = d.sound and "raid" or "none" end
     end
+    -- the test values of the development copy (up to 3 hours) back into the range
+    if (d.bagWarnAt or 15) > 30 then d.bagWarnAt = 30 end
+    d.bagSteady = nil
     C_Timer.NewTicker(2, function() ns.Debug.Call("Warnings", W.Update, W) end)
     local function afterLoading()
         W.readyAt = GetTime() + 3
@@ -710,6 +975,10 @@ ns.OnLogin(function()
         if unit == "player" and W.locked and W:Hit(action, flag, amount, school) then ns.Debug.Call("Warnings", W.Update, W) end
     end)
     ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
-        if unit == "player" and W:Cast(spellID) then ns.Debug.Call("Warnings", W.Update, W) end
+        if unit ~= "player" then return end
+        -- the sleeping bag rolled out: the next long buff is its own (learned, see BagBuff)
+        local bagSpell = GetItemSpell and select(2, GetItemSpell(SLEEPING_BAG))
+        if safe(spellID) and bagSpell and spellID == bagSpell then W.bagUsedAt = GetTime() end
+        if W:Cast(spellID) then ns.Debug.Call("Warnings", W.Update, W) end
     end)
 end)

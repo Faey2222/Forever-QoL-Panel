@@ -277,6 +277,28 @@ local WEAPON = {
 }
 local DUAL = { WARRIOR = true, ROGUE = true, HUNTER = true }
 
+-- The weapon skill each weapon subclass needs (a passive spell once learned at the weapon master): a weapon your
+-- class could learn but you have not learned yet is not offered either (a paladin without one-handed axes).
+local SKILL = { [0] = 196, [1] = 197, [2] = 264, [3] = 266, [4] = 198, [5] = 199, [6] = 200, [7] = 201, [8] = 202,
+    [10] = 227, [13] = 15590, [15] = 1180, [16] = 2567, [18] = 5011, [19] = 5009 }
+local function knownSpell(id)
+    if IsPlayerSpell then local ok, yes = pcall(IsPlayerSpell, id); if ok and yes then return true end end
+    if IsSpellKnown then local ok, yes = pcall(IsSpellKnown, id); if ok and yes then return true end end
+    return false
+end
+-- the weapon skills you have learned: { [subID] = true }; nil when the client tells none (then nothing is left out)
+function LO.WeaponSkills()
+    local out, any = {}, false
+    for sub, spell in pairs(SKILL) do
+        if knownSpell(spell) then out[sub] = true; any = true end
+    end
+    local names = {}
+    for sub in pairs(out) do names[#names + 1] = sub end
+    table.sort(names)
+    ns.Debug.Set("weaponSkills", any and table.concat(names, ",") or "none readable")
+    return any and out or nil
+end
+
 local function canWear(classID, subID, cls)
     cls = cls or class()
     if classID == 4 then
@@ -284,8 +306,15 @@ local function canWear(classID, subID, cls)
         local lvl = ARMOR[cls] and ARMOR[cls][subID]
         return lvl ~= nil and (UnitLevel("player") or 1) >= lvl
     elseif classID == 2 then
-        for _, s in ipairs(WEAPON[cls] or {}) do if s == subID then return true end end
-        return false
+        local can = false
+        for _, s in ipairs(WEAPON[cls] or {}) do if s == subID then can = true end end
+        if not can then return false end
+        -- your own class: only weapons you have learned (fishing poles and the like have no skill and stay)
+        if cls == class() and SKILL[subID] then
+            local known = LO.WeaponSkills()
+            if known and not known[subID] then return false end
+        end
+        return true
     end
     return false
 end
@@ -492,6 +521,43 @@ function LO.Diffs(r, limit)
     return out
 end
 
+-- Why a piece rates better: each stat that changes with worn and new value, and what the change is worth for the
+-- profile you are rated for (weight times change, in points of the rating). The biggest effect first; stats your
+-- profile does not count come last. { { key, name, old, new, d, weight, points, counted } }
+function LO.Breakdown(r, limit)
+    local w = LO.Weights()
+    local out = {}
+    for _, key in ipairs(ORDER) do
+        local old, new = (r.oldStats or {})[key] or 0, (r.newStats or {})[key] or 0
+        local d = new - old
+        if abs(d) > 0.001 and (PERCENT[key] or abs(d) >= 0.5) then
+            local wt = w[key] or 0
+            out[#out + 1] = { key = key, name = LO.StatName(key), old = old, new = new, d = d, weight = wt,
+                points = d * wt, counted = wt > 0 }
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.counted ~= b.counted then return a.counted end
+        if abs(a.points) ~= abs(b.points) then return abs(a.points) > abs(b.points) end
+        return abs(a.d) > abs(b.d)
+    end)
+    for n = #out, (limit or 8) + 1, -1 do out[n] = nil end
+    return out
+end
+
+-- a stat value as shown in the table: whole numbers, percent stats with one decimal, the decimal sign of the language
+local function plain(v, key)
+    local s = key and PERCENT[key] and fmt("%.1f %%", v) or tostring(floor(v + 0.5))
+    if ns.language ~= "enUS" and ns.language ~= "zhCN" then s = s:gsub("%.", ",") end
+    return s
+end
+local function points(v)
+    local s = fmt("%.1f", v)
+    if ns.language ~= "enUS" and ns.language ~= "zhCN" then s = s:gsub("%.", ",") end
+    return s
+end
+LO.Plain, LO.Points = plain, points
+
 function LO:Tooltip(tt, data)
     if not on("tooltip") then return end
     if tt ~= GameTooltip and tt ~= ItemRefTooltip then return end   -- not on the comparison tooltips
@@ -620,6 +686,34 @@ local function button(parent, width, text)
     return b
 end
 
+-- The window's buttons: the game's own buttons, weighted by what they do. kind: "primary" (wider, a little taller,
+-- white text: the main action), "secondary" (the game's button as it is), "ghost" (no button, quiet text that
+-- lights up on hover, for an action that should not draw the eye).
+function LO.Button(parent, width, text, kind)
+    local b
+    if kind == "ghost" then
+        b = CreateFrame("Button", nil, parent)
+        b:SetSize(width, 24)
+        local fs = b:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+        fs:SetPoint("CENTER")
+        b:SetFontString(fs)
+        b:SetNormalFontObject(GameFontDisable)
+        b:SetHighlightFontObject(GameFontNormal)
+        b:SetDisabledFontObject(GameFontDisable)
+        if b.SetPushedTextOffset then b:SetPushedTextOffset(1, -1) end
+    else
+        b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+        b:SetSize(width, kind == "primary" and 28 or 24)
+        if kind == "primary" then
+            b:SetNormalFontObject(GameFontHighlight)
+            b:SetHighlightFontObject(GameFontHighlight)
+        end
+    end
+    b.kind = kind
+    b:SetText(text or "")
+    return b
+end
+
 -- an item row: icon with quality border, name in quality colour, a second line
 local function itemRow(parent)
     local r = CreateFrame("Button", nil, parent)
@@ -685,56 +779,298 @@ end
 
 function LO:UpgradeFrame()
     if self.up then return self.up end
-    local f = dialog("ForeverQoLPanelUpgrade", 420, 300)
-    f.newRow = itemRow(f)
-    f.newRow:SetPoint("TOPLEFT", 20, -48)
-    f.newRow:SetWidth(380)
-    f.oldRow = itemRow(f)
-    f.oldRow:SetPoint("TOPLEFT", f.newRow, "BOTTOMLEFT", 0, -6)
-    f.oldRow:SetWidth(380)
-    f.pct = f:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
-    f.pct:SetPoint("TOPRIGHT", -22, -52)
-    f.lines = {}
-    for n = 1, 8 do
-        local l = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        l:SetPoint("TOPLEFT", f.oldRow, "BOTTOMLEFT", 44, -10 - (n - 1) * 16)
-        l:SetJustifyH("LEFT")
-        f.lines[n] = l
+    local f = dialog("ForeverQoLPanelUpgrade", 460, 300)
+    -- the panel's window with a touch of the game's loot and level-up art (client atlases, all with soft edges):
+    -- a golden glow behind the title and a fine gold line under it, the new piece large with a glow in its quality
+    -- colour, the worn piece below it a little dimmer, a green arrow at the percentage
+    local function atlas(tex, key, names, add)
+        if not ns.SetAtlas(tex, key, names) then tex:Hide(); tex.missing = true; return tex end
+        if add then tex:SetBlendMode("ADD") end
+        return tex
     end
+    f.titleGlow = atlas(f:CreateTexture(nil, "ARTWORK", nil, -2), "upTitleGlow", { "levelup-glow-gold" }, true)
+    f.titleGlow:SetSize(300, 64)
+    f.titleGlow:SetPoint("BOTTOM", f, "TOP", 0, -46)
+    f.titleGlow:SetAlpha(0.5)
+    f.titleBar = atlas(f:CreateTexture(nil, "ARTWORK"), "upBar", { "levelup-bar-gold" })
+    f.titleBar:SetSize(380, 5)
+    f.titleBar:SetPoint("TOP", 0, -44)
+    f.newRow = itemRow(f)
+    f.newRow:SetPoint("TOPLEFT", 26, -62)
+    f.newRow:SetSize(290, 48)
+    f.newRow.icon:SetSize(44, 44)
+    f.newRow.name:SetFontObject(GameFontNormalLarge)
+    -- a soft round glow in the quality colour behind the icon, and a fine border in that colour around it
+    f.newGlow = atlas(f.newRow:CreateTexture(nil, "BACKGROUND"), "upIconGlow", { "BonusChest-CircleGlow", "OBJFX_Glow" }, true)
+    f.newGlow:SetSize(84, 84)
+    f.newGlow:SetPoint("CENTER", f.newRow.icon)
+    f.newGlow:SetAlpha(0.35)
+    f.newBorder = {}
+    for n, pt in ipairs({ { "TOPLEFT", "TOPRIGHT", 0, 1 }, { "BOTTOMLEFT", "BOTTOMRIGHT", 0, -1 }, { "TOPLEFT", "BOTTOMLEFT", -1, 0 }, { "TOPRIGHT", "BOTTOMRIGHT", 1, 0 } }) do
+        local t = f.newRow:CreateTexture(nil, "OVERLAY")
+        t:SetPoint(pt[1], f.newRow.icon, pt[1], pt[3], pt[4])
+        t:SetPoint(pt[2], f.newRow.icon, pt[2], pt[3], pt[4])
+        if n <= 2 then t:SetHeight(1) else t:SetWidth(1) end
+        f.newBorder[n] = t
+    end
+    f.burst = atlas(f.newRow:CreateTexture(nil, "BACKGROUND", nil, -1), "upBurst", { "BonusChest-Burst-Uncommon" }, true)
+    f.burst:SetPoint("CENTER", f.newRow.icon)
+    f.burst:SetSize(150, 150)
+    f.burst:SetAlpha(0)
+    f.divider = atlas(f:CreateTexture(nil, "ARTWORK"), "upBar", { "levelup-bar-gold" })
+    f.divider:SetSize(340, 3)
+    f.divider:SetPoint("TOP", 0, -118)
+    f.divider:SetAlpha(0.35)
+    f.oldRow = itemRow(f)
+    f.oldRow:SetPoint("TOPLEFT", f.newRow, "BOTTOMLEFT", 4, -14)
+    f.oldRow:SetWidth(360)
+    f.oldRow:SetAlpha(0.8)
+    f.pct = f:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+    f.pct:SetPoint("TOPRIGHT", -24, -70)
+    f.arrow = atlas(f:CreateTexture(nil, "OVERLAY"), "upArrow", { "loottoast-arrow-green", "levelup-icon-arrow" })
+    f.arrow:SetSize(18, 22)
+    f.arrow:SetPoint("RIGHT", f.pct, "LEFT", -6, 1)
+    -- why it rates better: a small table of the stats that change (worn, new, change) with a bar for what each
+    -- change is worth for your profile; below it the rating in points
+    local COLS = { name = 28, old = 262, new = 322, d = 380, bar = 392, barW = 50 }
+    f.head = {}
+    local function head(key, x, justify, w)
+        local h = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        h:SetJustifyH(justify)
+        h:SetWidth(w)
+        f.head[key] = h
+        h.x = x
+        return h
+    end
+    head("name", COLS.name, "LEFT", 200); head("old", COLS.old - 70, "RIGHT", 70); head("new", COLS.new - 60, "RIGHT", 60)
+    head("d", COLS.d - 60, "RIGHT", 60); head("bar", COLS.bar, "LEFT", COLS.barW + 20)
+    f.headLine = f:CreateTexture(nil, "ARTWORK")
+    f.headLine:SetColorTexture(1, 0.82, 0.3, 0.18)
+    f.headLine:SetHeight(1)
+    f.rows = {}
+    for n = 1, 8 do
+        local row = CreateFrame("Frame", nil, f)
+        row:SetHeight(18)
+        row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        row.name:SetPoint("LEFT", COLS.name, 0)
+        row.name:SetWidth(COLS.old - 70 - COLS.name - 4)
+        row.name:SetJustifyH("LEFT")
+        row.name:SetWordWrap(false)
+        row.old = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        row.old:SetPoint("RIGHT", row, "LEFT", COLS.old, 0)
+        row.old:SetTextColor(0.7, 0.7, 0.7)
+        row.new = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        row.new:SetPoint("RIGHT", row, "LEFT", COLS.new, 0)
+        row.d = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        row.d:SetPoint("RIGHT", row, "LEFT", COLS.d, 0)
+        row.track = row:CreateTexture(nil, "ARTWORK")
+        row.track:SetColorTexture(1, 1, 1, 0.07)
+        row.track:SetPoint("LEFT", COLS.bar, 0)
+        row.track:SetSize(COLS.barW, 6)
+        row.bar = row:CreateTexture(nil, "ARTWORK", nil, 1)
+        row.bar:SetPoint("LEFT", row.track, "LEFT")
+        row.bar:SetHeight(6)
+        -- a hover tells the sum: "+3 Intellect × 0.80 = +2.4 points"
+        row:EnableMouse(true)
+        row:SetScript("OnEnter", function(self)
+            local e = self.entry
+            if not e then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine(e.name, 1, 0.82, 0)
+            if e.counted then
+                GameTooltip:AddLine(L().LO_ROW_SUM:format(signed(e.d, e.key), points(e.weight), (e.points >= 0 and "+" or "") .. points(e.points)), 1, 1, 1, true)
+            else
+                GameTooltip:AddLine(L().LO_ROW_UNCOUNTED:format(LO.ProfileLabel(LO.Profile())), 0.7, 0.7, 0.7, true)
+            end
+            GameTooltip:Show()
+        end)
+        row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        f.rows[n] = row
+    end
+    f.empty = f:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+    f.score = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    f.score:SetJustifyH("CENTER")
     f.note = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    f.note:SetPoint("BOTTOM", 0, 46)
-    f.note:SetWidth(380)
-    -- three buttons of one width with even gaps
-    local bw = floor((420 - 2 * 24 - 2 * 10) / 3)
-    f.equip = button(f, bw, L().LO_EQUIP)
+    f.note:SetPoint("BOTTOM", 0, 58)
+    f.note:SetWidth(400)
+    -- the buttons in the panel's look: "Put on" stands out, "Later" plain, "Ignore" quiet
+    f.equip = LO.Button(f, 168, L().LO_EQUIP, "primary")
     f.equip:SetPoint("BOTTOMLEFT", 24, 18)
-    f.ignore = button(f, bw, L().LO_IGNORE)
-    f.ignore:SetPoint("BOTTOM", 0, 18)
-    f.later = button(f, bw, L().LO_LATER)
-    f.later:SetPoint("BOTTOMRIGHT", -24, 18)
-    f.later:SetScript("OnClick", function() f:Hide() end)
+    f.later = LO.Button(f, 120, L().LO_LATER, "secondary")
+    f.later:SetPoint("LEFT", f.equip, "RIGHT", 12, 0)
+    f.ignore = LO.Button(f, 104, L().LO_IGNORE, "ghost")
+    f.ignore:SetPoint("BOTTOMRIGHT", -20, 18)
+    -- the buttons and the close button close with a short animation (Esc closes at once: the game hides it)
+    f.later:SetScript("OnClick", function() LO.Close(f) end)
+    f.close:SetScript("OnClick", function() LO.Close(f) end)
     f.ignore:SetScript("OnClick", function()
+        if f.closing then return end
         local id = f.link and tonumber(f.link:match("item:(%d+)"))
-        if id then db().ignoreUpgrade[id] = true end
+        if id and not f.testing then db().ignoreUpgrade[id] = true end
         f.result = "ignore"
-        f:Hide()
+        LO.Close(f)
     end)
     f.equip:SetScript("OnClick", function()
+        if f.closing then return end
+        if f.testing then LO.Close(f); return end
         if LO.InFight() or not f.link then return end
         LO:Equip(f.link, f.slot)
         f.result = "equip"
-        f:Hide()
+        LO.Close(f)
     end)
     -- "Later", the close button or Esc: put aside until the next good moment
     f:SetScript("OnHide", function()
+        if f.testing then f.testing = nil; return end
         if f.link then
             queued[itemKey(f.link)] = nil
             if not f.result then snoozed[itemKey(f.link)] = true end
         end
         C_Timer.After(0.2, function() LO:NextUpgrade() end)
     end)
+    -- for the opening (see LO.Animate): a soft golden halo around the window (its own frame below the window, so
+    -- the window covers its middle), a flash over the window, a shine across the new piece
+    f.halo = CreateFrame("Frame", nil, UIParent)
+    f.halo:SetFrameStrata("HIGH")
+    f.halo:SetPoint("TOPLEFT", f, "TOPLEFT", -34, 30)
+    f.halo:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 34, -30)
+    f.halo.tex = atlas(f.halo:CreateTexture(nil, "BACKGROUND"), "upHalo", { "loottoast-glow" }, true)
+    f.halo.tex:SetAllPoints()
+    f.halo.tex:SetVertexColor(1, 0.78, 0.3)
+    f.halo:Hide()
+    f:HookScript("OnShow", function() f.halo:Show() end)
+    f:HookScript("OnHide", function() f.halo:Hide() end)
+    f.flash = atlas(f:CreateTexture(nil, "OVERLAY", nil, 7), "upFlash", { "Toast-Flash", "loottoast-glow" }, true)
+    f.flash:SetPoint("TOPLEFT", -10, 10)
+    f.flash:SetPoint("BOTTOMRIGHT", 10, -10)
+    f.flash:SetVertexColor(1, 0.85, 0.45)
+    f.flash:SetAlpha(0)
+    f.shine = atlas(f.newRow:CreateTexture(nil, "OVERLAY", nil, 7), "upSheen", { "loottoast-sheen" }, true)
+    f.shine:SetSize(120, 52)
+    f.shine:SetAlpha(0)
+    f.anim = CreateFrame("Frame", nil, f)
     self.up = f
     return f
+end
+
+-- Opening the upgrade window, for it is something special: the window pops up out of a golden flash (slightly too
+-- big, then settling) while its halo flares up, a burst of rays turns behind the new piece, its icon bounces, a
+-- shine runs across it, the percentage counts up and the green arrow rises in. With fewer animations it only fades
+-- in, with none it just appears. pctText(v) makes the percentage text for a value.
+local ICON_NEW, HALO_REST = 44, 0.45
+local function ease(k) k = k - 1; return 1 + 2.7 * k * k * k + 1.7 * k * k end   -- back out: a little past, then back
+local function fade(t, from, to) return math.min(1, math.max(0, (t - from) / (to - from))) end
+-- Closing: 0.18 s, the window shrinks a little towards its centre and fades out with its halo, then hides. With
+-- fewer animations it only fades, with none it hides at once.
+function LO.Close(f)
+    if f.closing or not f:IsShown() then return end
+    local motion = ns.Motion()
+    local a = f.anim
+    a:SetScript("OnUpdate", nil)
+    f:SetScale(1); f:SetAlpha(1)
+    local cx, cy = f:GetCenter()
+    local point = { f:GetPoint(1) }
+    if motion == "off" or not cx or not point[1] then f:Hide(); return end
+    f.closing = true
+    local full = motion == "full"
+    local t, total = 0, 0.18
+    local function done()
+        a:SetScript("OnUpdate", nil)
+        f.closing = nil
+        f:Hide()
+        f:SetScale(1); f:SetAlpha(1); f:ClearAllPoints(); f:SetPoint(unpack(point))
+        f.halo:SetAlpha(HALO_REST)
+    end
+    a:SetScript("OnUpdate", function(_, elapsed)
+        t = t + (elapsed or 0)
+        if t >= total or not f:IsShown() then return done() end
+        local k = t / total
+        f:SetAlpha(1 - k)
+        f.halo:SetAlpha(HALO_REST * (1 - k))
+        if full then
+            local sc = 1 - 0.08 * k * k
+            f:SetScale(sc)
+            f:ClearAllPoints()
+            f:SetPoint("CENTER", UIParent, "BOTTOMLEFT", cx / sc, cy / sc)
+        end
+    end)
+end
+
+function LO.Animate(f, target, pctText)
+    local a = f.anim
+    a:SetScript("OnUpdate", nil)
+    f.closing = nil
+    f:SetScale(1); f:SetAlpha(1)
+    f.newRow.icon:SetSize(ICON_NEW, ICON_NEW)
+    f.flash:SetAlpha(0); f.shine:SetAlpha(0); f.burst:SetAlpha(0)
+    f.halo:SetAlpha(HALO_REST)
+    f.arrow:SetAlpha(1)
+    f.titleGlow:SetAlpha(0.5)
+    local motion = ns.Motion()
+    if motion == "off" then return end
+    local cx, cy = f:GetCenter()
+    local point = { f:GetPoint(1) }
+    local full = motion == "full" and cx ~= nil and point[1] ~= nil
+    f:SetAlpha(0)
+    if full and target then f.pct:SetText(pctText(0)) end
+    if full then f.arrow:SetAlpha(0); f.halo:SetAlpha(0); f.titleGlow:SetAlpha(0) end
+    local t, total = 0, full and 1.7 or 0.25
+    local function finish()
+        a:SetScript("OnUpdate", nil)
+        f:SetAlpha(1)
+        if full then
+            f:SetScale(1); f:ClearAllPoints(); f:SetPoint(unpack(point))
+            f.newRow.icon:SetSize(ICON_NEW, ICON_NEW)
+            f.flash:SetAlpha(0); f.shine:SetAlpha(0); f.burst:SetAlpha(0)
+            f.halo:SetAlpha(HALO_REST); f.arrow:SetAlpha(1); f.titleGlow:SetAlpha(0.5)
+            f.arrow:SetPoint("RIGHT", f.pct, "LEFT", -6, 1)
+            if target then f.pct:SetText(pctText(target)) end
+        end
+    end
+    a:SetScript("OnUpdate", function(_, elapsed)
+        t = t + (elapsed or 0)
+        if not f:IsShown() or t >= total then return finish() end
+        if not full then f:SetAlpha(t / total); f.halo:SetAlpha(HALO_REST * t / total); return end
+        -- the window: 0.35 s from 70 % to a little past full size and back, fading in; centred where it will stand
+        local sc = 0.7 + 0.3 * ease(fade(t, 0, 0.35))
+        f:SetAlpha(fade(t, 0, 0.2))
+        f:SetScale(sc)
+        f:ClearAllPoints()
+        f:SetPoint("CENTER", UIParent, "BOTTOMLEFT", cx / sc, cy / sc)
+        -- flash over the window: up at once, gone after 0.6 s
+        f.flash:SetAlpha(t < 0.06 and t / 0.06 * 0.7 or 0.7 * (1 - fade(t, 0.06, 0.6)))
+        -- the halo flares up, then settles to its resting glow
+        f.halo:SetAlpha(t < 0.3 and fade(t, 0, 0.3) or 1 - (1 - HALO_REST) * fade(t, 0.3, 1.5))
+        f.titleGlow:SetAlpha(0.5 * fade(t, 0.15, 0.6))
+        -- rays behind the new piece: growing, turning, fading
+        local bk = fade(t, 0.1, 1.4)
+        f.burst:SetAlpha(bk < 0.2 and bk / 0.2 * 0.9 or 0.9 * (1 - (bk - 0.2) / 0.8))
+        f.burst:SetSize(110 + 70 * bk, 110 + 70 * bk)
+        if f.burst.SetRotation then f.burst:SetRotation(bk * 1.2) end
+        -- the icon bounces from 0.2 s on
+        local ik = (t - 0.2) / 0.4
+        if ik > 0 and ik <= 1 then
+            local sz = ICON_NEW * (0.6 + 0.4 * ease(ik))
+            f.newRow.icon:SetSize(sz, sz)
+        end
+        -- the shine runs across the new piece from 0.45 s to 1.15 s
+        local sk = (t - 0.45) / 0.7
+        if sk > 0 and sk < 1 then
+            local w = f.newRow:GetWidth() or 270
+            f.shine:ClearAllPoints()
+            f.shine:SetPoint("CENTER", f.newRow, "LEFT", -60 + (w + 120) * sk, 0)
+            f.shine:SetAlpha(math.sin(sk * math.pi) * 0.9)
+        else
+            f.shine:SetAlpha(0)
+        end
+        -- the percentage counts up from 0.3 s to 1.0 s, then the arrow rises in
+        if target then
+            local pk = fade(t, 0.3, 1.0)
+            f.pct:SetText(pctText(target * (1 - (1 - pk) * (1 - pk))))
+        end
+        local ak = fade(t, 0.95, 1.25)
+        f.arrow:SetAlpha(ak)
+        f.arrow:SetPoint("RIGHT", f.pct, "LEFT", -6, 1 - 10 * (1 - ak))
+    end)
 end
 
 -- Puts a piece from the bags on, into that slot: the client's own function where it has one (moved to C_Item in
@@ -791,35 +1127,135 @@ function LO:ShowUpgrade(link, r)
     f.link, f.slot, f.result = link, r.slot, nil
     f.title:SetText(L().LO_UP_TITLE)
     f.newRow:Set(link, L().LO_NEW)
+    -- the glow around the new piece in its quality colour
+    local q = info(link)
+    local qc = q and q.quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q.quality]
+    local cr, cg, cb = 1, 0.82, 0.3
+    if qc then cr, cg, cb = qc.r, qc.g, qc.b end
+    f.newGlow:SetVertexColor(cr, cg, cb)
+    for _, t in ipairs(f.newBorder) do t:SetColorTexture(cr, cg, cb, 0.9) end
+    if not f.newGlow.missing then f.newGlow:SetShown(true) end
     f.oldRow:Set(r.oldLink, r.oldLink and L().LO_WORN or L().LO_EMPTY_SLOT)
+    -- against a piece worth almost nothing the percentage means little
+    local function pctText(v)
+        return "|cff20ff20" .. (v > 300 and "> 300 %" or ("+" .. floor(v + 0.5) .. " %")) .. "|r"
+    end
     if r.pct then
-        -- against a piece worth almost nothing the percentage means little
-        f.pct:SetText("|cff20ff20" .. (r.pct > 300 and "> 300 %" or ("+" .. floor(r.pct + 0.5) .. " %")) .. "|r")
+        f.pct:SetText(pctText(r.pct))
     else
         f.pct:SetText("|cff20ff20" .. L().LO_NEW_SLOT .. "|r")
     end
-    -- what changes, the weighted most important first
-    local diff = LO.Diffs(r, #f.lines)
-    for n, l in ipairs(f.lines) do
-        local e = diff[n]
+    -- the table: header, one row per stat that changes, the bar showing each change's share of the rating
+    local rows = LO.Breakdown(r, #f.rows)
+    local top = -176
+    local Lc = L()
+    local labels = { name = Lc.LO_COL_STAT, old = r.oldLink and Lc.LO_WORN or "", new = Lc.LO_NEW, d = Lc.LO_COL_CHANGE, bar = Lc.LO_COL_WEIGHT }
+    for key, h in pairs(f.head) do
+        h:ClearAllPoints()
+        h:SetPoint("TOPLEFT", h.x, top)
+        h:SetText(labels[key])
+        h:SetShown(#rows > 0)
+    end
+    f.headLine:ClearAllPoints()
+    f.headLine:SetPoint("TOPLEFT", 24, top - 14)
+    f.headLine:SetPoint("TOPRIGHT", -24, top - 14)
+    f.headLine:SetShown(#rows > 0)
+    local most = 0
+    for _, e in ipairs(rows) do most = max(most, abs(e.points)) end
+    for n, row in ipairs(f.rows) do
+        local e = rows[n]
+        row.entry = e
         if e then
-            l:SetText(e[1])
-            l:SetTextColor(e[2], e[3], e[4])
-            l:Show()
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, top - 20 - (n - 1) * 18)
+            row:SetPoint("RIGHT", f, "RIGHT")
+            row.name:SetText(e.name)
+            row.name:SetTextColor(e.counted and 1 or 0.55, e.counted and 1 or 0.55, e.counted and 1 or 0.55)
+            row.old:SetText(r.oldLink and plain(e.old, e.key) or "–")
+            row.new:SetText(plain(e.new, e.key))
+            row.new:SetTextColor(e.counted and 1 or 0.55, e.counted and 1 or 0.55, e.counted and 1 or 0.55)
+            local col = not e.counted and "|cff8c8c8c" or (e.d > 0 and "|cff20ff20" or "|cffff5050")
+            row.d:SetText(col .. signed(e.d, e.key) .. "|r")
+            local share = most > 0 and abs(e.points) / most or 0
+            if e.counted and share > 0 then
+                row.bar:SetWidth(max(2, 50 * share))
+                if e.points >= 0 then row.bar:SetColorTexture(0.25, 0.9, 0.3, 0.85) else row.bar:SetColorTexture(1, 0.3, 0.3, 0.85) end
+                row.bar:Show()
+            else
+                row.bar:Hide()
+            end
+            row.track:SetShown(e.counted)
+            row:Show()
         else
-            l:Hide()
+            row:Hide()
         end
+    end
+    local after = top - 20 - #rows * 18
+    f.empty:ClearAllPoints()
+    f.empty:SetPoint("TOP", 0, top)
+    f.empty:SetText(Lc.LO_NO_CHANGE)
+    f.empty:SetShown(#rows == 0)
+    if #rows == 0 then after = top - 20 end
+    -- the rating in points: where the percentage comes from
+    f.score:ClearAllPoints()
+    f.score:SetPoint("TOP", 0, after - 8)
+    local profile = (UnitClass("player") or "?") .. ", " .. LO.ProfileLabel(LO.Profile())
+    if r.oldLink and r.old then
+        -- the game's font has no arrow sign: a small arrow texture in its place
+        f.score:SetText((Lc.LO_SCORE:format(profile, points(r.old or 0), points(r.new or 0)):gsub("→", "|TInterface\\ChatFrame\\ChatFrameExpandArrow:12:12:0:0|t")))
+    else
+        f.score:SetText(Lc.LO_SCORE_NEW:format(profile, points(r.new or 0)))
     end
     local i = info(link)
     local notes = {}
-    if i and i.bind == 2 then notes[#notes + 1] = L().LO_BOE end
-    if InCombatLockdown() then notes[#notes + 1] = L().LO_AFTER_COMBAT end
-    notes[#notes + 1] = L().LO_RATED_FOR:format(UnitClass("player") or "?", LO.ProfileLabel(LO.Profile()))
+    if i and i.bind == 2 then notes[#notes + 1] = Lc.LO_BOE end
+    if InCombatLockdown() then notes[#notes + 1] = Lc.LO_AFTER_COMBAT end
     f.note:SetText(table.concat(notes, "\n"))
     f.equip:SetEnabled(not InCombatLockdown())
-    f:SetHeight(150 + max(1, min(#diff, 8)) * 16 + #notes * 12 + 40)
+    f:SetHeight(-after + 8 + 16 + #notes * 13 + 76)
+    local was = f:IsShown()
     f:Show()
+    -- counting up to "> 300 %" counts to 301
+    if not was then LO.Animate(f, r.pct and min(r.pct, 301), pctText) end
 end
+
+-- Development copy: the upgrade window with a piece from the bags (else a worn one) against what is worn there, to
+-- see it open. Nothing is put on: "Put on" only closes it.
+function LO:TestUpgrade()
+    -- a piece from the bags that the optimizer can rate against what is worn in its slot; else a worn piece against
+    -- itself (the percentage is made up then)
+    local link, r
+    for bag = 0, (NUM_BAG_SLOTS or 4) do
+        for s = 1, ((C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerNumSlots(bag)) or 0) do
+            local it = not r and C_Container.GetContainerItemInfo and C_Container.GetContainerItemInfo(bag, s)
+            local c = it and it.hyperlink and LO:Compare(it.hyperlink)
+            if c and c.slot then link, r = it.hyperlink, c end
+        end
+    end
+    if not r then
+        for _, sl in ipairs({ 5, 16, 1, 7, 3, 10, 18 }) do
+            local l = not r and GetInventoryItemLink and GetInventoryItemLink("player", sl)
+            if l then link, r = l, { slot = sl, oldLink = l } end
+        end
+        -- against itself nothing changes: made-up better stats, so the table shows something
+        if r then
+            r.oldStats = LO.Stats(r.oldLink) or {}
+            r.newStats = {}
+            for k, v in pairs(r.oldStats) do r.newStats[k] = v * 1.3 + 1 end
+            if not next(r.newStats) then r.newStats = { Stamina = 5, Strength = 3, Intellect = 3 } end
+            local w = LO.Weights()
+            r.old, r.new = score(r.oldStats, w), score(r.newStats, w)
+            r.pct = r.old > 0 and (r.new - r.old) / r.old * 100 or 42
+        end
+    end
+    if not r then print("|cffffd100" .. ns.title .. "|r: " .. L().LO_NOTHING); return end
+    if not r.pct or r.pct <= 0 then r.pct = 42 end
+    local f = self:UpgradeFrame()
+    f:Hide()
+    f.testing = true
+    self:ShowUpgrade(link, r)
+end
+
 
 -- worth a window: at least the threshold better, or an empty slot filled with something that counts
 function LO.Worth(r)

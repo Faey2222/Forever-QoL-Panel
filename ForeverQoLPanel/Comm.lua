@@ -55,7 +55,7 @@ function C:Send(kind, ...) return self:SendTo(C.Targets(), kind, ...) end
 function C:SendGroup(kind, ...) return self:SendTo(C.GroupTargets(), kind, ...) end
 -- what questing together sends: nothing of it while its test runs (made-up quests must not reach the real group)
 C.TOGETHER = { Q = true, R = true, H = true, P = true, A = true, Y = true, U = true, N = true, D = true, T = true,
-    K = true, B = true, X = true, C = true, Z = true, E = true }
+    K = true, B = true, X = true, C = true, Z = true, E = true, G = true, J = true }
 
 function C:SendTo(targets, kind, ...)
     if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return end

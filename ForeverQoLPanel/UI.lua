@@ -5,6 +5,7 @@ local _, ns = ...
 --   { type = "header", label }                  section title with a divider
 --   { type = "text", label }                    paragraph
 --   { type = "check", label, tip, get, set, needs, indent, reload }
+--   { type = "note", label, indent }   (a visible hint inside the card)
 --   { type = "choice", label, tip, get, set, values = { { value, label }, ... }, needs, indent }
 --   { type = "slider", label, tip, get, set, min, max, step, suffix, needs }
 --   { type = "button", label, text, tip, func, needs }
@@ -64,6 +65,11 @@ UI.NEED = {
     wexpiring = { function() return ns.db.warnings.expiring end, "OPT_WARN_EXPIRING" },
     wweapon = { function() return ns.db.warnings.weapon end, "OPT_WARN_WEAPON" },
     ammo = { function() return ns.db.warnings.ammo end, "OPT_WARN_AMMO" },
+    togwin = { function() return ns.db.together.window end, "OPT_TOG_WINDOW" },
+    togown = { function() return ns.db.together.place ~= "tracker" end, "TOG_PLACE_WINDOW" },
+    wbag = { function() return ns.db.warnings.bag end, "OPT_WARN_BAG" },
+    wbgshadow = { function() return ns.db.warnings.background == "shadow" end, "OPT_WARN_BG" },
+    wgammo = { function() return ns.db.warnings.groupAmmo end, "OPT_WARN_GAMMO" },
     lootText = { function() return ns.db.gameplay.lootText end, "OPT_GP_LOOTTEXT" },
 }
 
@@ -204,6 +210,7 @@ function UI.Window(name, opts)
     b.title = b:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
     b.title:SetPoint("TOPLEFT", 96, -26)
     b.title:SetJustifyH("LEFT")
+    b.title:SetWordWrap(false)
     b.badge = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     b.badge:SetPoint("LEFT", b.title, "RIGHT", 10, 0)
     b.badge:SetTextColor(0.12, 1, 0)
@@ -452,6 +459,15 @@ function Window:SetHead(icon, title, sub, badge, toggle, tabs)
     else
         m:Hide(); m.label:Hide()
     end
+    -- the title fits between the icon and what stands right of it (the badge, the on/off switch): a long one in the
+    -- smaller font, cut off only if even that is too wide
+    local room = (b:GetWidth() or 600) - 96 - 24
+    if badge and badge ~= "" then room = room - (b.badge:GetStringWidth() or 30) - 12 end
+    if toggle then room = room - 30 - 20 - (m.label:GetStringWidth() or 60) - 16 end
+    b.title:SetWidth(0)
+    b.title:SetFontObject(GameFontNormalHuge)
+    if (b.title:GetStringWidth() or 0) > room then b.title:SetFontObject(GameFontNormalLarge) end
+    b.title:SetWidth(math.max(80, math.min(b.title:GetStringWidth() or room, room)))
 end
 
 -- Tabs: tab-shaped boxes standing on the header's divider, below the title. The chosen one is lit (gold glow, gold
@@ -632,6 +648,79 @@ function MAKE.text(f)
     return w
 end
 
+-- a paragraph of a page's text; a point of a list gets a small gold diamond before it
+function MAKE.para(f)
+    local w = CreateFrame("Frame", nil, f.content)
+    w:SetFrameLevel(f.content:GetFrameLevel() + 3)
+    w.label = w:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    w.label:SetPoint("TOPLEFT", 0, 0)
+    w.label:SetJustifyH("LEFT")
+    w.label:SetSpacing(3)
+    w.dot = w:CreateTexture(nil, "OVERLAY")
+    w.dot:SetSize(6, 6)
+    w.dot:SetPoint("TOPLEFT", -14, -4)
+    w.dot:SetColorTexture(1, 0.82, 0, 1)
+    if w.dot.SetRotation then w.dot:SetRotation(math.pi / 4) end
+    return w
+end
+
+-- the title line over a choice made by pictures
+function MAKE.caption(f)
+    local w = CreateFrame("Frame", nil, f.content)
+    w:SetFrameLevel(f.content:GetFrameLevel() + 3)
+    w.label = w:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    w.label:SetPoint("LEFT", 0, 0)
+    w.label:SetJustifyH("LEFT")
+    w:EnableMouse(true)
+    w.hover = w:CreateTexture(nil, "BACKGROUND")
+    w.hover:Hide()
+    hookTip(w, w)
+    return w
+end
+
+-- one choice shown as a picture (a screenshot of what it looks like): framed, its name below; the chosen one in gold
+-- with a tick
+function MAKE.picture(f)
+    local ok, w = pcall(CreateFrame, "Button", nil, f.content, "BackdropTemplate")
+    if not ok or not w then w = CreateFrame("Button", nil, f.content) end
+    w:SetFrameLevel(f.content:GetFrameLevel() + 3)
+    if w.SetBackdrop then
+        w:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+            edgeSize = 14, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+        w:SetBackdropColor(0, 0, 0, 0.55)
+    end
+    w.img = w:CreateTexture(nil, "ARTWORK")
+    w.lit = w:CreateTexture(nil, "BACKGROUND", nil, 1)
+    w.lit:SetPoint("TOPLEFT", 4, -4)
+    w.lit:SetPoint("BOTTOMRIGHT", -4, 4)
+    w.lit:SetColorTexture(1, 0.82, 0, 0.10)
+    w.hl = w:CreateTexture(nil, "HIGHLIGHT")
+    w.hl:SetPoint("TOPLEFT", 4, -4)
+    w.hl:SetPoint("BOTTOMRIGHT", -4, 4)
+    w.hl:SetColorTexture(1, 1, 1, 0.06)
+    w.name = w:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    w.name:SetPoint("BOTTOM", 0, 10)
+    w.tick = w:CreateTexture(nil, "OVERLAY")
+    w.tick:SetSize(18, 18)
+    w.tick:SetPoint("RIGHT", w.name, "LEFT", -4, 0)
+    w.tick:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
+    return w
+end
+
+function MAKE.note(f)
+    local w = CreateFrame("Frame", nil, f.content)
+    w.icon = w:CreateTexture(nil, "ARTWORK")
+    w.icon:SetSize(14, 14)
+    w.icon:SetPoint("TOPLEFT", 2, 0)
+    w.icon:SetTexture("Interface\\FriendsFrame\\InformationIcon")
+    w.label = w:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    w.label:SetPoint("TOPLEFT", 22, -1)
+    w.label:SetJustifyH("LEFT")
+    w.label:SetSpacing(2)
+    w.label:SetTextColor(1, 0.82, 0.35)
+    return w
+end
+
 -- a tile (the "More addons" page), upright: the logo on top, name, a few lines about it, a status line at the bottom
 local TILE_H, TILE_COLS = 236, 3
 function MAKE.tile(f)
@@ -709,6 +798,11 @@ local function put(t, f, x, y, w, h)
 end
 
 local function hideAll(list) for _, t in pairs(list) do if type(t) == "table" and t.Hide then t:Hide() elseif type(t) == "table" then hideAll(t) end end end
+
+-- takes the panel's look off a frame again (a window that shows the game's look instead)
+function UI.Unskin(f)
+    if f.skin then hideAll(f.skin) end
+end
 
 -- lays the look out for the frame's current size; call again after resizing. skin: "classic" / "modern" in place of
 -- the panel's own (the square minimap's border has its own choice)
@@ -1047,6 +1141,86 @@ function Window:Render(specs, onChange)
             end
             if ns.ButtonState then ns.ButtonState:Preview(w) end
             y = y + 96 + GAP
+        elseif s.type == "note" then
+            -- a visible hint inside the card, under the setting it belongs to: an info mark and grey text
+            if not cardTop then cardTop = y; y = y + 6 end
+            local x = PAD + (s.indent and 18 or 0)
+            local w = take(f, "note", function() return MAKE.note(f) end)
+            w.label:SetWidth(width - x - PAD - 22)
+            w.label:SetText(s.label)
+            local h = textHeight(w.label) + 8
+            w:SetSize(width - x - PAD, h)
+            w:SetPoint("TOPLEFT", x, -y)
+            y = y + h
+        elseif s.type == "prose" then
+            -- a page's text in its own card: paragraphs, and list points with a diamond before them
+            closeCard()
+            cardTop = y
+            y = y + 14
+            for i, para in ipairs(s.paras) do
+                local x = PAD + (para.bullet and 20 or 0)
+                local w = take(f, "para", function() return MAKE.para(f) end)
+                w.label:SetWidth(width - x - PAD)
+                w.label:SetText(para.text)
+                -- the opening words a little brighter than the points
+                local c = para.bullet and 0.82 or 0.95
+                w.label:SetTextColor(c, c, c)
+                w.dot:SetShown(para.bullet and true or false)
+                local h = textHeight(w.label)
+                w:SetSize(width - x - PAD, h)
+                w:SetPoint("TOPLEFT", x, -y)
+                local nextBullet = s.paras[i + 1] and s.paras[i + 1].bullet
+                y = y + h + ((para.bullet and nextBullet) and 7 or 12)
+            end
+            y = y + 2
+            closeCard()
+        elseif s.type == "pictures" then
+            -- a choice made by pictures, inside the card: its name, then one framed picture per value
+            if not cardTop then cardTop = y; y = y + 6 end
+            local missing = UI.Missing(s.needs)
+            local cap = take(f, "caption", function() return MAKE.caption(f) end)
+            cap.spec, cap.missing = s, missing
+            cap.label:SetText(s.label .. (s.isNew and ("  " .. UI.NewMark(15)) or ""))
+            local tone = missing and 0.45 or 1
+            cap.label:SetTextColor(tone, tone, tone)
+            cap:SetSize(width - 2 * PAD, ROW_H - 8)
+            cap:SetPoint("TOPLEFT", PAD, -y)
+            y = y + ROW_H - 8
+            local n, gap = #s.values, 16
+            local cw = math.floor((width - 2 * PAD - gap * (n - 1)) / n)
+            local imgH = s.height or 250
+            for i, v in ipairs(s.values) do
+                local w = take(f, "picture", function() return MAKE.picture(f) end)
+                local chosen = s.get() == v[1]
+                w:SetSize(cw, imgH + 50)
+                w:SetPoint("TOPLEFT", PAD + (i - 1) * (cw + gap), -y)
+                -- the picture fills the height, its own proportions kept (a texture's used part: v.u x v.v)
+                local ih = imgH
+                local iw = math.min(cw - 20, math.floor(ih * (v.aspect or 1)))
+                if iw < ih * (v.aspect or 1) then ih = math.floor(iw / (v.aspect or 1)) end
+                w.img:ClearAllPoints()
+                w.img:SetPoint("TOP", 0, -10)
+                w.img:SetSize(iw, ih)
+                w.img:SetTexture(v.tex)
+                w.img:SetTexCoord(0, v.u or 1, 0, v.v or 1)
+                w.img:SetDesaturated(missing and true or false)
+                w.img:SetAlpha(missing and 0.5 or (chosen and 1 or 0.8))
+                w.name:SetText(v[2])
+                if chosen then w.name:SetTextColor(1, 0.82, 0) else w.name:SetTextColor(0.85, 0.85, 0.85) end
+                w.tick:SetShown(chosen)
+                w.lit:SetShown(chosen)
+                if w.SetBackdropBorderColor then
+                    if chosen then w:SetBackdropBorderColor(1, 0.82, 0, 1) else w:SetBackdropBorderColor(0.45, 0.45, 0.48, 0.9) end
+                end
+                w:SetEnabled(not missing)
+                w:SetScript("OnClick", function()
+                    if s.get() == v[1] then return end
+                    click()
+                    s.set(v[1])
+                    changed()
+                end)
+            end
+            y = y + imgH + 50 + 12
         elseif s.type == "text" then
             closeCard()
             local w = take(f, "text", function() return MAKE.text(f) end)
