@@ -23,6 +23,7 @@ local WIDTH = {
 }
 local SLIDE = 0.38
 
+-- the fill and frame colours come from the theme (Theme.lua); these tables are refilled on every refresh
 local FILL = { 0.03, 0.025, 0.02, 0.9 }
 -- a bar border set: the head bar's pieces and the reputation bar's (prefix r)
 local PIECES = { "capL", "capR", "thinB", "thinT", "rcapL", "rcapR", "rthinB", "rthinT", "pcapL", "pcapR", "pthinB", "pthinT" }
@@ -39,8 +40,15 @@ end
 -- the classic caps are drawn for the default height: stretched so their line meets the panel's line
 local function capScale() return (YP - CAP_Y) / (31 - CAP_Y) end
 local MFILL = { 0.05, 0.05, 0.06, 0.88 }
-local MBORDER = { bronze = { 0.52, 0.4, 0.24, 1 }, silver = { 0.56, 0.56, 0.6, 1 }, dark = { 0, 0, 0, 1 } }
-local RIM_TINT = { bronze = { 1, 1, 1 }, silver = { 1, 1, 1 }, dark = { 0.42, 0.42, 0.42 } }
+-- the theme's colours into FILL / MFILL (the panel slightly more see-through than the windows)
+local function themeFill()
+    local t = ns.Theme.Get()
+    FILL[1], FILL[2], FILL[3], FILL[4] = t.fill[1], t.fill[2], t.fill[3], 0.9
+    MFILL[1], MFILL[2], MFILL[3], MFILL[4] = t.mfill[1], t.mfill[2], t.mfill[3], 0.88
+end
+local function rimSuffix() return (select(1, ns.Theme.Rim())) end
+local function rimTint() return (select(2, ns.Theme.Rim())) end
+local function rimLine() return (select(3, ns.Theme.Rim())) end
 
 -- At the bottom of the screen the whole panel is mirrored: y counts from the screen edge either way.
 local function bottom() return ns.db.panel.position == "bottom" end
@@ -191,9 +199,12 @@ end
 function Dock:Refresh()
     if not self.band then return end
     local p = ns.db.panel
+    themeFill()
+    for _, t in ipairs({ self.fillL, self.fillR }) do t:SetVertexColor(unpack(FILL)) end
+    self.fillM:SetColorTexture(unpack(FILL))
     local width = WIDTH[p.border or 2] or WIDTH[2]
-    local suffix = width.suffix .. (p.rim == "bronze" and "" or "-silver")
-    local tint = RIM_TINT[p.rim] or RIM_TINT.bronze
+    local suffix = width.suffix .. rimSuffix()
+    local tint = rimTint()
     self.capL:SetTexture(ns.Tex("cap-panel" .. suffix))
     self.capR:SetTexture(ns.Tex("cap-panel" .. suffix))
     self.edge:SetTexture(ns.Tex("edge" .. suffix), "REPEAT", "CLAMP")
@@ -283,7 +294,7 @@ function Dock:LayoutModern(W)
     local rail = p.style == "rail"
     W = math.max(W, 200)
     local r = p.corners == "round" and 6 or 0
-    local tint = MBORDER[p.rim] or MBORDER.bronze
+    local tint = rimLine()
     local th = p.border or 2                                -- border thickness: 1, 2 or 3 units
     for _, t in ipairs({ self.fillL, self.fillR, self.fillM, self.capL, self.capR, self.edge }) do t:Hide() end
     if not ns.Rep:Active() or self:RepMode() == "minimap" then ns.Rep:SetGeometry() end
@@ -432,7 +443,7 @@ function Dock:DrawStack(S, W, x0, top, open)
         if (p.petSide or "right") == "left" then px, hx = x0, x0 + pw + gap else px = x0 + hw + gap end
     end
     local modern = self:Modern()
-    local tint = MBORDER[p.rim] or MBORDER.bronze
+    local tint = rimLine()
     local th = p.border or 2
     local br = p.corners == "round" and 6 or 0
     local rr = p.corners == "round" and 3 or 0
@@ -521,7 +532,7 @@ function Dock:LayoutHolders()
             hidePieces(S, "r")
             local th = p.border or 2
             boxSet(S.mRep, PAD - th, PAD - th, rw + 2 * th, MRBAR + 2 * th, p.corners == "round" and 3 or 0, nil,
-                MBORDER[p.rim] or MBORDER.bronze, th)
+                rimLine(), th)
             hgt = MRBAR
         else
             boxHide(S.mRep)
@@ -570,7 +581,7 @@ function Dock:LayoutPetHolder()
         hidePieces(S, "p")
         local th = p.border or 2
         boxSet(S.mPet, PAD - th, PAD - th, w + 2 * th, hgt + 2 * th, p.corners == "round" and 3 or 0, nil,
-            MBORDER[p.rim] or MBORDER.bronze, th)
+            rimLine(), th)
     else
         boxHide(S.mPet)
         classicBorder(S, "p", Wt, PAD + hgt / 2, PAD, hgt / BAR, false)
@@ -593,8 +604,8 @@ end
 function Dock:PrepareSet(S)
     local p = ns.db.panel
     local width = WIDTH[p.border or 2] or WIDTH[2]
-    local suffix = width.suffix .. (p.rim == "bronze" and "" or "-silver")
-    local tint = RIM_TINT[p.rim] or RIM_TINT.bronze
+    local suffix = width.suffix .. rimSuffix()
+    local tint = rimTint()
     S.suffix = suffix
     for _, key in ipairs({ "thinB", "rthinB", "pthinB" }) do S[key]:SetTexture(ns.Tex("edge-bar" .. suffix), "REPEAT", "CLAMP") end
     for _, key in ipairs({ "thinT", "rthinT", "pthinT" }) do S[key]:SetTexture(ns.Tex("edge-bar-top" .. suffix), "REPEAT", "CLAMP") end
@@ -610,7 +621,7 @@ function Dock:DrawBarBorder(S, ctx, x, y, w, h)
         hidePieces(S, "")
         local th = p.border or 2
         boxSet(S.mBar, x - th, y - th, w + 2 * th, h + 2 * th, p.corners == "round" and 3 or 0, nil,
-            MBORDER[p.rim] or MBORDER.bronze, th)
+            rimLine(), th)
     else
         boxHide(S.mBar)
         classicBorder(S, "", 2 * x + w, x + h / 2, y, h / BAR, false)

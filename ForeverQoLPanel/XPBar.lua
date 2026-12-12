@@ -126,7 +126,9 @@ local function rewardXP(questID, index)
     if GetQuestLogRewardXP then
         if questID then
             local ok, xp = pcall(GetQuestLogRewardXP, questID)
-            if ok and tonumber(xp) and xp > 0 then return xp end
+            -- the client knows it by id (also "no XP"): no selecting in the quest log (the game's code reacting to
+            -- a selection made by addon code would run tainted)
+            if ok and tonumber(xp) then return xp > 0 and xp or 0 end
         end
         -- older form: the reward of the selected quest
         if SelectQuestLogEntry and index then

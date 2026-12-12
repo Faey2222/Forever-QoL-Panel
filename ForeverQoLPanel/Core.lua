@@ -1,8 +1,11 @@
 local ADDON, ns = ...
 
 ns.name = ADDON
-ns.title = "Forever QoL Panel"
-ns.VERSION = "1.8.8"   -- the setup wizard shows the pages of features newer than the last version seen
+ns.title = "Readycheck"                              -- short, in chat lines and window titles
+ns.fullTitle = "Readycheck – Quality of Life Tools"
+ns.subtitle = "Quality of Life Tools"   -- formerly "Forever QoL Panel" (folder and saved data keep that name)
+ns.WEBSITE = "www.readycheck.org"
+ns.VERSION = "2.0.0"   -- the setup wizard shows the pages of features newer than the last version seen
 ns.MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\media\\"
 
 function ns.Tex(name)
@@ -253,11 +256,11 @@ ns.defaults = {
         repTextPos = "on", repTextSize = 8,
         collectButtons = true,   -- minimap buttons of other addons go into the panel's addon menu
         order = { "hearth", "gold", "session", "bags", "mail", "wim", "together", "materials", "ammo", "shards", "durability", "honor", "pvp", "favor", "zone",
-            "coords", "tracking", "radar", "xph", "clock", "stopwatch", "latency", "fps", "addons" },
+            "coords", "tracking", "radar", "warnings", "xph", "clock", "stopwatch", "latency", "fps", "addons" },
         items = {
             hearth = true, gold = true, session = true, bags = true, mail = true, materials = false, ammo = true, shards = true, durability = true,
             honor = false, pvp = false, favor = false, zone = true, coords = false, xph = true, clock = true, stopwatch = false,
-            latency = true, fps = false, addons = true, tracking = false, wim = false, radar = false, together = false,
+            latency = true, fps = false, addons = true, tracking = false, wim = false, radar = false, together = false, warnings = false,
         },
         opt = {
             xphTime = false,     -- XP/h also shows the time to the next level
@@ -285,7 +288,9 @@ ns.defaults = {
     -- loot optimizer (LootOpt.lua): weights / caps = own values per class (and talent tree), ignore = never offered
     -- to delete, ignoreUpgrade = never offered to put on
     lootopt = { enabled = true, tooltip = true, upgrade = true, bagsFull = true, threshold = 3, spec = "auto",
-        weights = {}, caps = {}, ignore = {}, ignoreUpgrade = {} },
+        weights = {}, caps = {}, ignore = {}, ignoreUpgrade = {},
+        -- ignored loot (LootIgnore.lua): skip = { [key] = { id, name } }, skipMode "leave" / "delete"
+        skip = {}, skipOn = true, skipMode = "leave", skipBagButton = true },
     gameplay = { enabled = true, questAccept = true, questTurnIn = true, gossip = true, rewardValue = true, sellGrey = true,
         repair = true, guildRepair = true, fastLoot = true, lootText = true, mailAlts = true, lootSparkle = true,
         lootShape = "panel", lootScale = 1 },   -- lootPos: own place of the loot text
@@ -296,10 +301,15 @@ ns.defaults = {
         textColor = { 1, 0.82, 0 }, fontSize = 15, outline = "OUTLINE", background = "none", backgroundAlpha = 0.7, textAnim = "none", rowGap = 8, align = "center",
         hideWithWindows = true, ammo = true, ammoMin = 200, hideResting = false,
         bag = true, bagWarnAt = 15, bagResting = true, soundBag = "ready",   -- sleeping bag: its buff missing / running out (below 60)
-        groupAmmo = true, groupAmmoMin = 600, soundGroupAmmo = "raid" },   -- a hunter of the group low on ammunition   -- pos / link: placement of the two groups
+        groupAmmo = true, groupAmmoMin = 600, soundGroupAmmo = "raid",
+        showAt = "screen", panelAuto = true },   -- showAt: screen (middle), panel (a list below the panel element) or both   -- a hunter of the group low on ammunition   -- pos / link: placement of the two groups
     -- questing together (Together.lua): window with the group's active quests (pos, locked); state: this group's
+    -- proc alerts (Procs.lua): on = proc key -> switched on / off, place = proc key -> "sides" / "left" / ...
+    procs = { enabled = true, scale = 1, alpha = 0.8, textSize = 24, textFont = "friz", textOutline = "THICKOUTLINE",
+        textColor = "gold", textAlpha = 0.9, pulse = true, countdown = true, sound = true, soundChoice = "fsProc",
+        hideGame = false, x = 0, y = 0, on = {}, place = {}, mwFrom = 1, mwText = "time", mwGlow = true },
     together = { enabled = true, window = true, place = "window", trackerCollapsed = false, locked = false, xpWindow = true, xpSeparate = false, xpLocked = false,
-        minimizeTracker = true, autoAccept = true, soundAllDone = true, turnInWatch = true, soundTurnIn = true,
+        minimizeTracker = true, mapGlow = true, mapStyle = "ring", logButton = true, shareButton = true, autoShare = true, questItems = true, trackActive = true, autoAccept = true, soundAllDone = true, turnInWatch = true, soundTurnIn = true,
         announceMine = true, announceGroup = true, announcePick = true, announceHide = true },   -- done quests said in the group chat   -- autoAccept: quests shared through the addon are accepted   -- Blizzard's quest tracker folds up while most of the group uses the addon   -- xpPos when the XP window is moved
     -- enemy radar (Radar.lua): sounds, the stealth warning, the list below the element; stealthPos when moved
     radar = { enabled = true, sound = "fsEnemy", stealthSound = "fsAlarm", stealthWarning = true, stealthTime = 6,
@@ -309,13 +319,14 @@ ns.defaults = {
         targetMe = true, targetSound = "fsTarget", targetWarning = true,   -- an enemy targeting you
         levels = {},   -- enemy name -> level last read (shown when the game hides it, 10+ above you)
         shareListen = true, shareSend = true, shareSpy = false },   -- shareSend: our channel; shareSpy: also Spy's format   -- levels from Spy users' messages; own sightings to group / guild   -- battlegrounds and arenas: off, stealth (only stealthed enemies) or all
-    tooltip = { enabled = true, sellValue = true, counts = true, gather = true, beasts = true,
+    tooltip = { enabled = true, sellValue = true, counts = true, gather = true, beasts = true, lootOwner = true,
         disenchant = true, deOnlyEnchanter = false },   -- disenchant results (Disenchant.lua)
     beasts = { known = {}, names = {} },   -- Beasts.lua: [name-realm] = { [ability] = rank }, names in the client's language
     items = {},     -- [realm]["Faction:Name"] = { class, bags = { [itemID] = count }, bank = { ... } }
     session = {},   -- [name-realm] = gold and XP of the running session, kept over /reload
     language = "auto",
     versionCheck = true,   -- tell the group and guild our version, point out a newer one (Comm.lua)
+    theme = "forever",  -- colours of everything the addon draws: forever (the game's bronze), readycheck (logo / website)
     motion = "full",    -- animations: full, reduced (warnings animate once) or off
     gold = {},   -- [realm][faction][name] = { money, class }
 }
@@ -444,6 +455,7 @@ end
 
 function ns.Refresh()
     ns.db.panel.animations = ns.Motion() ~= "off"
+    if ns.Theme then ns.Theme.Check() end
     if ns.Dock then ns.Dock:Refresh() end
     if ns.Elements and ns.Elements.pin then ns.Elements:UpdatePin() end
     if ns.Minimap then ns.Minimap:Update() end
@@ -484,7 +496,9 @@ ns.On("ADDON_LOADED", function(_, name)
     if db.version < 3 and db.panel.questStyle == "shimmer" then db.panel.questStyle = "veil" end
     -- 4 (1.1.1): the ammo element now counts the ammo; on once for everyone (it only shows for hunters)
     if db.version < 4 and db.panel and db.panel.items then db.panel.items.ammo = true end
-    db.version = 4
+    -- 6 (2.0.0): proc pictures are drawn over the scene now (no longer added to it): the default opacity 0.8
+    if db.version < 6 and db.procs and (db.procs.alpha == 0.85 or db.procs.alpha == 0.6) then db.procs.alpha = 0.8 end
+    db.version = 6
     -- elements added in a later version join the saved order next to their default neighbour
     local order, defaults = db.panel.order, ns.defaults.panel.order
     for i, key in ipairs(defaults) do
@@ -499,24 +513,44 @@ end)
 
 -- The released copy steps aside while the development copy (ForeverQoLPanel_Dev) is switched on for this
 -- character, so the panel never shows twice. It loads first (alphabetical) and simply starts nothing.
-local DEV_COPY = "ForeverQoLPanel_Dev"
-local function devCopyActive()
-    if ADDON == DEV_COPY then return false end
+local DEV_COPY, RELEASED = "ForeverQoLPanel_Dev", "ForeverQoLPanel"
+local function enabledHere(name)
     local state
     if C_AddOns and C_AddOns.GetAddOnEnableState then
-        local ok, value = pcall(C_AddOns.GetAddOnEnableState, DEV_COPY, UnitName("player"))
+        local ok, value = pcall(C_AddOns.GetAddOnEnableState, name, UnitName("player"))
         if ok then state = value end
     end
     if state == nil and GetAddOnEnableState then
-        local ok, value = pcall(GetAddOnEnableState, UnitName("player"), DEV_COPY)
+        local ok, value = pcall(GetAddOnEnableState, UnitName("player"), name)
         if ok then state = value end
     end
     return type(state) == "number" and state > 0
 end
+local function devCopyActive()
+    if ADDON == DEV_COPY then return false end
+    return enabledHere(DEV_COPY)
+end
 ns.DevCopyActive = devCopyActive
 
+-- Both copies on: the game still loads both copies' key bindings (the same names: "loaded more than once"). So the
+-- released copy is switched off for this character - by whichever copy notices it (the development copy can do it
+-- before a release carries this); from the next reload on only the development copy loads. For all characters:
+-- the character's name the game files it under is not the one UnitName gives on Forever ("Kelandrik" for
+-- "Kelandrik-Avornbart"), switched off for that name it stayed on.
+local function releasedOff()
+    local off = (C_AddOns and C_AddOns.DisableAddOn) or rawget(_G, "DisableAddOn")
+    if off and pcall(off, RELEASED) then
+        print("|cffffd100" .. ns.title .. "|r: " .. ns.L.DEV_RELEASE_OFF)
+    end
+end
+
 ns.On("PLAYER_LOGIN", function()
-    if devCopyActive() then ns.stepAside = true return end
+    if devCopyActive() then
+        ns.stepAside = true
+        releasedOff()
+        return
+    end
+    if ADDON == DEV_COPY and enabledHere(RELEASED) then releasedOff() end
     for _, fn in ipairs(loginHooks) do
         local ok, err = pcall(fn)
         if not ok then geterrorhandler()(err) end
@@ -551,8 +585,12 @@ SlashCmdList.FOREVERQOLPANEL = function(msg)
     elseif cmd == "ticks" and (num == 0 or num == 5 or num == 10 or num == 20 or num == 25) then setting("ticks", num)
     elseif cmd == "pad" and num then setting("pad", math.max(2, math.min(20, num)))
     elseif cmd == "gap" and num then setting("gap", math.max(4, math.min(40, num)))
+    elseif cmd == "compare" then
+        if ns.Compare then ns.Compare:Toggle() end
     elseif cmd == "move" then
         ns.Mover:Toggle()
+    elseif cmd == "dev" and ns.DevTools and ns.DevTools.Available() then
+        ns.DevTools:Toggle()
     elseif cmd == "more" and ns.name == "ForeverQoLPanel_Dev" then
         -- development copy: the "More addons" page as if nothing were installed (and back)
         ns.db.devMoreMissing = not ns.db.devMoreMissing or nil
@@ -571,7 +609,7 @@ SlashCmdList.FOREVERQOLPANEL = function(msg)
         ns.Refresh()
     else
         print("|cffffd100" .. ns.title .. "|r: " .. ns.L.SLASH_HELP)
-        print("  /fqp setup | ranks | place | pin | position top|bottom | style edge|rail | gap <px> | rim bronze|silver|dark | sep line|dot|none |"
+        print("  /fqp setup | compare | ranks | place | pin | position top|bottom | style edge|rail | gap <px> | rim bronze|silver|dark | sep line|dot|none |"
             .. " border round|square|none | ticks 0|5|10|20|25 | pad <px> | width <px> | delay <s> | toggle <element> | reset")
     end
 end

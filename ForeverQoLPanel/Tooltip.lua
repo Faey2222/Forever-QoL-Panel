@@ -234,6 +234,8 @@ function T:Object(tt)
 end
 
 function T:Unit(tt, data)
+    local _, u = tt:GetUnit()
+    if u and not ns.Secret(u) and ns.LootIgnore then ns.LootIgnore:Unit(tt, u) end
     if not on("gather") or tt.fqpGather then return end
     local _, unit = tt:GetUnit()
     if not unit or ns.Secret(unit) or not UnitIsDead(unit) or UnitIsPlayer(unit) then return end

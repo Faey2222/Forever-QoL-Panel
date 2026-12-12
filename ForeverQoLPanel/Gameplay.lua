@@ -246,6 +246,8 @@ end
 -- Loot -------------------------------------------------------------------------
 
 function G:FastLoot()
+    -- ignored loot: the addon loots in the game's place, item by item (LootIgnore.lua)
+    if ns.LootIgnore and ns.LootIgnore.Active() then return end
     if not on("fastLoot") then return end
     local auto = GetCVarBool and GetCVarBool("autoLootDefault")
     if auto == (IsModifiedClick and IsModifiedClick("AUTOLOOTTOGGLE")) then return end

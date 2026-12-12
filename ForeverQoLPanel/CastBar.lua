@@ -32,14 +32,10 @@ local function savePoints(bar)
     return pts
 end
 
--- the game puts the bar back in its place itself (the function differs between client generations)
-local function gameLayout(bar)
-    if bar.AdjustPosition then pcall(bar.AdjustPosition, bar) end
-    if Target_Spellbar_AdjustPosition then pcall(Target_Spellbar_AdjustPosition, bar) end
-    local parent = bar:GetParent()
-    if parent and parent.UpdateAuras then pcall(parent.UpdateAuras, parent) end
-    if parent and TargetFrame_UpdateAuras then pcall(TargetFrame_UpdateAuras, parent) end
-end
+-- The game's own code is never called from here (not its layout, not its auras): run from addon code it would be
+-- tainted, and the unit frames' auras (secret on Forever) could not be read any more ("Auras cannot be accessed when
+-- secret while tainted"). Without saved points the bar keeps its place until the game lays it out again itself
+-- (the next target or aura change).
 
 local function holderFor(def)
     local st = state[def.key]
@@ -68,9 +64,9 @@ function CB:Apply(def)
     local mode = db()[def.key] or "default"
     if mode ~= "default" and not st.saved then st.points, st.saved = savePoints(bar), true end
     st.busy = true
+    -- hidden: only invisible (alpha), never Hide(): hiding runs the game's own OnHide code tainted
     if mode == "hide" then
         bar:SetAlpha(0)
-        bar:Hide()
         if st.holder then st.holder:Hide() end
     elseif mode == "free" then
         bar:SetAlpha(1)
@@ -86,15 +82,14 @@ function CB:Apply(def)
         bar:ClearAllPoints()
         bar:SetPoint("CENTER", h, "CENTER", 0, 0)
     else
-        bar:SetAlpha(1)
-        bar:SetScale(1)
+        -- as the game shows it: only touched to undo what another mode did
         if st.holder then st.holder:Hide() end
         if st.saved then
+            bar:SetAlpha(1)
+            bar:SetScale(1)
             if st.points then
                 bar:ClearAllPoints()
                 for _, p in ipairs(st.points) do bar:SetPoint(unpack(p)) end
-            else
-                gameLayout(bar)
             end
             st.points, st.saved = nil, nil
         end
@@ -108,7 +103,7 @@ function CB:Apply(def)
             CB:Apply(def)
         end)
         bar:HookScript("OnShow", function()
-            if (db()[def.key] or "default") == "hide" then bar:SetAlpha(0); bar:Hide() end
+            if (db()[def.key] or "default") == "hide" then bar:SetAlpha(0) end
         end)
         -- the game's own animations (the interrupt flash and shake, the fade-out) set the bar's alpha themselves and
         -- would show it again: hidden, they are stopped as soon as they start

@@ -781,9 +781,9 @@ W.SOUNDS = {   -- choice -> SOUNDKIT name (or false), id when the name is missin
     questFail = { "IG_QUEST_FAILED", 847 }, invite = { "IG_PLAYER_INVITE", 880 }, levelUp = { false, 888 },
     bgReady = { "PVP_THROUGH_QUEUE", 8459 }, auction = { "AUCTION_WINDOW_OPEN", 5274 }, coins = { "LOOT_WINDOW_COIN_SOUND", 120 },
     -- not from the game, so they stand out (media/sounds, CC0)
-    fsEnemy = { file = "enemy" }, fsAlarm = { file = "stealth" }, fsTarget = { file = "targetme" },
+    fsEnemy = { file = "enemy" }, fsAlarm = { file = "stealth" }, fsTarget = { file = "targetme" }, fsProc = { file = "powerup" },
 }
-W.SOUND_ORDER = { "fsEnemy", "fsAlarm", "fsTarget", "raid", "boss", "ready", "bgReady", "alarm", "alarmB", "alarmC", "whisper", "invite", "ping",
+W.SOUND_ORDER = { "fsEnemy", "fsAlarm", "fsTarget", "fsProc", "raid", "boss", "ready", "bgReady", "alarm", "alarmB", "alarmC", "whisper", "invite", "ping",
     "questFail", "levelUp", "auction", "coins" }
 W.SOUND_CATS = { "Class", "Expiring", "Food", "Flask", "Weapon", "Ammo", "Bag", "GroupAmmo" }   -- db key: "sound" .. cat
 
@@ -810,10 +810,23 @@ function W.PlaySound(choice)
 end
 
 
+-- The panel element "Warnings", when it is on the panel and to be seen
+function W.PanelCell()
+    local E = ns.Elements
+    local cell = E and E.cells and E.cells.warnings
+    if cell and E:Shown("warnings") and cell:IsVisible() then return cell end
+end
+
+-- the middle of the screen: always, unless the warnings go to the panel only and the element is there to take them
+function W.ToScreen()
+    return (db().showAt or "screen") ~= "panel" or W.PanelCell() == nil
+end
+
 function W:Show(list)
     local fr = frames()
     local split = { buffs = {}, cons = {} }
-    for _, w in ipairs(list) do
+    local screen = self.moving or self.previewing or W.ToScreen()
+    for _, w in ipairs(screen and list or {}) do
         local g = split[w[3] or "buffs"] or split.buffs
         g[#g + 1] = w
     end
@@ -830,9 +843,105 @@ function W:Show(list)
             if snd and snd ~= "none" and not played[snd] then played[snd] = true; W.PlaySound(snd) end
         end
     end
+    -- something new: the list below the element opens again (if it opens by itself)
+    if not self.moving and not self.previewing then
+        for key in pairs(seen) do if not (self.seen or {})[key] then self.dismissed = false end end
+    end
     -- while moving the samples show: they must not count as known when the real warnings come back
     if not self.moving then self.seen = seen end
     self.count = #list
+    if not self.moving and not self.previewing then
+        self.current = list
+        self:UpdatePanel()
+    end
+end
+
+-- The list below the panel element: what is missing, one row each (icon and text). It opens by itself when
+-- something new comes up (setting panelAuto, with the warnings going to the panel), a click on the element closes
+-- or opens it. Not a protected frame: it hangs on the element and moves with the panel.
+local DROP_ROW, DROP_ICON = 22, 16
+function W:DropFrame()
+    if self.drop then return self.drop end
+    local f = CreateFrame("Frame", "ForeverQoLPanelWarningList", UIParent, "BackdropTemplate")
+    f:SetFrameStrata("MEDIUM")
+    f:SetFrameLevel(60)
+    f:SetSize(200, 40)
+    f:SetScript("OnSizeChanged", function(s) ns.UI.Skin(s) end)
+    f:EnableMouse(true)
+    f:SetScript("OnMouseUp", function() W:Toggle() end)
+    f.rows = {}
+    f:Hide()
+    self.drop = f
+    return f
+end
+
+local function dropRow(f, i)
+    local r = f.rows[i]
+    if r then return r end
+    r = CreateFrame("Frame", nil, f)
+    r:SetHeight(DROP_ROW)
+    r.icon = r:CreateTexture(nil, "ARTWORK")
+    r.icon:SetSize(DROP_ICON, DROP_ICON)
+    r.icon:SetPoint("LEFT", 0, 0)
+    r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    r.text:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
+    r.text:SetJustifyH("LEFT")
+    f.rows[i] = r
+    return r
+end
+
+function W:UpdatePanel()
+    local list = self.current or {}
+    -- the element's text follows at once (not with the panel's next tick)
+    local sig = #list .. ":" .. tostring(db().enabled)
+    if sig ~= self.panelSig and ns.Elements and ns.Elements.UpdateTexts then
+        self.panelSig = sig
+        ns.Elements:UpdateTexts()
+    end
+    self:UpdateDrop()
+end
+
+function W:UpdateDrop()
+    local list = self.current or {}
+    local cell = W.PanelCell()
+    local d = db()
+    local auto = (d.showAt or "screen") ~= "screen" and d.panelAuto ~= false and not self.dismissed
+    local f = self.drop
+    if not (cell and #list > 0 and (self.pinned or auto)) then
+        if f then f:Hide() end
+        return
+    end
+    f = self:DropFrame()
+    local y, w = 12, 180
+    for i, warn in ipairs(list) do
+        local r = dropRow(f, i)
+        r.icon:SetTexture(warn[1] or "Interface\\Icons\\INV_Misc_QuestionMark")
+        r.text:SetText(warn[2])
+        local c = d.textColor or { 1, 0.82, 0 }
+        r.text:SetTextColor(c[1], c[2], c[3])
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", 14, -y)
+        r:SetPoint("RIGHT", -14, 0)
+        r:Show()
+        y = y + DROP_ROW
+        w = math.max(w, (r.text:GetStringWidth() or 0) + DROP_ICON + 8 + 28)
+    end
+    for i = #list + 1, #f.rows do f.rows[i]:Hide() end
+    f:SetSize(w, y + 10)
+    ns.UI.Skin(f)
+    f:ClearAllPoints()
+    if ns.db.panel.position == "bottom" then f:SetPoint("BOTTOM", cell, "TOP", 0, 6)
+    else f:SetPoint("TOP", cell, "BOTTOM", 0, -6) end
+    f:Show()
+end
+
+-- a click on the element: the list closes (until something new comes up) or opens
+function W:Toggle()
+    local f = self.drop
+    if f and f:IsShown() then self.pinned, self.dismissed = false, true
+    else self.pinned, self.dismissed = true, false end
+    self:UpdateDrop()
 end
 
 -- examples while moving

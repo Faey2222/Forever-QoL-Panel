@@ -12,7 +12,8 @@ local _, ns = ...
 -- by the leader), P|id (picked by the leader: shown for everyone), A|ids (the leader's active quests, to new members),
 -- U|id|title (I am sharing this quest with you: accept it), N|id (the game refused me the quest you shared),
 -- D|id (I turned in this quest you reported already), T|id (I just turned this quest in), K|id (the leader confirmed
--- that not all turned it in), B|id:done:progress;... (several quests at once).
+-- that not all turned it in), B|id:done:progress;... (several quests at once), O|ids (the leader's order of the
+-- active quests: the first is the one the group plays now).
 local T = {}
 ns.Together = T
 
@@ -28,6 +29,25 @@ local function state()
     local d = db()
     d.state = d.state or { active = {}, hidden = {}, finished = {} }
     return d.state
+end
+
+-- The order of the active quests, set by the leader (arrow in the window): the first is the quest the group plays
+-- now. Quests not in the order (yet) come after the ordered ones, by id.
+function T.Order()
+    local st = state()
+    st.order = st.order or {}
+    return st.order
+end
+
+-- the shown active quests, in the leader's order
+function T:Ordered(ids)
+    local rank = {}
+    for i, id in ipairs(T.Order()) do rank[id] = i end
+    table.sort(ids, function(a, b)
+        local ra, rb = rank[a] or (100000 + a), rank[b] or (100000 + b)
+        return ra < rb
+    end)
+    return ids
 end
 
 function T.InGroup() return T.testing or (IsInGroup and IsInGroup()) or (IsInRaid and IsInRaid()) or false end
@@ -63,6 +83,34 @@ local function fromLeader(sender)
     return unit and UnitIsGroupLeader and readable(UnitIsGroupLeader(unit)) and true or false
 end
 
+-- the quests shown in the window, in the leader's order
+function T:ActiveOrdered()
+    local ids = {}
+    for id in pairs(state().active) do if self:Shown(id) then ids[#ids + 1] = id end end
+    return self:Ordered(ids)
+end
+
+-- the leader moves a quest one place up; the order goes to the group
+function T:MoveUp(id)
+    if not self.Leader() then return end
+    local ids = self:ActiveOrdered()
+    for i, q in ipairs(ids) do
+        if q == id and i > 1 then ids[i], ids[i - 1] = ids[i - 1], ids[i] break end
+    end
+    state().order = ids
+    if not self.testing then ns.Comm:SendGroup("O", table.concat(ids, ",")) end
+    self:Changed()
+end
+
+function T:OnOrder(sender, list)
+    if not fromLeader(sender) then return end
+    local ids = {}
+    for v in tostring(list or ""):gmatch("%d+") do ids[#ids + 1] = tonumber(v) end
+    state().order = ids
+    self:Changed()
+end
+
+
 -- your quest log: [id] = { done, prog, title }
 local function progressOf(id)
     local parts = {}
@@ -82,11 +130,13 @@ function T.Scan()
     local QL = C_QuestLog
     if not (QL and QL.GetNumQuestLogEntries and QL.GetInfo) then return out end
     local zone   -- the header above a quest: its zone (or kind, e.g. "Class")
+    local folded = 0
     for i = 1, (QL.GetNumQuestLogEntries() or 0) do
         local info = QL.GetInfo(i)
         local id = info and readable(info.questID)
         if info and info.isHeader then
             zone = readable(info.title)
+            if readable(info.isCollapsed) then folded = folded + 1 end
         elseif id and id > 0 then
             local done = QL.IsComplete and readable(QL.IsComplete(id)) and true or false
             local group = readable(info.suggestedGroup)
@@ -94,23 +144,64 @@ function T.Scan()
                 level = readable(info.level), elite = (type(group) == "number" and group > 1) or readable(info.isElite) and true or nil }
         end
     end
-    -- quests under a folded zone header are missing from that list: the ones the others report are asked for
-    -- directly, so you are not offered a quest you already have
-    if QL.IsOnQuest then
-        for _, m in pairs(T.members) do
-            for id in pairs(m.quests) do
-                if not out[id] and id < 900000 then
-                    local ok, on = pcall(QL.IsOnQuest, id)
-                    if ok and readable(on) then
-                        local done = QL.IsComplete and readable(QL.IsComplete(id)) and true or false
-                        local title = QL.GetTitleForQuestID and readable(QL.GetTitleForQuestID(id))
-                        out[id] = { done = done, prog = progressOf(id), title = title }
-                    end
-                end
+    -- Quests under a folded zone header are missing from that list (the others then see them as missing, with old
+    -- progress). Asked for directly: the quests the others report, the group's picked ones and the ones we had. A
+    -- quest we had stays while a header is folded and the game has not said it left the log (when it cannot be asked).
+    local cand = {}
+    for _, m in pairs(T.members) do for id in pairs(m.quests) do cand[id] = true end end
+    for id in pairs(state().active or {}) do cand[id] = true end
+    for id in pairs(T.mine or {}) do cand[id] = true end
+    local viaApi, kept = 0, 0
+    for id in pairs(cand) do
+        if type(id) == "number" and not out[id] and id < 900000 then
+            local on = T.InLog(id)
+            local old = T.mine and T.mine[id]
+            if on == nil and folded > 0 and old and not T.gone[id] then on, kept = "kept", kept + 1 end
+            if on then
+                if on ~= "kept" then viaApi = viaApi + 1 end
+                local done = QL.IsComplete and readable(QL.IsComplete(id))
+                if done == nil and old then done = old.done end
+                local title = QL.GetTitleForQuestID and readable(QL.GetTitleForQuestID(id)) or (old and old.title)
+                local prog = progressOf(id)
+                if prog == "" and old then prog = old.prog end
+                out[id] = { done = done and true or false, prog = prog, title = title, zone = old and old.zone }
             end
         end
     end
+    ns.Debug.Set("togScan", { folded = folded, viaApi = viaApi, kept = kept, api = T.InLogApi(),
+        quests = (function() local n = 0 for _ in pairs(out) do n = n + 1 end return n end)() })
     return out
+end
+
+-- quests that left the log (turned in, abandoned): never kept for a folded header
+T.gone = {}
+
+-- which of the game's ways to ask "is this quest in my log" this client has
+function T.InLogApi()
+    local QL = C_QuestLog
+    if QL and QL.IsOnQuest then return "IsOnQuest" end
+    if QL and QL.GetLogIndexForQuestID then return "GetLogIndexForQuestID" end
+    if rawget(_G, "GetQuestLogIndexByID") then return "GetQuestLogIndexByID" end
+    return "none"
+end
+
+-- is the quest in the log (also under a folded header)? true / false / nil (the client cannot tell)
+function T.InLog(id)
+    local QL = C_QuestLog
+    if QL and QL.IsOnQuest then
+        local ok, on = pcall(QL.IsOnQuest, id)
+        if ok and readable(on) ~= nil then return readable(on) and true or false end
+    end
+    if QL and QL.GetLogIndexForQuestID then
+        local ok, i = pcall(QL.GetLogIndexForQuestID, id)
+        if ok and type(readable(i)) == "number" and i > 0 then return true end
+    end
+    local byId = rawget(_G, "GetQuestLogIndexByID")
+    if byId then
+        local ok, i = pcall(byId, id)
+        if ok and type(readable(i)) == "number" and i > 0 then return true end
+    end
+    return nil
 end
 
 -- What a quest asks for, for its tooltip: the quest log's short task ("Kill 10 Kobold Vermin ...") and its goals
@@ -134,12 +225,16 @@ function T.WhatToDo(id)
     local index = QL and QL.GetLogIndexForQuestID and readable(QL.GetLogIndexForQuestID(id))
     if not index and GetQuestLogIndexByID then index = readable(GetQuestLogIndexByID(id)) end
     if index and index > 0 and GetQuestLogQuestText then
-        -- older clients read the selected quest: selected for a moment, then the old selection back
-        local sel = GetQuestLogSelection and GetQuestLogSelection()
-        if SelectQuestLogEntry then pcall(SelectQuestLogEntry, index) end
+        -- by its index first; older clients read the selected quest: selected for a moment, then the old one back
         local ok, _, obj = pcall(GetQuestLogQuestText, index)
-        if SelectQuestLogEntry and sel then pcall(SelectQuestLogEntry, sel) end
         obj = ok and readable(obj)
+        if not (type(obj) == "string" and obj:find("%S")) and SelectQuestLogEntry then
+            local sel = GetQuestLogSelection and GetQuestLogSelection()
+            pcall(SelectQuestLogEntry, index)
+            ok, _, obj = pcall(GetQuestLogQuestText, index)
+            if sel then pcall(SelectQuestLogEntry, sel) end
+            obj = ok and readable(obj)
+        end
         if type(obj) == "string" and obj:find("%S") then summary = obj end
     end
     if summary or #goals > 0 then
@@ -211,13 +306,15 @@ function T:LiveHolders(id)
     return out
 end
 
--- progress on a quest while grouped: active, if at least two hold it
+-- progress on a quest while grouped: active, if at least two hold it. Only the leader decides it (and tells the group),
+-- so nobody has quests of their own in the group's list (two members who were in another group together).
 function T:Progressed(id)
-    if not self.InGroup() then return end
+    if not (self.InGroup() and self.Leader()) then return end
     local st = state()
     if st.finished[id] or st.hidden[id] then return end
-    if #self:Holders(id) >= 2 then
-        if not st.active[id] then st.active[id] = true end
+    if #self:Holders(id) >= 2 and not st.active[id] then
+        st.active[id] = true
+        if not self.testing then ns.Comm:SendGroup("P", id) end
     end
 end
 
@@ -309,7 +406,7 @@ function T:Shown(id)
 end
 
 -- Said in the group chat (options announceMine, announceGroup), in the addon's language, with a link to the quest:
---  1. a quest of yours is done: "[Forever QoL Panel]: I have completed the quest [link]!"
+--  1. a quest of yours is done: "[Readycheck]: I have completed the quest [link]!"
 --  2. the group leader, when everyone using the addon who holds a quest is done (at least one besides the leader):
 --     "We as a group (names) have completed the quest [link]! Good work!" - the wording changes now and then.
 -- Once per quest. In the test nothing goes to the chat; you alone see it.
@@ -509,7 +606,8 @@ function T:SendAll(force)
         size = size + #part + 1
     end
     if #chunk > 0 then ns.Comm:SendGroup("B", table.concat(chunk, ";")) end
-    ns.Comm:SendGroup("E")
+    -- the end carries the list's fingerprint: the others tell whether all of it arrived
+    ns.Comm:SendGroup("E", T.Digest(self.mine))
 end
 
 -- a full list begins (Z) and ends (E): what was not in it is gone (a lost "R" no longer leaves a quest behind)
@@ -519,12 +617,26 @@ function T:OnFullStart(sender)
     m.sync = {}
 end
 
-function T:OnFullEnd(sender)
+-- digest (newer versions): the fingerprint of the whole list. If what arrived does not match it, a piece got lost on
+-- the way: nothing is taken away (their quests would show as missing) and the list is asked for again at once.
+function T:OnFullEnd(sender, digest)
     local m = self.members[sender]
     if not (m and m.sync) then return end
-    local gone = {}
-    for id in pairs(m.quests) do if not m.sync[id] then gone[#gone + 1] = id end end
+    local kept, gone = {}, {}
+    for id, q in pairs(m.quests) do
+        if m.sync[id] then kept[id] = q else gone[#gone + 1] = id end
+    end
     m.sync = nil
+    if digest and digest ~= "" and T.Digest(kept) ~= digest then
+        m.incomplete = (m.incomplete or 0) + 1
+        ns.Debug.Set("togIncomplete", { from = sender, times = m.incomplete, got = T.Digest(kept), want = digest })
+        self.askedOne = self.askedOne or {}
+        if GetTime() - (self.askedOne[sender] or -60) >= 5 then
+            self.askedOne[sender] = GetTime()
+            ns.Comm:SendGroup("Y", sender)
+        end
+        return
+    end
     for _, id in ipairs(gone) do m.quests[id] = nil; self:CheckDone(id) end
     if #gone > 0 then self:Changed() end
 end
@@ -612,20 +724,32 @@ function T:SendActive()
     if not self.Leader() or self.testing then return end
     local st, ids = state(), {}
     for id in pairs(st.active) do ids[#ids + 1] = id end
+    self:Ordered(ids)
     for id in pairs(st.hidden) do ids[#ids + 1] = -id end
-    if #ids > 0 then ns.Comm:SendGroup("A", table.concat(ids, ",")) end
+    -- also an empty list ("0"): the members' lists are replaced by it
+    ns.Comm:SendGroup("A", #ids > 0 and table.concat(ids, ",") or "0")
 end
 
 function T:OnActive(sender, list)
     if not fromLeader(sender) then return end
     local st = state()
+    local order = {}
+    -- the leader's list is the group's list: it replaces ours (nothing left over from another group)
+    local active = {}
     for v in tostring(list or ""):gmatch("%-?%d+") do
         local id = tonumber(v)
-        if math.abs(id) >= ns.Comm.TEST_IDS then
-            -- a test quest of a development copy: left out
-        elseif id > 0 then if not st.finished[id] then st.active[id] = true end
-        else st.hidden[-id], st.active[-id] = true, nil end
+        if id > 0 and id < ns.Comm.TEST_IDS then order[#order + 1] = id end
+        if id == 0 or math.abs(id) >= ns.Comm.TEST_IDS then
+            -- nothing / a test quest of a development copy: left out
+        elseif id > 0 then if not st.finished[id] then active[id] = true end
+        else st.hidden[-id] = true end
     end
+    local dropped = {}
+    for id in pairs(st.active) do if not active[id] then dropped[#dropped + 1] = id end end
+    st.active = active
+    for _, id in ipairs(dropped) do self:Fold(id) end
+    ns.Debug.Set("togActive", { from = sender, list = list, dropped = #dropped, at = date("%H:%M:%S") })
+    st.order = order
     self:Changed()
 end
 
@@ -762,19 +886,32 @@ function T:Missing()
     return out
 end
 
+-- Whether the game lets you share a quest. IsPushableQuest says no to some quests the quest window's "Share"
+-- button shares fine (Forever's "Wanted" quests): that button asks GetQuestLogPushable for the selected quest, so a
+-- "no" is asked again that way (the quest selected for a moment, the old selection back). Remembered per quest for
+-- a minute (menus ask often).
+T.pushCache = {}
 function T.Pushable(id)
     if T.testing then return true end
+    local c = T.pushCache[id]
+    if c and GetTime() - c.at < 60 then return c.yes end
     local QL = C_QuestLog
+    local yes
     if QL and QL.IsPushableQuest then
-        local ok, yes = pcall(QL.IsPushableQuest, id)
-        if ok then return readable(yes) and true or false end
+        local ok, v = pcall(QL.IsPushableQuest, id)
+        if ok and readable(v) then yes = true end
     end
-    if QL and QL.SetSelectedQuest and GetQuestLogPushable then
+    if not yes and QL and QL.SetSelectedQuest and GetQuestLogPushable then
+        local sel = QL.GetSelectedQuest and readable(select(2, pcall(QL.GetSelectedQuest)))
         pcall(QL.SetSelectedQuest, id)
-        local ok, yes = pcall(GetQuestLogPushable)
-        return ok and readable(yes) and true or false
+        local ok, v = pcall(GetQuestLogPushable)
+        if ok and readable(v) then yes = true end
+        if sel and sel ~= id then pcall(QL.SetSelectedQuest, sel) end
     end
-    return false
+    yes = yes and true or false
+    T.pushCache[id] = { yes = yes, at = GetTime() }
+    ns.Debug.Set("pushable", { id = id, yes = yes })
+    return yes
 end
 
 function T.Share(id)
@@ -792,7 +929,10 @@ function T.Share(id)
     ns.Comm:Flush()
     local QL = C_QuestLog
     if QL and QL.SetSelectedQuest then pcall(QL.SetSelectedQuest, id) end
+    -- (the group was told above: the hook on the game's sharing - QuestMap.lua - stays out of it)
+    T.sharing = true
     if QuestLogPushQuest then pcall(QuestLogPushQuest) end
+    T.sharing = false
 end
 
 -- sharing went wrong for someone: noted until the group changes
@@ -879,6 +1019,8 @@ function T:QuestDetail()
     local id = GetQuestID and readable(GetQuestID())
     local title = GetTitleText and readable(GetTitleText())
     if not expected(id, title) then return end
+    -- shared to us: not shared on again when we accept it
+    self.fromShare = { id = self.expect.id, title = self.expect.title, at = GetTime() }
     self.expect = nil
     if db().autoAccept and AcceptQuest then AcceptQuest() end
 end
@@ -886,11 +1028,41 @@ end
 -- quests some must confirm (escorts started by someone): the same
 function T:AcceptConfirm(_, title)
     if not expected(nil, readable(title)) then return end
+    self.fromShare = { id = self.expect.id, title = self.expect.title, at = GetTime() }
     self.expect = nil
     if db().autoAccept and ConfirmAcceptQuest then
         ConfirmAcceptQuest()
         if StaticPopup_Hide then StaticPopup_Hide("QUEST_ACCEPT") end
     end
+end
+
+-- A quest you accept goes to the group at once (if the game lets it be shared): members with the addon accept it
+-- (their option). Not one that was shared to you, nor one everyone known to the addon has already. Debug: "autoShare".
+function T:Accepted(a, b)
+    local id = readable(b) or readable(a)
+    if type(b) == "number" then id = b end
+    if not (id and db().enabled and db().autoShare ~= false and T.InGroup() and not T.testing) then return end
+    local fs = self.fromShare
+    if fs and GetTime() - fs.at < 30 and fs.id == id then return end
+    if self.expect and self.expect.id == id then return end    -- shared to us (the window's "Accept" by hand)
+    C_Timer.After(1, function()
+        local why
+        if not T.InGroup() then why = "alone"
+        elseif not T.Pushable(id) then why = "not shareable"
+        else
+            -- everyone known has it already: nothing to share
+            local lacks, known = false, 0
+            for _, m in pairs(T.members) do
+                if type(m.quests) == "table" then
+                    known = known + 1
+                    if not m.quests[id] then lacks = true end
+                end
+            end
+            if known > 0 and not lacks and known >= (GetNumGroupMembers and (GetNumGroupMembers() - 1) or 1) then why = "all have it" end
+        end
+        ns.Debug.Set("autoShare", { id = id, shared = why == nil, why = why, at = date("%H:%M:%S") })
+        if not why then T.Share(id) end
+    end)
 end
 
 -- When messages go missing ----------------------------------------------------------------------------------
@@ -1091,6 +1263,7 @@ local function classIcon(tex, name)
     end
 end
 T.ClassIcon = classIcon
+T.ClassColor = function(name) return classColor(name) end
 
 -- a line fading out to both sides
 local function fadeLine(parent)
@@ -1161,6 +1334,7 @@ T.IconButton = function(...) return iconButton(...) end
 T.ICON_LOCK = { "lock", { "friendslist-recentallies-pin-yellow" }, "Interface\\Buttons\\LockButton-Locked-Up" }
 local ICON_ADD = { "pickAdd", { "communities-icon-addchannelplus", "Garr_Building-AddFollowerPlus" }, "Interface\\Buttons\\UI-PlusButton-Up" }
 local ICON_MISS = { "missing", { "socialqueuing-icon-group", "groupfinder-icon-friend" }, "Interface\\GossipFrame\\AvailableQuestIcon" }
+local ICON_CMP = { "compare", { "Crosshair_Quest_48", "QuestLog-icon-shareable", "groupfinder-eye-frame" }, "Interface\\RaidFrame\\ReadyCheck-Ready" }
 local ICON_HIDE = { "hideQuest", { "common-icon-redx", "communities-icon-redx" }, "Interface\\Buttons\\UI-StopButton" }
 
 -- a small round number on a button (the quests missing in the group)
@@ -1195,7 +1369,10 @@ function T:Frame()
         s:StopMovingOrSizing()
         local l, t = s:GetLeft(), s:GetTop()
         if l and t then db().pos = { l, t - UIParent:GetHeight() } end
+        T:SyncItemButtons()
     end)
+    -- hidden: its quest items' clicks go too
+    f:HookScript("OnHide", function() ns.Debug.Call("Together", T.SyncItemButtons, T) end)
     f:SetScript("OnSizeChanged", function(s)
         if T.AsTracker() then ns.UI.Unskin(s) else ns.UI.Skin(s) end
         if s.content then s.content:SetWidth(math.max(10, s:GetWidth() - 2 * padX())) end
@@ -1260,6 +1437,8 @@ function T:Frame()
     -- the quests a member lacks: a button with their number, its menu shares them (by zone)
     f.missBtn = iconButton(f, ICON_MISS[1], ICON_MISS[2], ICON_MISS[3], ns.L.TOG_MISSING_HEAD, function(b) T:MissingMenu(b) end)
     f.missBtn.badge = badge(f.missBtn)
+    -- the quest comparison (Compare.lua): who has which quest, who lacks it
+    f.cmpBtn = iconButton(f, ICON_CMP[1], ICON_CMP[2], ICON_CMP[3], ns.L.CMP_OPEN, function() ns.Compare:Toggle() end)
     -- the content scrolls when it is taller than the window may be (maxHeight, set with the grip in the corner)
     f.scroll = CreateFrame("ScrollFrame", nil, f)
     f.scroll:SetPoint("TOPLEFT", PAD, -TOP)
@@ -1442,84 +1621,19 @@ function T:PickMenu(owner)
     end)
 end
 
--- A quest of yours in the game's quest window, with its text. Newer clients: the map's quest details; the classic
--- quest log: shown and the quest selected; else the quest log just opens. The way taken is noted for the debug data.
+-- A quest of yours in the game's quest window - only through the game's own button (see T:CoverTitle, laid over the
+-- title under the mouse). Addon code never opens the game's windows itself: ShowUIPanel, the details window's own
+-- functions or fields set on it would taint the game's window manager, and the map opened through it later (with M)
+-- gets blocked. Here (a click the cover did not catch, e.g. in combat): the quest is selected and a hint given.
 function T.OpenQuest(id)
     if T.testing and id > 900000 then return end
     if not T.mine[id] then
         print("|cffffd100" .. ns.title .. "|r: " .. ns.L.TOG_NOT_IN_LOG)
         return
     end
-    local QL = C_QuestLog
-    local function note(way) ns.Debug.Set("openQuest", way) end
-    local index = QL and QL.GetLogIndexForQuestID and readable(QL.GetLogIndexForQuestID(id))
-    if not index and GetQuestLogIndexByID then index = readable(GetQuestLogIndexByID(id)) end
-    -- Newer clients: the quest's own details window, not the map. The map must never be opened by addon code: its
-    -- pins would stay tainted for the session and the game then blocks them (even when the map is opened with M).
-    -- The function takes the log index in some clients and the quest id in others: whichever shows this quest.
-    local popup = rawget(_G, "QuestLogPopupDetailFrame")
-    if popup and QuestLogPopupDetailFrame_Show and not InCombatLockdown() then
-        for _, arg in ipairs({ index or false, id }) do
-            if arg and pcall(QuestLogPopupDetailFrame_Show, arg) and popup:IsShown()
-                and (popup.questID == nil or popup.questID == id) then
-                note("popup " .. tostring(arg)) return
-            end
-        end
-    end
-    -- Forever has the details window but not the game's function that shows it: done as that function does it
-    -- (the quest selected, the window told which quest, filled, shown as a panel)
-    if popup and not InCombatLockdown() then
-        if QL and QL.SetSelectedQuest then pcall(QL.SetSelectedQuest, id) end
-        popup.questID = id
-        local fill = rawget(_G, "QuestLogPopupDetailFrame_Update") or (popup.Update and function(full) popup:Update(full) end)
-        if fill then pcall(fill, true) end
-        if ShowUIPanel then pcall(ShowUIPanel, popup) end
-        if not popup:IsShown() then pcall(popup.Show, popup) end
-        if popup:IsShown() then
-            if PlaySound and SOUNDKIT and SOUNDKIT.IG_QUEST_LOG_OPEN then pcall(PlaySound, SOUNDKIT.IG_QUEST_LOG_OPEN) end
-            note("popup own " .. (fill and "filled" or "unfilled"))
-            return
-        end
-    end
-    local frame = rawget(_G, "QuestLogFrame")
-    if index and frame and QuestLog_SetSelection then
-        if not frame:IsShown() then
-            if ShowUIPanel then ShowUIPanel(frame) else frame:Show() end
-        end
-        pcall(QuestLog_SetSelection, index)
-        if QuestLog_Update then pcall(QuestLog_Update) end
-        note("questlog " .. index)
-        return
-    end
-    -- else (the quest log lives in the map): only selected, opened with the game's key
-    if QL and QL.SetSelectedQuest then pcall(QL.SetSelectedQuest, id) end
+    if C_QuestLog and C_QuestLog.SetSelectedQuest then pcall(C_QuestLog.SetSelectedQuest, id) end
     print("|cffffd100" .. ns.title .. "|r: " .. ns.L.MAP_USE_KEY_QUEST)
-    -- why the details window did not open (for the debug data): is it there, what did showing it say
-    local why = { popup = popup and "yes" or "no", show = QuestLogPopupDetailFrame_Show and "yes" or "no",
-        combat = InCombatLockdown() and "yes" or "no", index = tostring(index), id = id,
-        questLogFrame = frame and "yes" or "no" }
-    if popup and QuestLogPopupDetailFrame_Show then
-        local ok, err = pcall(QuestLogPopupDetailFrame_Show, id)
-        why.try = tostring(ok) .. " " .. tostring(err) .. " shown=" .. tostring(popup:IsShown()) .. " qid=" .. tostring(popup.questID)
-    end
-    -- what the client has for it: functions named after the window, the window's own methods
-    local names = {}
-    for k, v in pairs(_G) do
-        if type(k) == "string" and type(v) == "function" and (k:find("^QuestLogPopup") or k:find("^QuestMapFrame_Open") or k:find("^QuestLog_")) then names[#names + 1] = k end
-    end
-    table.sort(names)
-    why.globals = table.concat(names, " ")
-    if popup then
-        local m = {}
-        local idx = getmetatable(popup) and getmetatable(popup).__index
-        for k, v in pairs(type(idx) == "table" and idx or {}) do if type(k) == "string" and (k:find("Quest") or k:find("Update")) then m[#m + 1] = k end end
-        for k, v in pairs(popup) do if type(k) == "string" and type(v) == "function" then m[#m + 1] = k end end
-        table.sort(m)
-        why.methods = table.concat(m, " ")
-        why.ownShown = tostring(popup:IsShown())
-    end
-    ns.Debug.Set("openQuestWhy", why)
-    note("none")
+    ns.Debug.Set("openQuest", "hint " .. tostring(id))
 end
 
 -- The quest log lives in the map here, and the map must not be opened by addon code (its pins would stay tainted
@@ -1571,6 +1685,172 @@ function T:CoverTitle(b, id)
     c:SetSize(btn:GetWidth() * sc, btn:GetHeight() * sc)
     c:Show()
     b:TitleTip(c)
+    return true
+end
+
+local ITEM_SIZE, ITEM_W = 24, 26   -- a quest item's symbol (bigger than the quest's own); how far left of it it sits
+-- Quest items ("use the item"): shown at the quest's block like in the game's tracker, with a click to use it.
+-- Read from the quest log: { itemID, link, icon, charges, index } or nil. Only your own quests (the item is yours).
+function T.QuestItem(id)
+    if not (id and T.mine[id] and db().questItems ~= false) then return nil end
+    local QL = C_QuestLog
+    local index
+    if QL and QL.GetLogIndexForQuestID then
+        local ok, i = pcall(QL.GetLogIndexForQuestID, id)
+        if ok then index = readable(i) end
+    end
+    if not index then
+        local byId = rawget(_G, "GetQuestLogIndexByID")
+        if byId then local ok, i = pcall(byId, id); if ok then index = readable(i) end end
+    end
+    local info = rawget(_G, "GetQuestLogSpecialItemInfo")
+    if not (index and index > 0 and info) then return nil end
+    local ok, link, icon, charges, showDone = pcall(info, index)
+    link, icon = ok and readable(link), ok and readable(icon)
+    if not (link and icon) then return nil end
+    if T.mine[id].done and not readable(showDone) then return nil end
+    local itemID = tonumber(link:match("item:(%d+)"))
+    if not itemID then return nil end
+    return { itemID = itemID, link = link, icon = icon, charges = readable(charges), index = index }
+end
+
+-- The click: a secure button of the game (type "item") of its own, never part of the window (the window moves and
+-- changes in a fight, a secure button may not). Out of combat each lies exactly over its block's item symbol; in a
+-- fight they stay where they are - one whose symbol moved meanwhile turns invisible, and is laid right after it.
+T.itemBtns = {}
+function T:ItemButton(id)
+    local c = self.itemBtns[id]
+    if c then return c end
+    local ok, btn = pcall(CreateFrame, "Button", "ForeverQoLPanelQuestItem" .. id, UIParent, "SecureActionButtonTemplate")
+    if not ok or not btn then return nil end
+    c = btn
+    c:RegisterForClicks("AnyUp", "AnyDown")
+    c:SetAttribute("type", "item")
+    c.hl = c:CreateTexture(nil, "HIGHLIGHT")
+    c.hl:SetAllPoints()
+    c.hl:SetTexture("Interface\\Buttons\\ButtonHilight-Square")
+    c.hl:SetBlendMode("ADD")
+    c:SetScript("OnEnter", function(s)
+        if not s.link then return end
+        GameTooltip:SetOwner(s, "ANCHOR_LEFT")
+        GameTooltip:SetHyperlink(s.link)
+        GameTooltip:Show()
+    end)
+    c:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    c:Hide()
+    self.itemBtns[id] = c
+    return c
+end
+
+-- lays every item button over its symbol (out of combat); in combat only what moved is made invisible
+function T:SyncItemButtons()
+    local f = self.frame
+    local combat = InCombatLockdown()
+    local want = {}
+    if f and f:IsShown() and (f:GetAlpha() or 1) > 0 then
+        for id, b in pairs(f.blocks or {}) do
+            local it = b.item
+            if b:IsShown() and it and it:IsShown() and it.itemID and not b.folding then want[id] = it end
+        end
+    end
+    for id, it in pairs(want) do
+        local c = self.itemBtns[id] or (not combat and self:ItemButton(id))
+        if c then
+            local l, t = it:GetLeft(), it:GetTop()
+            local sc = it:GetEffectiveScale() / UIParent:GetEffectiveScale()
+            local pos = l and t and (math.floor(l * sc + 0.5) .. ":" .. math.floor(t * sc + 0.5)) or nil
+            if combat then
+                -- may not move now: where it lies no longer fits, it turns invisible (laid right after the fight)
+                if c.pos ~= pos or c.item ~= it.itemID or not c:IsShown() then c:SetAlpha(0); self.itemPending = true else c:SetAlpha(1) end
+            elseif pos then
+                c:SetAttribute("item", "item:" .. it.itemID)
+                c.link, c.item, c.pos = it.link, it.itemID, pos
+                c:ClearAllPoints()
+                c:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l * sc, t * sc)
+                c:SetSize(it:GetWidth() * sc, it:GetHeight() * sc)
+                c:SetFrameStrata(f:GetFrameStrata())
+                c:SetFrameLevel(math.min(10000, f:GetFrameLevel() + 50))
+                c:SetAlpha(1)
+                c:Show()
+            end
+        end
+    end
+    for id, c in pairs(self.itemBtns) do
+        if not want[id] then
+            if combat then
+                if c:IsShown() then c:SetAlpha(0); self.itemPending = true end
+            else
+                c:Hide()
+            end
+        end
+    end
+    if not combat then self.itemPending = nil end
+end
+
+-- the symbol at the block (shown, its count and cooldown); the click lies over it (see above)
+function T:DrawItem(b, id, tracker)
+    local it = T.QuestItem(id)
+    local s = b.item
+    if not it or b.folding then
+        if s then s:Hide(); s.itemID = nil end
+        return false
+    end
+    if not s then
+        -- on the window, not the block: the block cuts off what reaches past its left edge
+        s = CreateFrame("Button", nil, self.frame)
+        s:SetSize(ITEM_SIZE, ITEM_SIZE)
+        b:HookScript("OnHide", function() s:Hide() end)
+        s.icon = s:CreateTexture(nil, "ARTWORK")
+        s.icon:SetAllPoints()
+        s.ring = s:CreateTexture(nil, "OVERLAY")
+        s.count = s:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+        s.count:SetPoint("BOTTOMRIGHT", 3, -2)
+        local ok, cd = pcall(CreateFrame, "Cooldown", nil, s, "CooldownFrameTemplate")
+        if ok and cd then cd:SetAllPoints(); s.cd = cd end
+        -- in a fight before the click was laid over it: the item's tooltip at least
+        s:SetScript("OnEnter", function(x)
+            if not x.link then return end
+            GameTooltip:SetOwner(x, "ANCHOR_LEFT")
+            GameTooltip:SetHyperlink(x.link)
+            GameTooltip:Show()
+        end)
+        s:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        b.item = s
+    end
+    s.itemID, s.link = it.itemID, it.link
+    -- framed like the panel's items (its icon border: round with a ring by default); in the own window's narrower
+    -- margin a little smaller
+    local size = tracker and ITEM_SIZE or 16
+    s:SetSize(size, size)
+    ns.StyleIcon(s, it.icon, "panel", size)
+    local round = s.masked and true or false
+    if s.cd and s.cd.round ~= round then
+        s.cd.round = round
+        if round then
+            pcall(s.cd.SetSwipeTexture, s.cd, "Interface\\CharacterFrame\\TempPortraitAlphaMask")
+            pcall(s.cd.SetUseCircularEdge, s.cd, true)
+        else
+            pcall(s.cd.SetSwipeTexture, s.cd, "")
+            pcall(s.cd.SetUseCircularEdge, s.cd, false)
+        end
+    end
+    s.count:SetText(it.charges and it.charges > 1 and it.charges or "")
+    if s.cd then
+        local cdf = rawget(_G, "GetQuestLogSpecialItemCooldown")
+        local ok, start, dur, enable = false, nil, nil, nil
+        if cdf then ok, start, dur, enable = pcall(cdf, it.index) end
+        start, dur = ok and readable(start), ok and readable(dur)
+        if start and dur and dur > 0 and enable ~= 0 then s.cd:SetCooldown(start, dur) else s.cd:Clear() end
+    end
+    -- left of the quest's symbol (tracker look) or title (own window), centred on the title line, in the margin
+    s:ClearAllPoints()
+    if tracker then
+        s:SetPoint("CENTER", b, "TOPLEFT", tx() + 1 - ITEM_W, -11)
+    else
+        s:SetPoint("CENTER", b, "TOPLEFT", -8, -14)
+    end
+    s:SetFrameLevel(b:GetFrameLevel() + 5)
+    s:Show()
     return true
 end
 
@@ -1666,6 +1946,18 @@ local function block(f, id)
     b.poiGlow:SetAlpha(0)
     b.hide = iconButton(b, ICON_HIDE[1], ICON_HIDE[2], ICON_HIDE[3], ns.L.TOG_HIDE, function() T:Hide(id) end, 14)
     b.hide:SetPoint("TOPRIGHT", 0, -6)
+    -- the leader's arrow: one place up (the first quest is the one the group plays now)
+    -- a bold golden arrow beside the cross (the game's yellow arrow, turned upwards, in its own colour)
+    b.up = iconButton(b, "togUpArrow3", {}, "Interface\\Buttons\\UI-MicroStream-Yellow", ns.L.TOG_MOVE_UP,
+        function() T:MoveUp(id) end, 16)
+    b.up.tint = false
+    for _, t in ipairs({ b.up.tex, b.up.hl }) do
+        t:SetTexture("Interface\\Buttons\\UI-MicroStream-Yellow")
+        t:SetTexCoord(0, 1, 1, 0)
+        t:SetDesaturated(false)
+        t:SetVertexColor(1, 1, 1)
+    end
+    b.up:SetPoint("RIGHT", b.hide, "LEFT", -4, 0)
     b.rows = {}
     b.new = true
     f.blocks[id] = b
@@ -2220,7 +2512,7 @@ function T:UpdateWindow()
     local missing = self:Missing()
     local xpList = ns.GroupXP and not d.xpSeparate and ns.GroupXP:List()
     -- in a group the window stays, also without a quest: the leader picks one here, missing ones are shared here
-    table.sort(ids)
+    self:Ordered(ids)
     f.order = ids
     f.title:SetText(ns.L.SEC_TOGETHER)
     f.thead.text:SetText(ns.L.SEC_TOGETHER)
@@ -2235,7 +2527,10 @@ function T:UpdateWindow()
         f.add.badge:SetShown(sugs > 0)
     end
     -- the buttons from the right: lock, "+" (if shown), the missing quests (if any)
-    self:UpdateMissingButton(f, missing, f.add:IsShown() and f.add or (tracker and f.thead.toggle or f.lock))
+    local last = self:UpdateMissingButton(f, missing, f.add:IsShown() and f.add or (tracker and f.thead.toggle or f.lock))
+    f.cmpBtn:ClearAllPoints()
+    f.cmpBtn:SetPoint("RIGHT", last, "LEFT", -GAP, 0)
+    f.cmpBtn:Show()
     local names = { me() }
     for name in pairs(self.Roster()) do names[#names + 1] = name end
     table.sort(names, function(a, b) if a == me() then return true elseif b == me() then return false end return a < b end)
@@ -2247,6 +2542,8 @@ function T:UpdateWindow()
         -- the tracker look: icon, title beside it in the tracker's font; else the title at the left edge
         b.title:ClearAllPoints()
         b.titleBtn:ClearAllPoints()
+        -- the quest's item (use it): left of the quest's symbol and title, out in the margin (nothing moves for it)
+        self:DrawItem(b, id, tracker)
         if tracker then
             local look = self:TrackerLook()
             local st = state()
@@ -2290,14 +2587,16 @@ function T:UpdateWindow()
             b.titleBtn:SetPoint("TOPLEFT", 0, -3)
             b.title:SetFontObject(GameFontNormal)
         end
-        b.title:SetPoint("RIGHT", -22, 0)
-        b.titleBtn:SetPoint("RIGHT", -22, 0)
+        local right = (leader and n > 1) and -40 or -22
+        b.title:SetPoint("RIGHT", right, 0)
+        b.titleBtn:SetPoint("RIGHT", right, 0)
         -- "[25] Title", "[25+]" for group quests, as the game's tracker writes it
         local q = T.mine[id]
         local lvl = q and tonumber(q.level)
         b.title:SetText((lvl and lvl > 0 and ("[" .. lvl .. (q.elite and "+" or "") .. "] ") or "") .. (T.TitleOf(id) or ""))
         b.title:SetTextColor(T.TitleColor(id))
         b.hide:SetShown(leader and not b.folding and true or false)
+        b.up:SetShown(leader and not b.folding and n > 1 and true or false)
         -- the X: the game's golden X in the tracker look, its red X in the own window (both in their own colours)
         if b.hide.lookTracker ~= tracker then
             b.hide.lookTracker = tracker
@@ -2535,10 +2834,17 @@ function T:UpdateWindow()
     self:FadeTracker(tracker)
     self:UpdatePopover()
     self:UpdateRange()
+    -- the quest items' clicks over their symbols (again when the blocks have glided into place)
+    self:SyncItemButtons()
+    if C_Timer and not self.itemSyncSoon then
+        self.itemSyncSoon = true
+        C_Timer.After(0.6, function() T.itemSyncSoon = nil; ns.Debug.Call("Together", T.SyncItemButtons, T) end)
+    end
     -- the distance is looked at again every two seconds while the window is up
     if not self.rangeTicker and C_Timer.NewTicker then
         self.rangeTicker = C_Timer.NewTicker(2, function()
             ns.Debug.Call("Together", T.UpdateRange, T)
+            ns.Debug.Call("Together", T.SyncItemButtons, T)
             -- in the objectives' place: follow them when Edit Mode moved or resized them
             local fr = T.frame
             if fr and fr:IsShown() and T.AsTracker() then ns.Debug.Call("Together", function() T:PlaceAsTracker(fr); T:Layout() end) end
@@ -2604,10 +2910,74 @@ function T:Changed()
     end)
 end
 
+-- The game's own quest tracking: the group's active quests in your log are tracked ("Track quest") and the first one
+-- becomes the game's focused quest (it shows its way, like clicking it in the tracker). Setting trackActive. Only what
+-- the addon tracked is untracked again; the focus is set only when the first quest changes, so picking another one
+-- yourself stays until the leader changes the order.
+local function logIndex(id)
+    if C_QuestLog and C_QuestLog.GetLogIndexForQuestID then return readable(C_QuestLog.GetLogIndexForQuestID(id)) end
+    if GetQuestLogIndexByID then local i = readable(GetQuestLogIndexByID(id)); return i and i > 0 and i or nil end
+end
+local function watched(id)
+    if C_QuestLog and C_QuestLog.GetQuestWatchType then return C_QuestLog.GetQuestWatchType(id) ~= nil end
+    local i = logIndex(id)
+    if i and IsQuestWatched then return readable(IsQuestWatched(i)) and true or false end
+    return false
+end
+local function watch(id, on)
+    if C_QuestLog and C_QuestLog.AddQuestWatch then
+        if on then C_QuestLog.AddQuestWatch(id) else C_QuestLog.RemoveQuestWatch(id) end
+        return
+    end
+    local i = logIndex(id)
+    if not i then return end
+    if on and AddQuestWatch then AddQuestWatch(i) elseif not on and RemoveQuestWatch then RemoveQuestWatch(i) end
+end
+
+function T:SyncTracking()
+    -- kept apart from the group's state: when the group ends, what the addon tracked is still untracked
+    local d = db()
+    d.ourWatch = d.ourWatch or {}
+    local st = d
+    local want = {}
+    local on = db().enabled and db().trackActive ~= false and self.InGroup() and not self.testing
+    local first
+    if on then
+        for _, id in ipairs(self:ActiveOrdered()) do
+            if self.mine[id] and self:Shown(id) then
+                want[id] = true
+                first = first or id
+            end
+        end
+    end
+    local log = {}
+    for id in pairs(want) do
+        if not watched(id) then
+            local ok = pcall(watch, id, true)
+            if ok then st.ourWatch[id] = true end
+            log[#log + 1] = "+" .. id
+        end
+    end
+    for id in pairs(st.ourWatch) do
+        if not want[id] then
+            if self.mine[id] then pcall(watch, id, false); log[#log + 1] = "-" .. id end
+            st.ourWatch[id] = nil
+        end
+    end
+    -- the first quest: the game's focus, set when it changes
+    if first and first ~= self.focus and C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID then
+        pcall(C_SuperTrack.SetSuperTrackedQuestID, first)
+        log[#log + 1] = "focus " .. first
+    end
+    self.focus = first
+    if #log > 0 then ns.Debug.Set("togTracking", { at = date("%H:%M:%S"), did = table.concat(log, " ") }) end
+end
+
 function T:ChangedNow()
     if ns.Elements and ns.Elements.UpdateTexts then ns.Elements:UpdateTexts() end
     ns.Debug.Call("Together:Window", T.UpdateWindow, T)
     ns.Debug.Call("Together:Tracker", T.CheckTracker, T)
+    ns.Debug.Call("Together:Tracking", T.SyncTracking, T)
 end
 
 -- Blizzard's quest tracker ---------------------------------------------------------------------------------------
@@ -2902,10 +3272,7 @@ local toldDone = {}
 function T:CheckHeld(id)
     local QL = C_QuestLog
     if self.mine[id] or self.testing then return end
-    if QL and QL.IsOnQuest then
-        local ok, on = pcall(QL.IsOnQuest, id)
-        if ok and readable(on) then scanSoon() return end
-    end
+    if T.InLog(id) then scanSoon() return end
     if turnedIn(id) and GetTime() - (toldDone[id] or -60) > 30 then
         toldDone[id] = GetTime()
         ns.Comm:SendGroup("D", id)
@@ -2931,6 +3298,35 @@ function T:RosterChanged()
         self:Changed()
         return
     end
+    -- another leader (a new group, or logged in into another one): the old group's list is not this group's. The new
+    -- leader keeps theirs (they had the group's list) and sends it; the others wait for it.
+    local leader = self.Leader() and me() or nil
+    if not leader then
+        for name, unit in pairs(self.Roster()) do
+            if unit ~= "test" and UnitIsGroupLeader and readable(UnitIsGroupLeader(unit)) then leader = name end
+        end
+    end
+    local st = state()
+    local names = {}
+    for name in pairs(self.Roster()) do names[#names + 1] = name end
+    -- the same group: most of the members we knew are still in it (a leader promoted in it keeps the list)
+    local same = false
+    if type(st.members) == "table" and #st.members > 0 then
+        local now, still = {}, 0
+        for _, n in ipairs(names) do now[n] = true end
+        for _, n in ipairs(st.members) do if now[n] then still = still + 1 end end
+        same = still * 2 >= #st.members and still > 0
+    end
+    if leader and st.leader ~= leader then
+        if st.leader and not (leader == me() and same) then
+            ns.Debug.Set("togNewGroup", { old = st.leader, new = leader, same = same, at = date("%H:%M:%S") })
+            db().state = nil
+            st = state()
+            self:Changed()
+        end
+        st.leader = leader
+    end
+    st.members = names
     -- members who left
     local roster = self.Roster()
     for name in pairs(self.members) do if not roster[name] then self.members[name] = nil end end
@@ -2953,11 +3349,13 @@ ns.OnLogin(function()
     -- Y|name: only that member is asked (their list no longer matched); everything and our check go back
     ns.Comm:On("Y", function(f)
         if not db().enabled or (f[1] and f[1] ~= "" and f[1] ~= me()) then return end
-        T:SendAll(true); T:SendActive(); T:SendBeat()
+        -- several members asking at once (joining): one full list answers them all
+        T:SendAll(GetTime() - (T.lastAll or -10) >= 4); T:SendActive(); T:SendBeat()
     end)
     ns.Comm:On("C", function(f, _, sender) if db().enabled then T:OnBeat(sender, f[1]) end end)
     ns.Comm:On("Z", function(_, _, sender) if db().enabled then T:OnFullStart(sender) end end)
-    ns.Comm:On("E", function(_, _, sender) if db().enabled then T:OnFullEnd(sender) end end)
+    ns.Comm:On("E", function(f, _, sender) if db().enabled then T:OnFullEnd(sender, f[1]) end end)
+    ns.Comm:On("O", function(f, _, sender) T:OnOrder(sender, f[1]) end)
     ns.Comm:On("P", function(f, _, sender) local id = tonumber(f[1]); if id then T:OnPicked(sender, id) end end)
     ns.Comm:On("G", function(f, _, sender) local id = tonumber(f[1]); if id and db().enabled then T:OnSuggest(sender, id) end end)
     ns.Comm:On("J", function(f, _, sender) local id = tonumber(f[1]); if id then T:OnDeclined(sender, id) end end)
@@ -2970,9 +3368,18 @@ ns.OnLogin(function()
         local id = tonumber(f[1])
         if id and fromLeader(sender) then T:StopAlarm(id) end
     end)
-    pcall(ns.On, "QUEST_TURNED_IN", function(_, id) ns.Debug.Call("Together", T.MyTurnIn, T, readable(id)) end)
+    pcall(ns.On, "QUEST_TURNED_IN", function(_, id)
+        if readable(id) then T.gone[readable(id)] = true end
+        ns.Debug.Call("Together", T.MyTurnIn, T, readable(id))
+    end)
     ns.Comm:On("D", function(f, _, sender) local id = tonumber(f[1]); if id then T:OnTurnedIn(sender, id) end end)
     pcall(ns.On, "QUEST_DETAIL", function() ns.Debug.Call("Together", T.QuestDetail, T) end)
+    pcall(ns.On, "QUEST_ACCEPTED", function(_, a, b)
+        local id = type(b) == "number" and b or readable(a)
+        if id then T.gone[id] = nil end
+        ns.Debug.Call("Together", T.Accepted, T, a, b)
+    end)
+    pcall(ns.On, "QUEST_REMOVED", function(_, id) id = readable(id); if id then T.gone[id] = true end end)
     pcall(ns.On, "QUEST_ACCEPT_CONFIRM", function(_, ...) ns.Debug.Call("Together", T.AcceptConfirm, T, ...) end)
     pcall(ns.On, "CHAT_MSG_SYSTEM", function(_, msg) ns.Debug.Call("Together", T.SystemMessage, T, msg) end)
     T.mine = T.Scan()
@@ -3014,7 +3421,13 @@ ns.OnLogin(function()
         db().cache = { at = time(), members = T.members, turnedIn = T.turnedIn, xp = ns.GroupXP and ns.GroupXP.members }
     end)
     pcall(ns.On, "QUEST_LOG_UPDATE", function() if db().enabled then scanSoon() end end)
-    pcall(ns.On, "PLAYER_REGEN_ENABLED", function() if T.trackerPending then ns.Debug.Call("Together", T.CheckTracker, T) end end)
+    pcall(ns.On, "PLAYER_REGEN_ENABLED", function()
+        if T.trackerPending then ns.Debug.Call("Together", T.CheckTracker, T) end
+        -- the quest items' clicks laid right again after the fight
+        ns.Debug.Call("Together", T.SyncItemButtons, T)
+    end)
+    -- an item's cooldown changed: drawn again
+    pcall(ns.On, "BAG_UPDATE_COOLDOWN", function() if T.frame and T.frame:IsShown() then T:Changed() end end)
     if C_Timer.NewTicker then
         T.healthTicker = C_Timer.NewTicker(10, function() ns.Debug.Call("Together:Health", T.Health, T) end)
     end

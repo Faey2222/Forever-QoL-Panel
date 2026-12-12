@@ -197,8 +197,10 @@ function MS:ApplyElements()
                             MS.vault:Hide()
                             pcall(f.SetParent, f, MS.vault)
                         end
-                        if not f.fqpHooked then
-                            f.fqpHooked = true
+                        -- noted in our own table: nothing is written into the game's frames
+                        MS.hooked = MS.hooked or {}
+                        if not MS.hooked[f] then
+                            MS.hooked[f] = true
                             hooksecurefunc(f, "SetAlpha", function(fr, a)
                                 if MS.hiddenEls[fr] and not MS.settingAlpha and a ~= 0 then
                                     MS.settingAlpha = true; fr:SetAlpha(0); MS.settingAlpha = false

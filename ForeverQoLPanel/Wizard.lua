@@ -1,7 +1,8 @@
 local _, ns = ...
 
--- Setup wizard: on the first login with the addon every page, after an update only the pages of what is new.
--- Every page bundles a few switches; changes apply at once. /fqp setup opens it again with all pages.
+-- Setup wizard: on the first login (and with /fqp setup) a short tour with a few recommended settings per topic and
+-- a preset to start from (SETUP); after an update the pages of what is new (PAGES, newest first, at most NEWS_MAX).
+-- Changes apply at once; everything else is in the options.
 local Wz = {}
 ns.Wizard = Wz
 
@@ -266,6 +267,52 @@ local PAGES = {
         { "choice", "OPT_WARN_BG", wn, "background", { { "none", "NONE" }, { "shadow", "WARN_BG_SHADOW" } } },
         { "choice", "OPT_WARN_TEXTANIM", wn, "textAnim", { { "none", "NONE" }, { "wave", "ANIM_TEXTWAVE" }, { "pulse", "ANIM_PULSE" }, { "glow", "ANIM_GLOW" }, { "slide", "ANIM_SLIDE" } } },
     } },
+    { id = "rename", icon = "Interface\\RaidFrame\\ReadyCheck-Ready", since = "2.0.0", important = true, shot = "panel", title = "WZ_RENAME", text = "WZ_RENAME_TEXT", controls = {
+        { "choice", "OPT_THEME", function() return ns.db end, "theme", { { "forever", "THEME_FOREVER" }, { "readycheck", "THEME_READYCHECK" } } },
+    } },
+    { id = "compare", icon = "Interface\\Icons\\INV_Misc_Spyglass_03", since = "2.0.0", shot = "turnin", title = "WZ_COMPARE", text = "WZ_COMPARE_TEXT", controls = {
+        { "button", "CMP_OPEN", buttons = { { "CMP_OPEN", function() ns.Compare:Open() end } } },
+    } },
+    { id = "procs", icon = "Interface\\Icons\\Spell_Shaman_MaelstromWeapon", since = "2.0.0", important = true,
+        shot = { tex = 450927, aspect = 2 }, title = "WZ_PROCS", text = "WZ_PROCS_TEXT", controls = {
+        { "check", "SEC_PROCS", function() return ns.db.procs end, "enabled", onChange = function() ns.Procs:Rebuild() end },
+        { "check", "OPT_PROC_SOUND", function() return ns.db.procs end, "sound", onChange = function() ns.Procs:SyncSounds() end },
+        { "check", "OPT_PROC_HIDEGAME", function() return ns.db.procs end, "hideGame", onChange = function() ns.Procs:Rebuild() end },
+        { "slider", "OPT_PROC_TEXTSIZE", function() return ns.db.procs end, "textSize", min = 10, max = 48, step = 1, onChange = function() ns.Procs:Rebuild() end },
+        { "choice", "OPT_PROC_TEXTCOLOR", function() return ns.db.procs end, "textColor", { { "gold", "PROC_COLOR_GOLD" }, { "white", "PROC_COLOR_WHITE" },
+            { "orange", "COLOR_ORANGE" }, { "red", "COLOR_RED" } }, onChange = function() ns.Procs:Rebuild() end },
+    } },
+    { id = "optstart", icon = "Interface\\Icons\\INV_Misc_Book_09", since = "2.0.0", title = "WZ_OPTSTART", text = "WZ_OPTSTART_TEXT", controls = {} },
+    { id = "togshare", icon = "Interface\\Icons\\INV_Letter_15", since = "2.0.0", title = "WZ_TOGSHARE", text = "WZ_TOGSHARE_TEXT", controls = {
+        { "check", "OPT_TOG_AUTOSHARE", function() return ns.db.together end, "autoShare" },
+        { "check", "OPT_TOG_SHAREBTN", function() return ns.db.together end, "shareButton" },
+        { "check", "OPT_TOG_ACCEPT", function() return ns.db.together end, "autoAccept" },
+    } },
+    { id = "togitems", icon = "Interface\\Icons\\INV_Misc_Bag_10", since = "2.0.0", title = "WZ_TOGITEMS", text = "WZ_TOGITEMS_TEXT", controls = {
+        { "check", "OPT_TOG_ITEMS", function() return ns.db.together end, "questItems" },
+    } },
+    { id = "lootskip", icon = "Interface\\Buttons\\UI-GroupLoot-Pass-Up", since = "2.0.0", title = "WZ_LOOTSKIP", text = "WZ_LOOTSKIP_TEXT", controls = {
+        { "check", "OPT_LI_ON", function() return ns.db.lootopt end, "skipOn", onChange = function() ns.LootIgnore:SyncAuto(); ns.LootIgnore:BagButtons() end },
+        { "choice", "OPT_LI_MODE", function() return ns.db.lootopt end, "skipMode", { { "leave", "LI_MODE_LEAVE" }, { "delete", "LI_MODE_DELETE" } } },
+        { "check", "OPT_LI_BAGBTN", function() return ns.db.lootopt end, "skipBagButton", onChange = function() ns.LootIgnore:BagButtons() end },
+        { "check", "OPT_TT_LOOTOWNER", function() return ns.db.tooltip end, "lootOwner" },
+        { "button", "LI_OPEN", buttons = { { "LI_OPEN", function() ns.Wizard:Finish(); ns.Options:OpenIgnore() end } } },
+    } },
+    { id = "tour", icon = "Interface\\Icons\\INV_Misc_Note_06", since = "2.0.0", title = "WZ_TOUR", text = "WZ_TOUR_TEXT", controls = {
+        { "button", "WZ_TOUR_BTN", buttons = { { "WZ_TOUR_BTN", function() Wz:Open(true) end } } },
+    } },
+    { id = "questmap", icon = "Interface\\Icons\\INV_Misc_Map02", since = "2.0.0", shot = "together", title = "WZ_QUESTMAP", text = "WZ_QUESTMAP_TEXT", controls = {
+        { "check", "OPT_TOG_MAPGLOW", function() return ns.db.together end, "mapGlow" },
+        { "choice", "OPT_TOG_MAPSTYLE", function() return ns.db.together end, "mapStyle", { { "ring", "MAPSTYLE_RING" }, { "waves", "MAPSTYLE_WAVES" },
+            { "arrow", "MAPSTYLE_ARROW" }, { "subtle", "MAPSTYLE_SUBTLE" } } },
+        { "check", "OPT_TOG_LOGBUTTON", function() return ns.db.together end, "logButton" },
+        { "check", "OPT_TOG_TRACKACTIVE", function() return ns.db.together end, "trackActive" },
+    } },
+    { id = "warnpanel", icon = "Interface\\Icons\\Ability_Warrior_BattleShout", since = "2.0.0", title = "WZ_WARNPANEL", text = "WZ_WARNPANEL_TEXT", controls = {
+        { "choice", "OPT_WARN_SHOWAT", function() return ns.db.warnings end, "showAt", { { "screen", "WARN_SHOWAT_SCREEN" }, { "panel", "WARN_SHOWAT_PANEL" }, { "both", "WARN_SHOWAT_BOTH" } },
+            onChange = function(v) if v ~= "screen" then ns.db.panel.items.warnings = true end; ns.Warnings.dismissed = false; ns.Warnings:Update() end },
+        { "check", "OPT_WARN_PANELAUTO", function() return ns.db.warnings end, "panelAuto" },
+    } },
     { id = "togetherplace", icon = "Interface\\Icons\\INV_Misc_Map_01", since = "1.8.7", title = "WZ_TOGPLACE", text = "WZ_TOGPLACE_TEXT", controls = {
         { "pictures", "OPT_TOG_PLACE", function() return ns.db.together end, "place", pictures = function() return ns.Together.PlacePictures() end,
             onChange = function() ns.Together:Changed() end },
@@ -288,6 +335,93 @@ local PAGES = {
         { "check", "OPT_TT_BEASTS", tt, "beasts", class = "HUNTER" },
     } },
 }
+
+-- First start: a few topics with the settings most worth a look, the rest stays as it is (and in the options).
+local function tg() return ns.db.together end
+local function pr() return ns.db.procs end
+local function root() return ns.db end
+local SETUP = {
+    { id = "s_look", icon = "Interface\\RaidFrame\\ReadyCheck-Ready", title = "WZ_S_LOOK", text = "WZ_S_LOOK_TEXT", shot = "panel", controls = {
+        { "check", "OPT_PANEL", panel, "enabled", reload = true },
+        { "choice", "OPT_THEME", root, "theme", { { "forever", "THEME_FOREVER" }, { "readycheck", "THEME_READYCHECK" } } },
+        { "choice", "OPT_SKIN", panel, "skin", { { "classic", "SKIN_CLASSIC" }, { "modern", "SKIN_MODERN" } } },
+        { "choice", "OPT_POSITION", panel, "position", { { "top", "POS_TOP" }, { "bottom", "POS_BOTTOM" } } },
+    } },
+    { id = "s_level", icon = "Interface\\Icons\\Spell_Holy_SurgeOfLight", title = "WZ_S_LEVEL", text = "WZ_S_LEVEL_TEXT", shot = "xpring", controls = {
+        { "check", "OPT_XPBAR", panel, "xpbar" },
+        { "check", "OPT_DONE", panel, "questPreview" },
+        { "check", "OPT_XPTEXT", panel, "xpText" },
+        { "check", "OPT_GP_ACCEPT", gp, "questAccept" },
+        { "check", "OPT_GP_TURNIN", gp, "questTurnIn" },
+    } },
+    { id = "s_loot", icon = "Interface\\Icons\\INV_Misc_Bag_10_Blue", title = "WZ_S_LOOT", text = "WZ_S_LOOT_TEXT", controls = {
+        { "check", "OPT_GP_SELL", gp, "sellGrey" },
+        { "check", "OPT_GP_REPAIR", gp, "repair" },
+        { "check", "OPT_GP_FASTLOOT", gp, "fastLoot" },
+        { "check", "SEC_LOOTOPT", lo, "enabled" },
+        { "check", "OPT_LO_UPGRADE", lo, "upgrade" },
+        { "check", "OPT_TT_SELL", tt, "sellValue" },
+    } },
+    { id = "s_combat", icon = "Interface\\Icons\\Spell_Shaman_MaelstromWeapon", title = "WZ_S_COMBAT", text = "WZ_S_COMBAT_TEXT",
+        shot = { tex = 450927, aspect = 2 }, controls = {
+        { "check", "SEC_PROCS", pr, "enabled", onChange = function() ns.Procs:Rebuild() end },
+        { "check", "OPT_PROC_SOUND", pr, "sound", onChange = function() ns.Procs:SyncSounds() end },
+        { "check", "OPT_BTN_RANGE", btn, "range" },
+        { "check", "OPT_BTN_CD", btn, "cd" },
+        { "check", "OPT_NP_PROGRESS", np, "progress" },
+    } },
+    { id = "s_warn", icon = "Interface\\Icons\\Ability_Warrior_BattleShout", title = "WZ_S_WARN", text = "WZ_S_WARN_TEXT", controls = {
+        { "check", "OPT_WARN_CLASS", wn, "classBuffs" },
+        { "check", "OPT_WARN_FOOD", wn, "food" },
+        { "check", "OPT_WARN_BAG", wn, "bag" },
+        { "choice", "OPT_WARN_SHOWAT", wn, "showAt", { { "screen", "WARN_SHOWAT_SCREEN" }, { "panel", "WARN_SHOWAT_PANEL" }, { "both", "WARN_SHOWAT_BOTH" } },
+            onChange = function(v) if v ~= "screen" then ns.db.panel.items.warnings = true end end },
+    } },
+    { id = "s_social", icon = "Interface\\Icons\\INV_Misc_Book_08", title = "WZ_S_SOCIAL", text = "WZ_S_SOCIAL_TEXT", shot = "together", controls = {
+        { "check", "SEC_TOGETHER", tg, "enabled" },
+        { "check", "SEC_RADAR", rd, "enabled" },
+        { "check", "OPT_RADAR_LISTEN", rd, "shareListen" },
+    } },
+    { id = "s_done", icon = "Interface\\Icons\\INV_Misc_Book_09", title = "WZ_S_DONE", text = "WZ_S_DONE_TEXT", controls = {
+        { "button", "OPT_OPEN_BTN", buttons = {
+            { "OPT_OPEN_BTN", function() Wz:Finish(); if ns.Options then ns.Options:Open() end end },
+            { "OPT_MOVE", function() Wz:Finish(); ns.Mover:Toggle() end } } },
+    } },
+}
+Wz.SETUP = SETUP
+
+-- Presets for the first start: lean (the panel and its bars, little else), recommended (as the addon comes), all.
+-- Per setting: { table, key, lean, all }; "recommended" is the addon's default.
+local PRESET = {
+    { "gameplay", "questAccept", false, true }, { "gameplay", "questTurnIn", false, true }, { "gameplay", "gossip", false, true },
+    { "gameplay", "fastLoot", false, true }, { "gameplay", "lootSparkle", false, true }, { "gameplay", "lootText", false, true },
+    { "panel", "xpText", false, true }, { "panel", "questPreview", false, true }, { "panel", "repBar", false, true },
+    { "lootopt", "enabled", false, true }, { "lootopt", "upgrade", false, true },
+    { "procs", "enabled", false, true }, { "procs", "sound", false, true },
+    { "buttons", "range", false, true }, { "buttons", "cd", false, true },
+    { "nameplates", "progress", false, true },
+    { "warnings", "classBuffs", false, true }, { "warnings", "food", false, true }, { "warnings", "bag", false, true },
+    { "warnings", "flask", false, true },
+    { "together", "enabled", false, true }, { "radar", "enabled", false, true },
+    { "tooltip", "counts", false, true }, { "tooltip", "disenchant", false, true },
+}
+function Wz.ApplyPreset(which)
+    for _, e in ipairs(PRESET) do
+        local t, d = ns.db[e[1]], ns.defaults[e[1]]
+        if t then
+            local v
+            if which == "lean" then v = e[3] elseif which == "all" then v = e[4] end
+            if v == nil and d then v = d[e[2]] end
+            if v ~= nil then t[e[2]] = v end
+        end
+    end
+    ns.db.wizardPreset = which
+    if ns.Procs then ns.Procs:Rebuild() end
+    ns.Refresh()
+end
+
+-- an update brings at most this many pages (the newest first); the rest is marked new in the options
+Wz.NEWS_MAX = 8
 
 local function newer(a, b)
     local x, y = {}, {}
@@ -316,18 +450,16 @@ local function createWindow()
     f.tiles, f.pips = {}, {}
     f.onLayout = function() Wz:Render() end
     local function navButton(label, fn)
-        local btn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-        btn:SetSize(120, 24)
-        btn:SetText(label)
+        local btn = ns.UI.Button(f, 120, 24, label, label == L.WZ_NEXT)
         btn:SetScript("OnClick", fn)
         return btn
     end
     f.next = navButton(L.WZ_NEXT, function() Wz:Go(1) end)
-    f.next:SetPoint("BOTTOMRIGHT", -12, 12)
+    f.next:SetPoint("BOTTOMRIGHT", -14, 14)
     f.back = navButton(L.WZ_BACK, function() Wz:Go(-1) end)
     f.back:SetPoint("RIGHT", f.next, "LEFT", -6, 0)
     f.skip = navButton(L.WZ_SKIP, function() Wz:Finish() end)
-    f.skip:SetPoint("BOTTOMLEFT", 12, 12)
+    f.skip:SetPoint("BOTTOMLEFT", 14, 14)
     return f
 end
 
@@ -380,6 +512,11 @@ Wz.Prose = prose
 
 local function specs(page)
     local list = { prose(L[page.text]) }
+    if type(page.shot) == "table" then
+        list[#list + 1] = { type = "shot", tex = page.shot.tex, aspect = page.shot.aspect, height = 120 }
+    elseif page.shot and ns.SHOTS and ns.SHOTS[page.shot] then
+        list[#list + 1] = { type = "shot", name = page.shot, height = 150 }
+    end
     local _, myClass = UnitClass("player")
     for _, c in ipairs(page.controls) do
         local kind, key, tbl, field = c[1], c[2], c[3], c[4]
@@ -395,6 +532,9 @@ local function specs(page)
             s.type, s.min, s.max, s.step, s.suffix = "slider", c.min, c.max, c.step, c.suffix
         elseif kind == "pictures" then
             s.type, s.values = "pictures", c.pictures()
+        elseif kind == "button" then
+            s.type, s.buttons = "button", {}
+            for _, b in ipairs(c.buttons) do s.buttons[#s.buttons + 1] = { L[b[1]], b[2] } end
         elseif kind then
             s.type = "choice"
             s.values = {}
@@ -423,7 +563,14 @@ function Wz:Render()
             self.update and L.WZ_UPDATE:format(ns.VERSION) or ns.title)
         -- the global animation level right on the first page
         local list = {}
-        if not self.update then list[1] = { type = "text", label = L.WZ_WELCOME } end
+        if not self.update then
+            list[1] = { type = "text", label = L.WZ_WELCOME }
+            list[#list + 1] = { type = "choice", label = L.WZ_PRESET, tip = L.WZ_PRESET_TIP,
+                get = function() return ns.db.wizardPreset or "rec" end, set = function(v) Wz.ApplyPreset(v) end,
+                values = { { "lean", L.PRESET_LEAN }, { "rec", L.PRESET_REC }, { "all", L.PRESET_ALL } } }
+        elseif self.more and self.more > 0 then
+            list[1] = { type = "note", label = L.WZ_MORE_NEWS:format(self.more) }
+        end
         list[#list + 1] = { type = "choice", label = L.OPT_MOTION, tip = L.OPT_MOTION_TIP,
             get = function() return ns.db.motion end, set = function(v) ns.db.motion = v end,
             values = { { "full", L.MOTION_FULL }, { "reduced", L.MOTION_REDUCED }, { "off", L.MOTION_OFF } } }
@@ -451,14 +598,15 @@ function Wz:Render()
     end
 
     local n = #self.pages
-    for i = 1, n do
+    local pips = n * 15 < (f:GetWidth() or 0) - 300 and n or 0
+    for i = 1, pips do
         local p = pip(f, i)
         p:ClearAllPoints()
         p:SetPoint("BOTTOM", f, "BOTTOM", (i - (n + 1) / 2) * 15, 20)
         p:SetTexture(i == self.index and "Interface\\COMMON\\Indicator-Yellow" or "Interface\\COMMON\\Indicator-Gray")
         p:Show()
     end
-    for i = n + 1, #f.pips do f.pips[i]:Hide() end
+    for i = pips + 1, #f.pips do f.pips[i]:Hide() end
     f.back:SetEnabled(self.index > 1)
     f.back:SetText(L.WZ_BACK)
     f.skip:SetText(L.WZ_SKIP)
@@ -487,9 +635,21 @@ function Wz:Open(all)
     local from = ns.db.wizard
     self.update = not all and from ~= nil
     self.from = from
-    self.pages = { OVERVIEW }
-    for _, p in ipairs(PAGES) do
-        if all or not from or newer(p.since, from) then self.pages[#self.pages + 1] = p end
+    self.pages, self.more = { OVERVIEW }, 0
+    if not self.update then
+        for _, p in ipairs(SETUP) do self.pages[#self.pages + 1] = p end
+    else
+        -- what is new since then: the important ones first, then the newest; at most NEWS_MAX
+        local news = {}
+        for i, p in ipairs(PAGES) do if newer(p.since, from) then news[#news + 1] = { p = p, i = i } end end
+        table.sort(news, function(a, b)
+            if (a.p.important or false) ~= (b.p.important or false) then return a.p.important and true or false end
+            if a.p.since ~= b.p.since then return newer(a.p.since, b.p.since) end
+            return a.i < b.i
+        end)
+        for k, e in ipairs(news) do
+            if k <= Wz.NEWS_MAX then self.pages[#self.pages + 1] = e.p else self.more = self.more + 1 end
+        end
     end
     if #self.pages == 1 then return self:Finish() end
     self.frame = self.frame or createWindow()
@@ -526,7 +686,7 @@ function Wz:OpenNews()
     for _, p in ipairs(PAGES) do
         if newer(latest, p.since) and (not previous or newer(p.since, previous)) then previous = p.since end
     end
-    self.update, self.from = true, previous or "0"
+    self.update, self.from, self.more = true, previous or "0", 0
     self.pages = { OVERVIEW }
     for _, p in ipairs(PAGES) do if p.since == latest then self.pages[#self.pages + 1] = p end end
     self.frame = self.frame or createWindow()

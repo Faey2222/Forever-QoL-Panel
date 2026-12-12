@@ -22,6 +22,9 @@ local btns = db("buttons")
 local castbar = db("castbar")
 local radar = db("radar")
 local together = db("together")
+local procs = db("procs")
+local procOn = function() return ns.db.procs.on end
+local procPlace = function() return ns.db.procs.place end
 -- a colour setting: tbl()[key] = { r, g, b }
 local function color(label, tip, tbl, key, needs)
     return { type = "color", label = label, tip = tip, needs = needs,
@@ -170,15 +173,239 @@ function O.MoreAddons()
     return { { type = "text", label = L.MORE_TIP }, { type = "tiles", tiles = tiles } }
 end
 
+-- Proc alerts: the procs of your class (with their art), where they show, look and sound
+local function procSet(s)
+    local set = s.set
+    s.set = function(v) set(v); ns.Procs:Rebuild() end
+    return s
+end
+function O.ProcSpecs(cls)
+    local Pr = ns.Procs
+    local Np = { "procs" }
+    cls = cls or select(2, UnitClass("player"))
+    local list = Pr.List(cls)
+    local out = { { type = "text", label = L.PROCS_TEXT } }
+    out[#out + 1] = header(L.SEC_PROC_LIST)
+    if #list == 0 then out[#out + 1] = { type = "note", label = L.PROCS_NONE } end
+    -- one tile per proc: its picture, a click switches it on / off, the button below picks where it shows
+    local tiles = {}
+    for _, p in ipairs(list) do
+        local art = p.stacks and p.stacks[#p.stacks] or p.art
+        local _, shape = Pr.PlaceOf(p)
+        local vals = shape == "side" and { { "sides", L.PROC_SIDES }, { "left", L.PROC_LEFT }, { "right", L.PROC_RIGHT } }
+            or { { "top", L.PROC_TOP }, { "bottom", L.PROC_BOTTOM } }
+        tiles[#tiles + 1] = { art = art, aspect = shape == "top" and 2 or 0.5, name = Pr.NameOf(p),
+            tip = p.react and L.PROC_REACT_TIP or (p.stacks and L.PROC_STACK_TIP or L.PROC_BUFF_TIP),
+            get = function() return Pr.Enabled(p) end,
+            set = function(v) ns.db.procs.on[p.key] = v end,
+            place = { values = vals, get = function() return (Pr.PlaceOf(p)) end, set = function(v) ns.db.procs.place[p.key] = v end } }
+    end
+    if #tiles > 0 then
+        out[#out + 1] = { type = "proctiles", procs = tiles, needs = Np, hint = L.PROC_TILE_HINT, placeLabel = "",
+            onChange = function() ns.Procs:Rebuild() end }
+    end
+    -- the shaman's Maelstrom Weapon
+    if cls == "SHAMAN" then
+        -- a section of "Your procs", not a tab of its own
+        local h = header(L.SEC_MAELSTROM)
+        h.inTab = true
+        out[#out + 1] = h
+        out[#out + 1] = procSet(slider(L.OPT_MW_FROM, L.OPT_MW_FROM_TIP, "mwFrom", 1, 5, 1, "", Np, procs))
+        out[#out + 1] = procSet(choice(L.OPT_MW_TEXT, L.OPT_MW_TEXT_TIP, procs, "mwText", { { "time", L.MW_TEXT_TIME },
+            { "stacks", L.MW_TEXT_STACKS }, { "none", L.NONE } }, Np))
+        out[#out + 1] = procSet(check(L.OPT_MW_GLOW, L.OPT_MW_GLOW_TIP, procs, "mwGlow", Np))
+    end
+    out[#out + 1] = header(L.SEC_LOOK)
+    out[#out + 1] = procSet(slider(L.OPT_PROC_SCALE, nil, "scale", 0.5, 2, 0.05, "x", Np, procs))
+    out[#out + 1] = procSet(slider(L.OPT_PROC_ALPHA, nil, "alpha", 0.2, 1, 0.05, "", Np, procs))
+    out[#out + 1] = procSet(check(L.OPT_PROC_PULSE, nil, procs, "pulse", Np))
+    out[#out + 1] = procSet(check(L.OPT_PROC_COUNTDOWN, L.OPT_PROC_COUNTDOWN_TIP, procs, "countdown", Np))
+    -- the numbers on the pictures
+    local h = header(L.SEC_PROC_TEXT)
+    h.inTab = true
+    out[#out + 1] = h
+    out[#out + 1] = procSet(slider(L.OPT_PROC_TEXTSIZE, L.OPT_PROC_TEXTSIZE_TIP, "textSize", 10, 48, 1, "", Np, procs))
+    out[#out + 1] = procSet(choice(L.OPT_PROC_FONT, nil, procs, "textFont", { { "friz", "Friz Quadrata" }, { "arial", "Arial Narrow" },
+        { "morpheus", "Morpheus" }, { "skurri", "Skurri" } }, Np))
+    out[#out + 1] = procSet(choice(L.OPT_BTN_OUTLINE, nil, procs, "textOutline", { { "none", L.NONE }, { "OUTLINE", L.OUTLINE_NORMAL },
+        { "THICKOUTLINE", L.OUTLINE_THICK } }, Np))
+    out[#out + 1] = procSet(choice(L.OPT_PROC_TEXTCOLOR, nil, procs, "textColor", { { "gold", L.PROC_COLOR_GOLD }, { "white", L.PROC_COLOR_WHITE },
+        { "orange", L.COLOR_ORANGE }, { "red", L.COLOR_RED }, { "green", L.COLOR_GREEN }, { "blue", L.COLOR_BLUE } }, Np))
+    out[#out + 1] = procSet(slider(L.OPT_PROC_TEXTALPHA, nil, "textAlpha", 0.2, 1, 0.05, "", Np, procs))
+    out[#out + 1] = procSet(slider(L.OPT_PROC_X, nil, "x", -600, 600, 5, " px", Np, procs))
+    out[#out + 1] = procSet(slider(L.OPT_PROC_Y, L.OPT_PROC_Y_TIP, "y", -400, 400, 5, " px", Np, procs))
+    out[#out + 1] = buttons(L.OPT_WARN_RESET, nil,
+        { { L.OPT_WARN_RESET_BTN, function() ns.db.procs.x, ns.db.procs.y = 0, 0; ns.Procs:Rebuild(); O:Render(true) end } }, Np)
+    out[#out + 1] = header(L.SEC_SOUND)
+    local sounds = {}
+    for _, k in ipairs(ns.Warnings.SOUND_ORDER) do sounds[#sounds + 1] = { k, L["SND_" .. k:upper()] } end
+    out[#out + 1] = procSet(check(L.OPT_PROC_SOUND, L.OPT_PROC_SOUND_TIP, procs, "sound", Np))
+    out[#out + 1] = procSet(choice(L.OPT_WARN_SOUND_CAT, nil, procs, "soundChoice", sounds, { "procs", "procsound" },
+        function(v) ns.Warnings.PlaySound(v) end, true))
+    out[#out + 1] = header(L.SEC_PROC_GAME)
+    out[#out + 1] = procSet(check(L.OPT_PROC_HIDEGAME, L.OPT_PROC_HIDEGAME_TIP, procs, "hideGame", Np))
+    return out
+end
+
+-- the look of the group's quests on the world map: four live pictures to pick from (the markers as on the map)
+function O.MapStylePicker(needs)
+    local QM = ns.QuestMap
+    local values = {}
+    for _, st in ipairs(QM.STYLES) do
+        values[#values + 1] = { st, L["MAPSTYLE_" .. st:upper()], tex = "Interface\\QuestFrame\\QuestBG", aspect = 1.4, u = 0.58, v = 0.42,
+            liveKey = "map_" .. st,
+            live = function(parent) return QM.NewMarker(parent, st) end,
+            play = function(r, on) QM.Animate(r, on and ns.db.panel.animations ~= false) end }
+    end
+    return bind({ type = "pictures", height = 90, label = L.OPT_TOG_MAPSTYLE, tip = L.OPT_TOG_MAPSTYLE_TIP, values = values,
+        needs = needs, indent = true }, together, "mapStyle", function() if QM.UpdateMap then QM:UpdateMap() end end)
+end
+
+-- Ignored loot (LootIgnore.lua): a tab of the loot optimizer. Add by name / id, or shift-click in the bags while it
+-- is shown; what happens with such loot; the list with a button to take each out again.
+function O.SkipSpecs()
+    local LI = ns.LootIgnore
+    local N = { "lootopt", "loskip" }
+    local out = {
+        header(L.SEC_LO_SKIP),
+        { type = "text", label = L.LI_TEXT },
+        bind({ type = "check", label = L.OPT_LI_ON, tip = L.OPT_LI_ON_TIP, needs = { "lootopt" } }, lootopt, "skipOn",
+            function() LI:SyncAuto(); LI:BagButtons() end),
+        { type = "input", label = L.LI_ADD, tip = L.LI_ADD_TIP, button = L.LI_ADD_BTN, placeholder = L.LI_ADD_HINT, needs = N,
+            submit = function(text)
+                local ok, what = LI:Add(text)
+                print("|cffffd100" .. ns.title .. "|r: " .. (ok and L.LI_ADDED:format(what) or L.LI_EXISTS))
+            end },
+        choice(L.OPT_LI_MODE, L.OPT_LI_MODE_TIP, lootopt, "skipMode", { { "leave", L.LI_MODE_LEAVE }, { "delete", L.LI_MODE_DELETE } }, N,
+            function() O:Render(true) end),
+    }
+    if ns.db.lootopt.skipMode == "delete" then out[#out + 1] = { type = "note", label = L.LI_DELETE_WARN } end
+    out[#out + 1] = bind({ type = "check", label = L.OPT_LI_BAGBTN, tip = L.OPT_LI_BAGBTN_TIP, needs = N }, lootopt, "skipBagButton",
+        function() LI:BagButtons() end)
+    -- the list
+    local list = LI.List()
+    local h = header(L.LI_LIST:format(#list))
+    h.inTab = true
+    out[#out + 1] = h
+    if #list == 0 then out[#out + 1] = { type = "note", label = L.LI_EMPTY } end
+    for _, e in ipairs(list) do
+        out[#out + 1] = buttons("|T" .. e.icon .. ":16:16:0:0|t  " .. e.name .. (e.id and ("  |cff808080#" .. e.id .. "|r") or ""), nil,
+            { { L.LI_REMOVE, function() LI:Remove(e.key) end } }, { "lootopt" })
+    end
+    return out
+end
+
+-- the ignore list is shown (shift-click in the bags adds to it)
+function O.IgnoreShown()
+    return O.frame and O.frame:IsShown() and O.shownTab == L.SEC_LO_SKIP and true or false
+end
+
+-- opens the options on the ignore list (the button on the bags)
+function O:OpenIgnore()
+    self:Open()
+    for i, p in ipairs(O.PAGES) do
+        if p.title == "SEC_LOOTOPT" then
+            local n = 0
+            for _, sp in ipairs(O.Compact(p.build())) do
+                if sp.type == "header" and not sp.inTab then
+                    n = n + 1
+                    if sp.label == L.SEC_LO_SKIP then O.tabOf = O.tabOf or {}; O.tabOf[i] = n end
+                end
+            end
+            self:Show(i)
+            return
+        end
+    end
+end
+
+-- the start page: per class the settings that matter most, then buttons to the pages that belong to it
+local function pageIndex(title)
+    for i, p in ipairs(O.PAGES) do if p.title == title then return i end end
+end
+local function jump(title, tab)
+    return function()
+        local i = pageIndex(title)
+        if not i then return end
+        if tab then O.tabOf = O.tabOf or {}; O.tabOf[i] = tab end
+        O:Show(i)
+    end
+end
+-- class -> { quick settings (function returning specs), pages to jump to { title, tab, label key } }
+O.CLASS_START = {
+    HUNTER = { jumps = { { "SEC_BARS", 3, "SEC_PET" }, { "SEC_WARNINGS", 2, "WARN_GROUP_CONS" } },
+        quick = function() return { check(L.OPT_WARN_AMMO, L.OPT_WARN_AMMO_TIP, warnings, "ammo", { "warnings", "hunter" }) } end },
+    SHAMAN = { jumps = { { "SEC_WARNINGS", 2, "WARN_GROUP_CONS" } },
+        quick = function() return {
+            procSet(slider(L.OPT_MW_FROM, L.OPT_MW_FROM_TIP, "mwFrom", 1, 5, 1, "", { "procs" }, procs)),
+            procSet(check(L.OPT_MW_GLOW, L.OPT_MW_GLOW_TIP, procs, "mwGlow", { "procs" })),
+            check(L.OPT_WARN_WEAPON, L.OPT_WARN_WEAPON_TIP, warnings, "weapon", { "warnings" }) } end },
+    ROGUE = { jumps = { { "SEC_WARNINGS", 2, "WARN_GROUP_CONS" } },
+        quick = function() return { check(L.OPT_WARN_WEAPON, L.OPT_WARN_WEAPON_TIP, warnings, "weapon", { "warnings" }) } end },
+    WARLOCK = { jumps = { { "SEC_BARS", 3, "SEC_PET" }, { "SEC_ELEMENTS" } } },
+    MAGE = { jumps = { { "SEC_WARNINGS", 1, "WARN_GROUP_BUFFS" } },
+        quick = function() return { check(L.OPT_WARN_CLASS, nil, warnings, "classBuffs", { "warnings" }) } end },
+    PRIEST = { jumps = { { "SEC_WARNINGS", 1, "WARN_GROUP_BUFFS" } },
+        quick = function() return { check(L.OPT_WARN_CLASS, nil, warnings, "classBuffs", { "warnings" }) } end },
+    DRUID = { jumps = { { "SEC_WARNINGS", 1, "WARN_GROUP_BUFFS" } },
+        quick = function() return { check(L.OPT_WARN_CLASS, nil, warnings, "classBuffs", { "warnings" }) } end },
+    PALADIN = { jumps = { { "SEC_WARNINGS", 1, "WARN_GROUP_BUFFS" } },
+        quick = function() return { check(L.OPT_WARN_CLASS, nil, warnings, "classBuffs", { "warnings" }) } end },
+    WARRIOR = { jumps = { { "SEC_WARNINGS", 1, "WARN_GROUP_BUFFS" } },
+        quick = function() return { check(L.OPT_WARN_CLASS, nil, warnings, "classBuffs", { "warnings" }) } end },
+}
+-- cls: the class to show it for (the development tools); yours when nil
+function O.StartSpecs(cls)
+    local cname, mine = UnitClass("player")
+    if cls and cls ~= mine then
+        cname = LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[cls] or cls
+    else
+        cls = mine
+    end
+    local col = RAID_CLASS_COLORS and RAID_CLASS_COLORS[cls or ""]
+    local shown = col and col.colorStr and ("|c" .. col.colorStr .. (cname or "") .. "|r") or (cname or "")
+    local entry = O.CLASS_START[cls or ""] or {}
+    local out = { { type = "text", label = L.START_TEXT:format(shown) } }
+    -- your procs: on / off at once, a test, the way to all their settings
+    out[#out + 1] = header(L.START_SEC_CLASS:format(cname or ""))
+    local m = check(L.SEC_PROCS, L.OPT_PROCS_TIP, procs, "enabled")
+    out[#out + 1] = procSet(m)
+    for _, p in ipairs(ns.Procs.List(cls)) do
+        local s = check(ns.Procs.NameOf(p), nil, procOn, p.key, { "procs" }, { indent = true })
+        s.get = function() return ns.Procs.Enabled(p) end
+        out[#out + 1] = procSet(s)
+    end
+    for _, s in ipairs(entry.quick and entry.quick() or {}) do out[#out + 1] = s end
+    out[#out + 1] = buttons(L.OPT_PROC_TEST, L.OPT_PROC_TEST_TIP, { { L.OPT_PROC_TEST_BTN, function() ns.Procs:Test() end } }, { "procs" })
+    -- jumps
+    out[#out + 1] = header(L.START_SEC_JUMP)
+    local jumps = { { "SEC_PROCS" } }
+    for _, j in ipairs(entry.jumps or {}) do jumps[#jumps + 1] = j end
+    for _, j in ipairs({ { "SEC_PANEL" }, { "SEC_TOGETHER" }, { "SEC_LOOTOPT" } }) do jumps[#jumps + 1] = j end
+    for _, j in ipairs(jumps) do
+        local label = L[j[1]] .. (j[3] and (" – " .. L[j[3]]) or "")
+        out[#out + 1] = buttons(label, nil, { { L.START_GO, jump(j[1], j[2]) } })
+    end
+    -- the colours and the setup wizard: often looked for first
+    out[#out + 1] = header(L.SEC_GENERAL)
+    out[#out + 1] = choice(L.OPT_THEME, L.OPT_THEME_TIP, root, "theme", { { "forever", L.THEME_FOREVER }, { "readycheck", L.THEME_READYCHECK } })
+    out[#out + 1] = buttons(L.WZ_OPEN, L.WZ_OPEN_TIP, { { L.WZ_OPEN_BTN, function() ns.Wizard:Open(true) end } })
+    return out
+end
+
 -- Pages in groups (shown as titles in the list). A page with `master` gets the feature's on/off switch in its header,
 -- the list greys out switched-off features. build() -> specs (UI.lua).
 local PAGES = {
+    -- Start: the most important settings for the class you play, and jumps to its pages
+    { group = "NAV_START", icon = "Interface\\Icons\\INV_Misc_Book_09", title = "SEC_START", build = function() return O.StartSpecs() end },
     -- General ----------------------------------------------------------------------------------------------------
     { group = "NAV_GENERAL", icon = "Interface\\Icons\\INV_Misc_Gear_01", title = "SEC_GENERAL", build = function()
         local langs = {}
         for _, l in ipairs(LANGUAGES) do langs[#langs + 1] = { l[1], l[2] or L.LANG_AUTO } end
         return {
             header(L.SEC_GENERAL),
+            -- one setting for the colours of everything: panel, windows, options
+            choice(L.OPT_THEME, L.OPT_THEME_TIP, root, "theme", { { "forever", L.THEME_FOREVER }, { "readycheck", L.THEME_READYCHECK } },
+                nil),
             choice(L.OPT_LANGUAGE, L.OPT_LANGUAGE_TIP, root, "language", langs, nil, function(v)
                 ns.SetLanguage(v)
                 -- panel cells keep their widest width; texts in another language start over
@@ -188,6 +415,7 @@ local PAGES = {
                 { "reduced", L.MOTION_REDUCED }, { "off", L.MOTION_OFF } }),
             check(L.OPT_VERSIONCHECK, L.OPT_VERSIONCHECK_TIP, root, "versionCheck"),
             header(L.SEC_MOVE),
+            { type = "shot", name = "move", label = L.SHOT_MOVE },
             buttons(L.OPT_MOVE, L.OPT_MOVE_TIP, { { L.OPT_WARN_MOVE_BTN, function() ns.Mover:Toggle(true) end } }),
             check(L.MOVE_GRID, nil, layout, "grid"),
             check(L.MOVE_SNAP, L.OPT_SNAP_TIP, layout, "snap"),
@@ -197,7 +425,6 @@ local PAGES = {
             buttons(L.WZ_NEWS, L.WZ_NEWS_TIP, { { L.WZ_NEWS_BTN, function() ns.Wizard:OpenNews() end } }),
         }
     end },
-
     -- the characters the addon knows; ones that no longer exist can be removed (gold overview, mail list ...)
     { group = "NAV_GENERAL", icon = "Interface\\Icons\\INV_Misc_GroupNeedMore", title = "SEC_CHARS", build = function()
         local list = { { type = "text", label = L.CHARS_TIP } }
@@ -224,13 +451,13 @@ local PAGES = {
         end
         return list
     end },
-
     -- Interface --------------------------------------------------------------------------------------------------
     { group = "NAV_INTERFACE", icon = "Interface\\Icons\\INV_Misc_Note_06", title = "SEC_PANEL",
         master = { panel, "enabled", tip = "OPT_PANEL_TIP", reload = true }, build = function()
         local P = { "panel" }
         return {
             header(L.SEC_BEHAVIOUR),
+            { type = "shot", name = "panel", label = L.SHOT_PANEL },
             choice(L.OPT_POSITION, L.OPT_POSITION_TIP, panel, "position", { { "top", L.POS_TOP }, { "bottom", L.POS_BOTTOM } }, P),
             check(L.PIN_PANEL, L.PIN_HINT, panel, "pinned", P),
             slider(L.OPT_DELAY, L.OPT_DELAY_TIP, "delay", 1, 15, 0.5, " s", P),
@@ -239,7 +466,7 @@ local PAGES = {
             choice(L.OPT_CORNERS, nil, panel, "corners", { { "square", L.CORNERS_SQUARE }, { "round", L.CORNERS_ROUND } },
                 { "panel", "modern" }, nil, true),
             choice(L.OPT_RIM, L.OPT_RIM_TIP, panel, "rim", { { "bronze", L.RIM_BRONZE }, { "silver", L.RIM_SILVER },
-                { "dark", L.RIM_DARK } }, P),
+                { "dark", L.RIM_DARK } }, { "panel", "themeRim" }),
             choice(L.OPT_BORDER, L.OPT_BORDER_TIP, panel, "border", { { 1, L.BORDER_THIN }, { 2, L.BORDER_NORMAL },
                 { 3, L.BORDER_THICK } }, P),
             choice(L.OPT_ICONBORDER, nil, panel, "iconBorder", { { "round", L.BORDER_ROUND }, { "square", L.BORDER_SQUARE },
@@ -294,7 +521,9 @@ local PAGES = {
         return {
             header(L.SEC_LAYOUT),
             choice(L.OPT_XP_PLACE, L.OPT_XP_PLACE_TIP, panel, "xpPlace", { { "panel", L.PLACE_PANEL }, { "free", L.PLACE_FREE },
-                { "minimap", L.PLACE_MINIMAP } }, X),
+                { "minimap", L.PLACE_MINIMAP } }, X, function() O:Render(true) end),
+            -- the ring's picture only while the ring is chosen (else it looked as if the bar were always a ring)
+            ns.db.panel.xpPlace == "minimap" and { type = "shot", name = "xpring", label = L.SHOT_XPRING, height = 150 } or nil,
             choice(L.OPT_RING_WIDTH, nil, panel, "ringWidth", { { "thin", L.RING_THIN }, { "medium", L.RING_MEDIUM },
                 { "wide", L.RING_WIDE } }, { "xpbar", "xpring" }, nil, true),
             slider(L.OPT_RING_GAP, L.OPT_RING_GAP_TIP, "ringGap", 0, 20, 1, " px", { "xpbar", "xpring" }, nil, true),
@@ -444,7 +673,34 @@ local PAGES = {
             check(L.OPT_MM_BUTTON, L.OPT_MM_BUTTON_TIP, minimap, "show", { "noCollect" }),
         }
     end },
-
+    { group = "NAV_INTERFACE", icon = "Interface\\Icons\\Ability_Hunter_SniperShot", title = "SEC_NAMEPLATES",
+        master = { nameplates, "enabled", tip = "OPT_NP_TIP" }, build = function()
+        local N = { "nameplates" }
+        return {
+            { type = "text", label = L.WZ_NP_TEXT },
+            check(L.OPT_NP_PROGRESS, nil, nameplates, "progress", N),
+            header(L.SEC_LOOK),
+            choice(L.OPT_NP_POS, nil, nameplates, "position", { { "left", L.NP_LEFT }, { "right", L.NP_RIGHT },
+                { "top", L.NP_TOP }, { "topleft", L.NP_TOPLEFT }, { "topright", L.NP_TOPRIGHT } }, N),
+            slider(L.OPT_NP_SIZE, nil, "size", 12, 36, 1, " px", N, nameplates),
+            slider(L.OPT_NP_X, L.OPT_NP_OFFSET_TIP, "x", -40, 40, 1, " px", N, nameplates),
+            slider(L.OPT_NP_Y, L.OPT_NP_OFFSET_TIP, "y", -40, 40, 1, " px", N, nameplates),
+        }
+    end },
+    { group = "NAV_INTERFACE", icon = "Interface\\Icons\\INV_Misc_Spyglass_03", title = "SEC_TOOLTIP",
+        master = { tooltip, "enabled", tip = "OPT_TOOLTIP_TIP" }, build = function()
+        local Td = { "tooltip" }
+        return {
+            { type = "text", label = L.WZ_TT_TEXT },
+            check(L.OPT_TT_SELL, nil, tooltip, "sellValue", Td),
+            check(L.OPT_TT_COUNTS, L.OPT_TT_COUNTS_TIP, tooltip, "counts", Td),
+            check(L.OPT_TT_GATHER, L.OPT_TT_GATHER_TIP, tooltip, "gather", Td),
+            check(L.OPT_TT_LOOTOWNER, L.OPT_TT_LOOTOWNER_TIP, tooltip, "lootOwner", Td),
+            check(L.OPT_TT_BEASTS, L.OPT_TT_BEASTS_TIP, tooltip, "beasts", { "tooltip", "hunter" }),
+            check(L.OPT_TT_DE, L.OPT_TT_DE_TIP, tooltip, "disenchant", Td),
+            check(L.OPT_TT_DE_ONLY, nil, tooltip, "deOnlyEnchanter", { "tooltip", "disenchant" }, { indent = true }),
+        }
+    end },
     -- Automation -------------------------------------------------------------------------------------------------
     { group = "NAV_AUTOMATION", icon = "Interface\\Icons\\Spell_Arcane_StudentOfMagic", title = "SEC_ACTIONBAR",
         master = { actionbar, "enabled", tip = "OPT_AB_TIP" }, build = function()
@@ -461,7 +717,12 @@ local PAGES = {
         }
     end },
     { group = "NAV_AUTOMATION", icon = "Interface\\Icons\\INV_Misc_Bag_10_Blue", title = "SEC_LOOTOPT", tabsByHeader = true,
-        master = { lootopt, "enabled", tip = "OPT_LOOTOPT_TIP" }, build = function()
+        master = { lootopt, "enabled", tip = "OPT_LOOTOPT_TIP" },
+        -- the opening of the upgrade window: only in the development copy, from the header
+        action = function()
+            if ns.name ~= "ForeverQoLPanel_Dev" then return nil end
+            return { L.OPT_RADAR_TEST, function() ns.LootOpt:TestUpgrade() end, L.OPT_LO_TEST_TIP }
+        end, build = function()
         local O2 = { "lootopt" }
         local specs = { { "auto", L.LO_SPEC_AUTO } }
         for _, p in ipairs(ns.LootOpt.Profiles()) do specs[#specs + 1] = { p.key, p.label } end
@@ -501,11 +762,7 @@ local PAGES = {
                 if type(d.caps[cls]) == "table" then d.caps[cls][profile] = nil end
             end },
         }, O2)
-        -- the opening of the upgrade window: only in the development copy
-        if ns.name == "ForeverQoLPanel_Dev" then
-            list[#list + 1] = header(L.SEC_RADAR_TEST)
-            list[#list + 1] = buttons(L.OPT_LO_TEST, L.OPT_LO_TEST_TIP, { { L.OPT_RADAR_TEST, function() ns.LootOpt:TestUpgrade() end } }, O2)
-        end
+        for _, sp in ipairs(O.SkipSpecs()) do list[#list + 1] = sp end
         return list
     end },
     { group = "NAV_AUTOMATION", icon = "Interface\\Icons\\INV_Scroll_03", title = "SEC_GAMEPLAY",
@@ -529,7 +786,63 @@ local PAGES = {
             check(L.OPT_GP_MAILALTS, L.MAIL_ALTS_TIP, gameplay, "mailAlts", G),
         }
     end },
-
+    -- Group: questing together ----------------------------------------------------------------------------------
+    { group = "NAV_GROUP", icon = "Interface\\Icons\\INV_Misc_Book_08", title = "SEC_TOGETHER", tabsByHeader = true,
+        master = { together, "enabled", tip = "OPT_TOG_TIP" },
+        -- the test with a made-up partner (development copy only; the rest of the tests are in the dev tools)
+        action = function()
+            if ns.name ~= "ForeverQoLPanel_Dev" then return nil end
+            return { ns.Together.testing and L.TOG_TEST_STOP or L.TOG_TEST_START, function() ns.Together:Test(); O:Render(true) end,
+                L.OPT_TOG_TEST_TIP }
+        end, build = function()
+        local Tg = { "together" }
+        local function section(label) local h = header(label); h.inTab = true; return h end
+        return {
+            -- the window (the text how it works only here, not on every tab)
+            header(L.TOG_SEC_WINDOW),
+            { type = "text", label = L.TOG_TEXT },
+            { type = "shot", name = "together", label = L.SHOT_TOGETHER, height = 170 },
+            check(L.OPT_TOG_WINDOW, L.OPT_TOG_WINDOW_TIP, together, "window", Tg),
+            -- where it stands: two screenshots to pick from
+            bind({ type = "pictures", height = 170, label = L.OPT_TOG_PLACE, tip = L.OPT_TOG_PLACE_TIP, values = ns.Together.PlacePictures(),
+                needs = { "together", "togwin" } }, together, "place", function() ns.Together:Changed() end),
+            check(L.OPT_TOG_LOCKED, nil, together, "locked", { "together", "togwin", "togown" }, { indent = true }),
+            check(L.OPT_TOG_TRACKER, L.OPT_TOG_TRACKER_TIP, together, "minimizeTracker", { "together", "togown" }),
+            buttons(L.OPT_POS_RESET, nil, { { L.OPT_WARN_RESET_BTN, function()
+                ns.db.together.pos, ns.db.together.xpPos, ns.db.together.width, ns.db.together.maxHeight = nil, nil, nil, nil
+                ns.Together:Changed()
+            end } }, Tg),
+            -- the group's XP (with bag slots and ammunition)
+            header(L.SEC_GROUPXP),
+            check(L.OPT_TOG_XPWIN, L.OPT_TOG_XPWIN_TIP, together, "xpWindow", Tg),
+            check(L.OPT_TOG_XPSEP, L.OPT_TOG_XPSEP_TIP, together, "xpSeparate", Tg, { indent = true }),
+            check(L.OPT_TOG_XPLOCKED, nil, together, "xpLocked", Tg, { indent = true }),
+            -- sharing quests
+            header(L.TOG_SEC_SHARE),
+            check(L.OPT_TOG_ACCEPT, L.OPT_TOG_ACCEPT_TIP, together, "autoAccept", Tg),
+            check(L.OPT_TOG_AUTOSHARE, L.OPT_TOG_AUTOSHARE_TIP, together, "autoShare", Tg),
+            check(L.OPT_TOG_ITEMS, L.OPT_TOG_ITEMS_TIP, together, "questItems", Tg),
+            buttons(L.CMP_TITLE, nil, { { L.CMP_OPEN, function() ns.Compare:Open() end } }, Tg),
+            -- the game's own quest windows
+            check(L.OPT_TOG_MAPGLOW, L.OPT_TOG_MAPGLOW_TIP, together, "mapGlow", Tg),
+            O.MapStylePicker({ "together", "togmap" }),
+            check(L.OPT_TOG_LOGBUTTON, L.OPT_TOG_LOGBUTTON_TIP, together, "logButton", Tg),
+            check(L.OPT_TOG_SHAREBTN, L.OPT_TOG_SHAREBTN_TIP, together, "shareButton", { "together", "toglog" }, { indent = true }),
+            check(L.OPT_TOG_TRACKACTIVE, L.OPT_TOG_TRACKACTIVE_TIP, together, "trackActive", Tg),
+            -- done and turned in
+            header(L.TOG_SEC_TURNIN),
+            { type = "shot", name = "turnin", label = L.SHOT_TURNIN, height = 140 },
+            check(L.OPT_TOG_SOUNDDONE, L.OPT_TOG_SOUNDDONE_TIP, together, "soundAllDone", Tg),
+            check(L.OPT_TOG_TURNIN, L.OPT_TOG_TURNIN_TIP, together, "turnInWatch", Tg),
+            check(L.OPT_TOG_SOUNDTURNIN, L.OPT_TOG_SOUNDTURNIN_TIP, together, "soundTurnIn", { "together", "togturnin" }, { indent = true }),
+            -- done quests said in the group chat: a section of "Done & turned in", not a tab of its own
+            section(L.TOG_SEC_CHAT),
+            check(L.OPT_TOG_ANNMINE, L.OPT_TOG_ANNMINE_TIP, together, "announceMine", Tg),
+            check(L.OPT_TOG_ANNGROUP, L.OPT_TOG_ANNGROUP_TIP, together, "announceGroup", Tg),
+            check(L.OPT_TOG_ANNPICK, L.OPT_TOG_ANNPICK_TIP, together, "announcePick", Tg),
+            check(L.OPT_TOG_ANNHIDE, L.OPT_TOG_ANNHIDE_TIP, together, "announceHide", Tg),
+        }
+    end },
     -- Notices ----------------------------------------------------------------------------------------------------
     { group = "NAV_NOTICES", icon = "Interface\\Icons\\Ability_Warrior_BattleShout", title = "SEC_WARNINGS", tabsByHeader = true,
         master = { warnings, "enabled", tip = "OPT_WARNINGS_TIP" }, build = function()
@@ -567,6 +880,14 @@ local PAGES = {
             slider(L.OPT_WARN_GAMMO_MIN, L.OPT_WARN_GAMMO_MIN_TIP, "groupAmmoMin", 100, 1500, 50, "", { "warnings", "wgammo" }, warnings, true),
             sound("GroupAmmo", { "warnings", "wgammo" }),
             header(L.SEC_BEHAVIOUR),
+            -- the middle of the screen, a list below the panel element, or both (the element is switched on with it)
+            choice(L.OPT_WARN_SHOWAT, L.OPT_WARN_SHOWAT_TIP, warnings, "showAt", { { "screen", L.WARN_SHOWAT_SCREEN },
+                { "panel", L.WARN_SHOWAT_PANEL }, { "both", L.WARN_SHOWAT_BOTH } }, Wd, function(v)
+                    if v ~= "screen" then ns.db.panel.items.warnings = true; if ns.Dock and ns.Dock.Relayout then ns.Dock:Relayout() end end
+                    ns.Warnings.dismissed = false
+                    ns.Warnings:Update()
+                end),
+            check(L.OPT_WARN_PANELAUTO, L.OPT_WARN_PANELAUTO_TIP, warnings, "panelAuto", { "warnings", "wpanel" }, { indent = true }),
             check(L.OPT_WARN_COMBAT, L.OPT_WARN_COMBAT_TIP, warnings, "combat", Wd),
             check(L.OPT_WARN_WINDOWS, L.OPT_WARN_WINDOWS_TIP, warnings, "hideWithWindows", Wd),
             check(L.OPT_WARN_RESTING, L.OPT_WARN_RESTING_TIP, warnings, "hideResting", Wd),
@@ -596,73 +917,20 @@ local PAGES = {
             }, Wd),
         }
     end },
-    -- questing together
-    { group = "NAV_NOTICES", icon = "Interface\\Icons\\INV_Misc_Book_08", title = "SEC_TOGETHER", tabsByHeader = true,
-        master = { together, "enabled", tip = "OPT_TOG_TIP" }, build = function()
-        local Tg = { "together" }
-        local dev = ns.name == "ForeverQoLPanel_Dev"
-        return {
-            { type = "text", label = L.TOG_TEXT },
-            -- the window
-            header(L.TOG_SEC_WINDOW),
-            check(L.OPT_TOG_WINDOW, L.OPT_TOG_WINDOW_TIP, together, "window", Tg),
-            -- where it stands: two screenshots to pick from
-            bind({ type = "pictures", label = L.OPT_TOG_PLACE, tip = L.OPT_TOG_PLACE_TIP, values = ns.Together.PlacePictures(),
-                needs = { "together", "togwin" } }, together, "place", function() ns.Together:Changed() end),
-            check(L.OPT_TOG_LOCKED, nil, together, "locked", { "together", "togwin", "togown" }, { indent = true }),
-            check(L.OPT_TOG_TRACKER, L.OPT_TOG_TRACKER_TIP, together, "minimizeTracker", { "together", "togown" }),
-            buttons(L.OPT_POS_RESET, nil, { { L.OPT_WARN_RESET_BTN, function()
-                ns.db.together.pos, ns.db.together.xpPos, ns.db.together.width, ns.db.together.maxHeight = nil, nil, nil, nil
-                ns.Together:Changed()
-            end } }, Tg),
-            -- the group's XP (with bag slots and ammunition)
-            header(L.SEC_GROUPXP),
-            check(L.OPT_TOG_XPWIN, L.OPT_TOG_XPWIN_TIP, together, "xpWindow", Tg),
-            check(L.OPT_TOG_XPSEP, L.OPT_TOG_XPSEP_TIP, together, "xpSeparate", Tg, { indent = true }),
-            check(L.OPT_TOG_XPLOCKED, nil, together, "xpLocked", Tg, { indent = true }),
-            -- sharing quests
-            header(L.TOG_SEC_SHARE),
-            check(L.OPT_TOG_ACCEPT, L.OPT_TOG_ACCEPT_TIP, together, "autoAccept", Tg),
-            -- done and turned in
-            header(L.TOG_SEC_TURNIN),
-            check(L.OPT_TOG_SOUNDDONE, L.OPT_TOG_SOUNDDONE_TIP, together, "soundAllDone", Tg),
-            check(L.OPT_TOG_TURNIN, L.OPT_TOG_TURNIN_TIP, together, "turnInWatch", Tg),
-            check(L.OPT_TOG_SOUNDTURNIN, L.OPT_TOG_SOUNDTURNIN_TIP, together, "soundTurnIn", { "together", "togturnin" }, { indent = true }),
-            -- done quests said in the group chat
-            header(L.TOG_SEC_CHAT),
-            check(L.OPT_TOG_ANNMINE, L.OPT_TOG_ANNMINE_TIP, together, "announceMine", Tg),
-            check(L.OPT_TOG_ANNGROUP, L.OPT_TOG_ANNGROUP_TIP, together, "announceGroup", Tg),
-            check(L.OPT_TOG_ANNPICK, L.OPT_TOG_ANNPICK_TIP, together, "announcePick", Tg),
-            check(L.OPT_TOG_ANNHIDE, L.OPT_TOG_ANNHIDE_TIP, together, "announceHide", Tg),
-            -- the test with a made-up partner: only in the development copy
-            dev and header(L.SEC_RADAR_TEST) or nil,
-            dev and buttons(L.OPT_RADAR_TEST, L.OPT_TOG_TEST_TIP, {
-                { ns.Together.testing and L.TOG_TEST_STOP or L.TOG_TEST_START, function() ns.Together:Test(); O:Render(true) end },
-                { L.TOG_TEST_ADD, function() ns.Together:TestAdd() end },
-                { L.TOG_TEST_UPDATE, function() ns.Together:TestUpdate() end },
-                { L.TOG_TEST_GOAL_DONE, function() ns.Together:TestGoal() end },
-                { L.TOG_TEST_FINISH, function() ns.Together:TestFinish() end } }, Tg) or nil,
-            dev and buttons(L.OPT_TOG_TEST_TURNIN, L.OPT_TOG_TEST_TURNIN_TIP, {
-                { L.TOG_TEST_PARTNER_TURNIN, function() ns.Together:TestPartnerTurnIn() end },
-                { L.TOG_TEST_MY_TURNIN, function() ns.Together:TestMyTurnIn() end },
-                { L.TOG_TEST_FAR, function() ns.Together:TestFar() end } }, Tg) or nil,
-        }
-    end },
     -- enemy radar
     { group = "NAV_NOTICES", icon = "Interface\\Icons\\Ability_Hunter_EagleEye", title = "SEC_RADAR", tabsByHeader = true,
-        master = { radar, "enabled", tip = "OPT_RADAR_TIP" }, build = function()
+        master = { radar, "enabled", tip = "OPT_RADAR_TIP" },
+        -- trying it out: made-up enemies of every kind, from the header (always in view)
+        action = function() return { L.OPT_PROC_TEST_BTN, function() ns.Radar:Test("mixed") end, L.OPT_RADAR_TEST_TIP } end,
+        build = function()
         local Rd = { "radar" }
         local sounds = { { "none", L.NONE } }
         for _, k in ipairs(ns.Warnings.SOUND_ORDER) do sounds[#sounds + 1] = { k, L["SND_" .. k:upper()] } end
         return {
-            { type = "text", label = L.RADAR_TEXT },
-            header(L.SEC_RADAR_TEST),
-            buttons(L.OPT_RADAR_TEST, L.OPT_RADAR_TEST_TIP, {
-                { L.TEST_SEEN, function() ns.Radar:Test("seen") end },
-                { L.TEST_STEALTH, function() ns.Radar:Test("stealth") end },
-                { L.TEST_TARGET, function() ns.Radar:Test("target") end },
-                { L.TEST_MIXED, function() ns.Radar:Test("mixed") end } }, Rd),
+            -- how it works and what it looks like: only on the first tab
             header(L.SEC_RADAR_DETECT),
+            { type = "text", label = L.RADAR_TEXT },
+            { type = "shot", name = "radar", label = L.SHOT_RADAR, height = 170 },
             slider(L.OPT_RADAR_TIMEOUT, L.OPT_RADAR_TIMEOUT_TIP, "timeout", 15, 300, 15, " s", Rd, radar),
             check(L.OPT_RADAR_RESTING, nil, radar, "quietResting", Rd),
             choice(L.OPT_RADAR_BG, L.OPT_RADAR_BG_TIP, radar, "bgMode", { { "off", L.RADAR_BG_OFF },
@@ -683,6 +951,11 @@ local PAGES = {
                 { L.KEY_CLEAR, function() ns.Radar:ClearBinding("target"); O:Render(true) end } }, { "radar", "radartm" }),
             buttons(L.OPT_WARN_MOVE, nil, { { L.OPT_WARN_MOVE_BTN, function() ns.Radar:StealthFrame(); ns.Mover:Toggle(true) end },
                 { L.OPT_WARN_RESET_BTN, function() ns.db.radar.stealthPos, ns.db.radar.targetPos = nil, nil; ns.Radar:PlaceStealth() end } }, Rd),
+            -- one kind of alert at a time (the header's button shows them all)
+            buttons(L.OPT_RADAR_TEST, L.OPT_RADAR_TEST_TIP, {
+                { L.TEST_SEEN, function() ns.Radar:Test("seen") end },
+                { L.TEST_STEALTH, function() ns.Radar:Test("stealth") end },
+                { L.TEST_TARGET, function() ns.Radar:Test("target") end } }, Rd),
             header(L.SEC_RADAR_SHARE),
             check(L.OPT_RADAR_LISTEN, L.OPT_RADAR_LISTEN_TIP, radar, "shareListen", Rd),
             check(L.OPT_RADAR_SEND, L.OPT_RADAR_SEND_TIP, radar, "shareSend", Rd),
@@ -711,35 +984,10 @@ local PAGES = {
             }, T),
         }
     end },
-    { group = "NAV_NOTICES", icon = "Interface\\Icons\\Ability_Hunter_SniperShot", title = "SEC_NAMEPLATES",
-        master = { nameplates, "enabled", tip = "OPT_NP_TIP" }, build = function()
-        local N = { "nameplates" }
-        return {
-            { type = "text", label = L.WZ_NP_TEXT },
-            check(L.OPT_NP_PROGRESS, nil, nameplates, "progress", N),
-            header(L.SEC_LOOK),
-            choice(L.OPT_NP_POS, nil, nameplates, "position", { { "left", L.NP_LEFT }, { "right", L.NP_RIGHT },
-                { "top", L.NP_TOP }, { "topleft", L.NP_TOPLEFT }, { "topright", L.NP_TOPRIGHT } }, N),
-            slider(L.OPT_NP_SIZE, nil, "size", 12, 36, 1, " px", N, nameplates),
-            slider(L.OPT_NP_X, L.OPT_NP_OFFSET_TIP, "x", -40, 40, 1, " px", N, nameplates),
-            slider(L.OPT_NP_Y, L.OPT_NP_OFFSET_TIP, "y", -40, 40, 1, " px", N, nameplates),
-        }
-    end },
-    { group = "NAV_NOTICES", icon = "Interface\\Icons\\INV_Misc_Spyglass_03", title = "SEC_TOOLTIP",
-        master = { tooltip, "enabled", tip = "OPT_TOOLTIP_TIP" }, build = function()
-        local Td = { "tooltip" }
-        return {
-            { type = "text", label = L.WZ_TT_TEXT },
-            check(L.OPT_TT_SELL, nil, tooltip, "sellValue", Td),
-            check(L.OPT_TT_COUNTS, L.OPT_TT_COUNTS_TIP, tooltip, "counts", Td),
-            check(L.OPT_TT_GATHER, L.OPT_TT_GATHER_TIP, tooltip, "gather", Td),
-            check(L.OPT_TT_BEASTS, L.OPT_TT_BEASTS_TIP, tooltip, "beasts", { "tooltip", "hunter" }),
-            check(L.OPT_TT_DE, L.OPT_TT_DE_TIP, tooltip, "disenchant", Td),
-            check(L.OPT_TT_DE_ONLY, nil, tooltip, "deOnlyEnchanter", { "tooltip", "disenchant" }, { indent = true }),
-        }
-    end },
-
     -- More addons from us: last in the list, its own page
+    { group = "NAV_NOTICES", icon = "Interface\\Icons\\Spell_Shaman_MaelstromWeapon", title = "SEC_PROCS", tabsByHeader = true,
+        action = function() return { L.OPT_PROC_TEST_BTN, function() ns.Procs:Test() end, L.OPT_PROC_TEST_TIP } end,
+        master = { procs, "enabled", tip = "OPT_PROCS_TIP" }, build = function() return O.ProcSpecs() end },
     { group = "NAV_MORE", icon = "Interface\\Icons\\INV_Misc_Ticket_Darkmoon_01", title = "SEC_MORE_ADDONS",
         build = function() return O.MoreAddons() end },
 }
@@ -814,15 +1062,16 @@ function O:Render(keepScroll)
                 .. (missing and ("\n|cffff8a6a" .. missing .. "|r") or ""),
             onChange = function() O:Render(true) end }
     end
-    f:SetHead(page.icon, L[page.title], L[page.group], nil, toggle, tabs)
+    f:SetHead(page.icon, L[page.title], L[page.group], nil, toggle, tabs, page.action and page.action())
     local scroll = keepScroll and f.scroll.GetVerticalScroll and f.scroll:GetVerticalScroll()
     local specs = O.Compact(page.build())
     O.MarkPage(page, specs, self.fresh or O.FreshSettings())
     -- a long page split into tabs at its section headers (text before the first header shows on every tab)
+    O.shownTab = nil
     if page.tabsByHeader then
         local lead, parts = {}, {}
         for _, s in ipairs(specs) do
-            if s.type == "header" then parts[#parts + 1] = { title = s.label, items = { s } }
+            if s.type == "header" and not s.inTab then parts[#parts + 1] = { title = s.label, items = { s } }
             elseif #parts == 0 then lead[#lead + 1] = s
             else table.insert(parts[#parts].items, s) end
         end
@@ -843,6 +1092,7 @@ function O:Render(keepScroll)
             end })
             specs = lead
             for _, s in ipairs(parts[t].items) do specs[#specs + 1] = s end
+            O.shownTab = parts[t].title
         end
     end
     f:Render(O.Track(specs), function() O:Render(true) end)
@@ -955,20 +1205,44 @@ end
 function O:Open(i)
     if not self.frame then
         local f = ns.UI.Window("ForeverQoLPanelOptions", { width = 800, height = 600 })
-        local close = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-        close:SetSize(120, 24)
+        local close = ns.UI.Button(f, 120, 24, nil, true)
         f.closeButton = close
-        close:SetPoint("BOTTOMRIGHT", -12, 12)
+        close:SetPoint("BOTTOMRIGHT", -14, 14)
         close:SetScript("OnClick", function() f:Hide() end)
-        local wizard = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-        wizard:SetSize(180, 24)
+        local wizard = ns.UI.Button(f, 180, 24)
         f.wizardButton = wizard
+        -- the version, beside it the website (a click shows the link to copy: the game opens no web pages)
         f.version = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-        f.version:SetPoint("BOTTOM", 0, 18)
-        f.version:SetText(ns.title .. " " .. ns.VERSION .. (ns.name == "ForeverQoLPanel_Dev" and "  (dev)" or ""))
+        f.version:SetText(ns.fullTitle .. " " .. ns.VERSION .. (ns.name == "ForeverQoLPanel_Dev" and "  (dev)" or "") .. "  -  ")
+        local site = CreateFrame("Button", nil, f)
+        f.site = site
+        site.text = site:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        site.text:SetPoint("LEFT")
+        site.text:SetText(ns.WEBSITE)
+        site.text:SetTextColor(0.85, 0.7, 0.3)
+        site:SetSize((site.text:GetStringWidth() or 100) + 2, 16)
+        site:SetScript("OnEnter", function(s)
+            s.text:SetTextColor(1, 0.85, 0.4)
+            GameTooltip:SetOwner(s, "ANCHOR_TOP")
+            GameTooltip:SetText(ns.L.WEBSITE_TIP, 1, 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        site:SetScript("OnLeave", function(s) s.text:SetTextColor(0.85, 0.7, 0.3); GameTooltip:Hide() end)
+        site:SetScript("OnClick", function() ns.UI.CopyLink(ns.L.WEBSITE_TITLE, "https://" .. ns.WEBSITE) end)
+        -- both together centred at the bottom
+        local vw, sw = f.version:GetStringWidth() or 200, site:GetWidth()
+        f.version:SetPoint("BOTTOMLEFT", f, "BOTTOM", -(vw + sw) / 2, 18)
+        site:SetPoint("LEFT", f.version, "RIGHT", 0, 0)
         -- bottom left: the move mode (the setup wizard is on the General page)
-        wizard:SetPoint("BOTTOMLEFT", 12, 12)
+        wizard:SetPoint("BOTTOMLEFT", 14, 14)
         wizard:SetScript("OnClick", function() ns.Mover:Toggle(true) end)
+        -- development copy: the tools window
+        if ns.DevTools and ns.DevTools.Available() then
+            local dev = ns.UI.Button(f, 110, 24)
+            dev:SetText("Dev-Tools")
+            dev:SetPoint("LEFT", wizard, "RIGHT", 8, 0)
+            dev:SetScript("OnClick", function() ns.DevTools:Open() end)
+        end
         f.onLayout = function() O:Render(true) end
         f:HookScript("OnHide", function() O:AskReload() end)
         f:EnableSearch(function(text)
@@ -978,7 +1252,8 @@ function O:Open(i)
         end)
         self.frame = f
     end
-    if SettingsPanel and SettingsPanel.IsShown and SettingsPanel:IsShown() and HideUIPanel then HideUIPanel(SettingsPanel) end
+    -- Blizzard's settings stay open (ours stands above them): closing them from addon code would taint the game's
+    -- window manager, and the map opened through it later gets blocked
     if ns.Wizard and ns.Wizard.frame then ns.Wizard.frame:Hide() end
     self:Show(i)
     self.frame:Show()

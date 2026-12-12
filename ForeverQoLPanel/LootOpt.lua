@@ -299,12 +299,28 @@ function LO.WeaponSkills()
     return any and out or nil
 end
 
+-- Mail and plate are learned from the class trainer at 40 (hunter, shaman: mail; warrior, paladin: plate): not
+-- offered before that, even at level 40. Read from the armor skill (a passive spell): Mail 8737, Plate Mail 750. When
+-- the client tells no armor skill at all (not even Cloth 9078), only the level counts.
+local ARMOR_SKILL = { [3] = 8737, [4] = 750 }
+function LO.ArmorLearned(subID)
+    local spell = ARMOR_SKILL[subID]
+    if not spell then return true end
+    if knownSpell(spell) then return true end
+    local readable = knownSpell(9078) or knownSpell(9077)
+    ns.Debug.Set("armorSkill", { sub = subID, known = false, readable = readable })
+    return not readable
+end
+
 local function canWear(classID, subID, cls)
     cls = cls or class()
     if classID == 4 then
         if subID == 0 then return true end
         local lvl = ARMOR[cls] and ARMOR[cls][subID]
-        return lvl ~= nil and (UnitLevel("player") or 1) >= lvl
+        if lvl == nil or (UnitLevel("player") or 1) < lvl then return false end
+        -- your own class: the armor skill learned at the trainer
+        if lvl > 1 and cls == class() and not LO.ArmorLearned(subID) then return false end
+        return true
     elseif classID == 2 then
         local can = false
         for _, s in ipairs(WEAPON[cls] or {}) do if s == subID then can = true end end
@@ -605,9 +621,9 @@ end
 
 -- the comparison (fqpLoot) and what disenchanting gives (fqpDE, Disenchant.lua), each when there is one
 local function place(tt)
-    local line, de = tt.fqpLoot, tt.fqpDE
+    local line, de, owner = tt.fqpLoot, tt.fqpDE, tt.fqpOwner
     local t = ourTip()
-    if not (line or de) or not tt:IsShown() then
+    if not (line or de or owner) or not tt:IsShown() then
         if t.owner == tt then t:Hide() end
         return
     end
@@ -625,6 +641,11 @@ local function place(tt)
         if line then t:AddLine(" ") end
         for _, d in ipairs(de) do t:AddLine(d[1], d[2], d[3], d[4]) end
     end
+    -- who in the group may loot a dead enemy (LootIgnore.lua)
+    if owner then
+        if line or de then t:AddLine(" ") end
+        for _, d in ipairs(owner) do t:AddLine(d[1], d[2], d[3], d[4]) end
+    end
     -- fonts per line: the first would get the big heading font (here the normal one, grey, like a source note),
     -- the second is a small gap below it, the rest the normal tooltip font
     for n = 1, (t:NumLines() or 0) do
@@ -634,10 +655,16 @@ local function place(tt)
     if t.SetMinimumWidth then t:SetMinimumWidth(0) end
     t:Show()
     -- a nearly solid dark ground: what lies behind must not shine through the text
+    -- (green when you may loot the dead enemy yourself)
+    local r, g, b = 0.03, 0.03, 0.04
+    if owner and not (line or de) then
+        if tt.fqpOwnerColor == "green" then r, g, b = 0.02, 0.2, 0.04
+        elseif tt.fqpOwnerColor == "red" then r, g, b = 0.24, 0.03, 0.03 end
+    end
     if type(t.NineSlice) == "table" and t.NineSlice.SetCenterColor then
-        t.NineSlice:SetCenterColor(0.03, 0.03, 0.04, 0.94)
+        t.NineSlice:SetCenterColor(r, g, b, 0.94)
     elseif t.SetBackdropColor then
-        t:SetBackdropColor(0.03, 0.03, 0.04, 0.94)
+        t:SetBackdropColor(r, g, b, 0.94)
     end
     -- as wide as the item tooltip, but never narrower than its own text (a short item name above a long line of what
     -- disenchanting gives)
@@ -678,6 +705,7 @@ local function dialog(name, width, height)
     if UISpecialFrames then table.insert(UISpecialFrames, name) end
     return f
 end
+LO.Dialog = dialog
 
 local function button(parent, width, text)
     local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
@@ -756,6 +784,7 @@ local function itemRow(parent)
     end
     return r
 end
+LO.ItemRow = itemRow
 
 -- Upgrade window -------------------------------------------------------------------------
 
@@ -1578,7 +1607,7 @@ ns.OnLogin(function()
         if tt then
             -- placed when the item tooltip shows (its size is known then), gone with it
             hooksecurefunc(tt, "Show", function(t) ns.Debug.Call("LootOpt", place, t) end)
-            tt:HookScript("OnTooltipCleared", function(t) t.fqpLoot = nil; t.fqpDE = nil; place(t) end)
+            tt:HookScript("OnTooltipCleared", function(t) t.fqpLoot = nil; t.fqpDE = nil; t.fqpOwner = nil; t.fqpOwnerGuid = nil; t.fqpOwnerMine = nil; t.fqpOwnerColor = nil; place(t) end)
             tt:HookScript("OnHide", function(t) if tip and tip.owner == t then tip:Hide() end end)
         end
     end

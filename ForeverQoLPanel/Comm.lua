@@ -14,13 +14,21 @@ C.seen = {}      -- name -> when the last message of theirs came
 C.recvLog = {}
 C.sentLog = {}
 
--- one message out; what the game answered is noted for the debug data (the last 15)
-local function deliver(msg, ch)
+-- The server drops addon messages sent too fast and says so in its answer (3: addon messages throttled, 8: channel
+-- throttled). Such a message stays first in the queue and the queue pauses (longer with each refusal), then goes on
+-- at one message a second for a while: a lost piece of a member's quest list made their quests show as missing.
+C.THROTTLED = { [3] = true, [8] = true }
+
+-- one message out; what the game answered is noted for the debug data (the last 15). true: the server refused it
+local function deliver(msg, ch, tries)
     local ok, res = pcall(C_ChatInfo.SendAddonMessage, C.PREFIX, msg, ch)
+    if type(res) == "table" then res = res.result or res[1] end
     local log = C.sentLog
     log[#log + 1] = date("%H:%M:%S") .. " " .. ch .. " " .. msg:sub(1, 1) .. " ok=" .. tostring(ok) .. " res=" .. tostring(res)
+        .. ((tries or 0) > 0 and (" try=" .. tries) or "")
     if #log > 15 then table.remove(log, 1) end
     ns.Debug.Set("commSent", log)
+    return ok and type(res) == "number" and C.THROTTLED[res] or false
 end
 
 local function readable(v) if v == nil or ns.Secret(v) then return nil end return v end
@@ -55,7 +63,7 @@ function C:Send(kind, ...) return self:SendTo(C.Targets(), kind, ...) end
 function C:SendGroup(kind, ...) return self:SendTo(C.GroupTargets(), kind, ...) end
 -- what questing together sends: nothing of it while its test runs (made-up quests must not reach the real group)
 C.TOGETHER = { Q = true, R = true, H = true, P = true, A = true, Y = true, U = true, N = true, D = true, T = true,
-    K = true, B = true, X = true, C = true, Z = true, E = true, G = true, J = true }
+    K = true, B = true, X = true, C = true, Z = true, E = true, G = true, J = true, O = true }
 
 function C:SendTo(targets, kind, ...)
     if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return end
@@ -67,14 +75,31 @@ function C:SendTo(targets, kind, ...)
     end
     local msg = table.concat(parts, "|")
     if #msg > 250 then return end
-    for _, ch in ipairs(targets) do queue[#queue + 1] = { msg, ch } end
+    for _, ch in ipairs(targets) do
+        -- the same message waiting already (e.g. a full list asked for by several members): once is enough
+        local dup = false
+        for _, q in ipairs(queue) do if q[1] == msg and q[2] == ch then dup = true break end end
+        if not dup then queue[#queue + 1] = { msg, ch, 0 } end
+    end
+    C.Pump()
+end
+
+-- the queue goes out a message every quarter second, one a second for 20 s after a refusal
+function C.Pump()
     if ticking then return end
     ticking = true
     local function step()
-        local item = table.remove(queue, 1)
+        local item = queue[1]
         if not item then ticking = false return end
-        deliver(item[1], item[2])
-        C_Timer.After(0.25, step)
+        if deliver(item[1], item[2], item[3]) and item[3] < 8 then
+            item[3] = item[3] + 1
+            C.retried = (C.retried or 0) + 1
+            C.slowUntil = GetTime() + 20
+            C_Timer.After(math.min(6, 1.5 * item[3]), step)
+            return
+        end
+        table.remove(queue, 1)
+        C_Timer.After(GetTime() < (C.slowUntil or 0) and 1.05 or 0.25, step)
     end
     step()
 end
@@ -83,7 +108,7 @@ end
 function C:Flush()
     while #queue > 0 do
         local item = table.remove(queue, 1)
-        deliver(item[1], item[2])
+        if deliver(item[1], item[2], item[3]) then C.retried = (C.retried or 0) + 1 end
     end
     ticking = false
 end

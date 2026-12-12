@@ -280,10 +280,10 @@ do
     -- a newer version among the others: said once
     local said = 0
     local realPrint = print
-    print = function(msg) if tostring(msg):find("1%.99%.0") then said = said + 1 end end
+    print = function(msg) if tostring(msg):find("9%.99%.0") then said = said + 1 end end
     ns.Comm.told = nil
-    ns.Comm:Received("FQP", "V|1.99.0", "GUILD", "Freundin-Hain")
-    ns.Comm:Received("FQP", "V|1.99.0", "GUILD", "Freundin-Hain")
+    ns.Comm:Received("FQP", "V|9.99.0", "GUILD", "Freundin-Hain")
+    ns.Comm:Received("FQP", "V|9.99.0", "GUILD", "Freundin-Hain")
     print = realPrint
     assert(said == 1, "version hint: " .. said)
     assert(ns.Elements.defs.radar.text():find("2"), "radar element text: " .. ns.Elements.defs.radar.text())
@@ -489,25 +489,16 @@ do
     T:UpdateWindow()
     local mb = ForeverQoLPanelTogether.missBtn
     assert(mb:IsShown() and tostring(mb.badge.text:GetText()) == "1", "missing button: " .. tostring(mb.badge.text:GetText()))
-    -- a quest's title opens its details window - never the map (addon code would taint the map's pins)
+    -- a click the cover did not catch: addon code opens no game window itself (it would taint the window manager)
     local shown, mapped = nil, false
     local realQMF = QuestMapFrame_OpenToQuestDetails
     QuestMapFrame_OpenToQuestDetails = function() mapped = true end
     QuestLogPopupDetailFrame = CreateFrame("Frame")
     QuestLogPopupDetailFrame:Hide()
-    QuestLogPopupDetailFrame_Show = function(arg)
-        if arg == 200 then shown = arg; QuestLogPopupDetailFrame.questID = 200; QuestLogPopupDetailFrame:Show() end
-    end
+    QuestLogPopupDetailFrame_Show = function(arg) shown = arg end
     T.OpenQuest(200)
-    assert(shown == 200 and not mapped, "quest details not opened (or the map was)")
-    -- Forever: the details window is there, the function to show it is not - shown as that function would
-    QuestLogPopupDetailFrame:Hide(); QuestLogPopupDetailFrame.questID = nil
+    assert(not shown and not mapped and not QuestLogPopupDetailFrame:IsShown() and QuestLogPopupDetailFrame.questID == nil, "addon code opened a game window")
     QuestLogPopupDetailFrame_Show = nil
-    local filled = false
-    QuestLogPopupDetailFrame_Update = function() filled = true end
-    T.OpenQuest(200)
-    assert(QuestLogPopupDetailFrame:IsShown() and QuestLogPopupDetailFrame.questID == 200 and filled and not mapped, "details window not shown without its function")
-    QuestLogPopupDetailFrame_Update = nil
     -- out of combat a secure cover over the title opens the quest log in the map (the game's own code, by macro)
     do
         local st = ForeverQoLPanelDB.together.state
@@ -528,6 +519,36 @@ do
                 "no secure cover over the quest title: " .. tostring(cov and cov:GetAttribute("macrotext1")))
             cov:GetScript("OnLeave")(cov)
             assert(not cov:IsShown(), "cover stays after leaving")
+        end
+        -- a quest item ("use it"): its symbol at the block, a secure click laid over it; in a fight a moved one hides
+        do
+            local QL = C_QuestLog
+            local realIdx = QL.GetLogIndexForQuestID
+            QL.GetLogIndexForQuestID = function(id) if id == 200 then return 3 end end
+            GetQuestLogSpecialItemInfo = function(i) if i == 3 then return "|Hitem:5880|h[Item]|h", 134400, 2, true end end
+            T:UpdateWindow()
+            local b2 = ForeverQoLPanelTogether.blocks[200]
+            assert(b2 and b2.item and b2.item:IsShown() and b2.item.itemID == 5880, "quest item symbol")
+            b2.item.GetLeft = function() return 300 end; b2.item.GetTop = function() return 400 end
+            T:SyncItemButtons()
+            local c = T.itemBtns[200]
+            assert(c and c:IsShown() and c:GetAttribute("type") == "item" and c:GetAttribute("item") == "item:5880", "quest item click")
+            -- in a fight the symbol moves: the click may not follow, it turns invisible; after the fight laid right
+            c.SetAlpha = function(self, v) self.a = v end
+            c.GetAlpha = function(self) return self.a end
+            local realCombat = InCombatLockdown
+            InCombatLockdown = function() return true end
+            b2.item.GetTop = function() return 380 end
+            T:SyncItemButtons()
+            assert(c:GetAlpha() == 0 and T.itemPending, "moved click in a fight")
+            InCombatLockdown = realCombat
+            T:SyncItemButtons()
+            assert(c:GetAlpha() == 1 and c.pos == "300:380" and not T.itemPending, "click laid again after the fight")
+            -- no item any more: symbol and click gone
+            GetQuestLogSpecialItemInfo = nil
+            T:UpdateWindow()
+            assert(not b2.item:IsShown() and not c:IsShown(), "quest item left behind")
+            QL.GetLogIndexForQuestID = realIdx
         end
         st.active[200] = was
         T:UpdateWindow()
@@ -565,7 +586,22 @@ do
     assert(not next(ForeverQoLPanelDB.together.state.active), "quest active without progress")
     -- the partner makes progress: the quest becomes active for the group, the window shows it
     ns.Comm:Received("FQP", "Q|100|0|3/8", "PARTY", "Partner")
+    -- only the leader (the partner here) makes it active, and tells the group
+    assert(not ForeverQoLPanelDB.together.state.active[100], "a member made a quest active itself")
+    ns.Comm:Received("FQP", "P|100", "PARTY", "Partner")
     assert(ForeverQoLPanelDB.together.state.active[100], "progress does not make the quest active")
+    -- the leader's list replaces ours: a quest left over from another group goes
+    ForeverQoLPanelDB.together.state.active[555] = true
+    ns.Comm:Received("FQP", "A|100", "PARTY", "Partner")
+    assert(ForeverQoLPanelDB.together.state.active[100] and not ForeverQoLPanelDB.together.state.active[555], "old group's quest kept")
+    -- another leader with other members (a new group): the old list is gone
+    do
+        local st = ForeverQoLPanelDB.together.state
+        st.leader, st.members = "Someone", { "Other1", "Other2" }
+        T:RosterChanged()
+        assert(not next(ForeverQoLPanelDB.together.state.active) and ForeverQoLPanelDB.together.state.leader == "Partner", "new group kept the old list")
+        ns.Comm:Received("FQP", "A|100", "PARTY", "Partner")
+    end
     assert(ForeverQoLPanelTogether and ForeverQoLPanelTogether:IsShown(), "group quests window not shown")
     -- my own progress on a quest only I have: not active (it needs two holders)
     T:ApplyMine({ [100] = { done = false, prog = "2/8", title = "Wölfe" }, [200] = { done = false, prog = "1/1", title = "Brief" } })
@@ -591,7 +627,7 @@ do
     SendChatMessage = function(msg, ch) chatted2[#chatted2 + 1] = { msg, ch } end
     T:Say(ns.L.TOG_ANN_MINE_A:format(T.QuestLink(100)))
     SendChatMessage = realSCM2
-    assert(chatted2[1] and chatted2[1][2] == "PARTY" and chatted2[1][1]:find("^%[Forever QoL Panel%]: ") and chatted2[1][1]:find("Wölfe", 1, true),
+    assert(chatted2[1] and chatted2[1][2] == "PARTY" and chatted2[1][1]:find("^%[Readycheck%]: ") and chatted2[1][1]:find("Wölfe", 1, true),
         "own quest message: " .. tostring(chatted2[1] and chatted2[1][1]))
     -- the partner turns it in, I do not: the reminder (its timer is not run by the mock), the leader's word ends it
     ns.Comm:Received("FQP", "T|100", "PARTY", "Partner")
@@ -885,7 +921,7 @@ do
     assert(ns.name == "ForeverQoLPanel", "smoke test runs as " .. tostring(ns.name))
     for _, sp in ipairs(ns.Options.Compact(tog.build())) do
         assert(not (sp.type == "header" and sp.label == ns.L.SEC_RADAR_TEST), "'Try it' tab for users")
-        assert(sp.type ~= "button" or sp.label == ns.L.OPT_POS_RESET, "test buttons for users: " .. tostring(sp.label))
+        assert(sp.type ~= "button" or sp.label == ns.L.OPT_POS_RESET or sp.label == ns.L.CMP_TITLE, "test buttons for users: " .. tostring(sp.label))
     end
     -- new settings on an older page: marked there, the older ones not
     local partial = { [ns.db.together] = { announceMine = true } }
@@ -1016,6 +1052,330 @@ do
         assert(tabs[2]:IsShown() and tabs[2].glow:IsShown(), "header tabs on " .. title)
     end
     ns.Options.tabOf = nil
+end
+-- proc alerts: without the game's aura container the addon draws them itself
+do
+    local P = ns.Procs
+    local realClass, realAuras, realSpell, realPS = UnitClass, C_UnitAuras, IsPlayerSpell, ns.Warnings.PlaySound
+    local played = {}
+    ns.Warnings.PlaySound = function(s) played[#played + 1] = s end
+    UnitClass = function() return "Schamane", "SHAMAN" end
+    local stacks
+    C_UnitAuras = setmetatable({ GetPlayerAuraBySpellID = function(id)
+        if id == 408505 and stacks then return { applications = stacks, expirationTime = GetTime() + 12 } end
+    end }, { __index = realAuras or {} })
+    ns.db.procs.enabled = true
+    P:BuildNative()
+    -- the mock's container makes no slots: every one is noted as refused, the addon draws the pictures itself
+    local info = P.nativeInfo
+    assert(info and info.built == 0 and #info.failed > 0, "refused slots noted")
+    stacks = 3
+    P:Tick()
+    local h = P.holders.maelstrom
+    assert(h and h.own[1]:IsShown() and h.stack == 3, "maelstrom picture at 3 stacks")
+    assert(#played == 0, "maelstrom sounds before it is full")
+    stacks = 5
+    P:Tick()
+    assert(#played == 1 and played[1] == "fsProc", "maelstrom full: the power-up sound once")
+    P:Tick()
+    assert(#played == 1, "proc sound not again")
+    stacks = 3
+    P:Tick()
+    -- in combat (stacks unreadable): full told by Lightning Bolt, instant and free
+    stacks = nil
+    local realSpell = C_Spell
+    C_Spell = setmetatable({ GetSpellPowerCost = function() return {} end,
+        GetSpellInfo = function() return { castTime = 0 } end }, { __index = realSpell or {} })
+    P.lastSound = {}   -- (the same second: past the guard against double sounds)
+    P:Tick()
+    assert(#played == 2, "full in combat told by the spell")
+    C_Spell = realSpell
+    stacks = 3
+    stacks = nil
+    P:Tick()
+    assert(not h.own[1]:IsShown(), "maelstrom gone")
+    -- switched off: never shown
+    ns.db.procs.on.maelstrom = false
+    stacks = 5
+    P:Tick()
+    assert(not h.own[1]:IsShown(), "switched-off proc shown")
+    ns.db.procs.on.maelstrom = nil
+    stacks = nil
+    -- the start page of the options: the shaman's settings and jumps
+    local labels = {}
+    for _, sp in ipairs(ns.Options.StartSpecs()) do labels[sp.label or ""] = true end
+    assert(labels[ns.L.OPT_MW_FROM] and labels[ns.L.OPT_MW_GLOW], "shaman start page")
+    -- a warrior: Overpower lights up while usable, for its short window
+    UnitClass = function() return "Krieger", "WARRIOR" end
+    IsPlayerSpell = function(id) return id == 7384 end
+    local realUsable = IsUsableSpell
+    IsUsableSpell = function(id) return id == 7384 end
+    P:Tick()
+    assert(P.holders.overpower and P.holders.overpower.own[1]:IsShown(), "overpower lit")
+    IsUsableSpell = realUsable
+    -- not usable for a moment: stays (no flicker); for longer: gone
+    P:Tick()
+    assert(P.holders.overpower.own[1]:IsShown(), "overpower flickers")
+    P.holders.overpower.usableAt = GetTime() - 1
+    P:Tick()
+    assert(not P.holders.overpower.own[1]:IsShown(), "overpower gone")
+    UnitClass, C_UnitAuras, IsPlayerSpell, ns.Warnings.PlaySound = realClass, realAuras, realSpell, realPS
+end
+-- ignored loot: the list, looting around it (left on the corpse / picked up and deleted), shift-click, bag button
+do
+    local LI, O = ns.LootIgnore, ns.Options
+    local d = ForeverQoLPanelDB.lootopt
+    local ok = LI:Add("2589")
+    assert(ok and d.skip.i2589 and d.skip.i2589.id == 2589, "add by id")
+    assert(not LI:Add("2589"), "added twice")
+    assert(LI:Add("Wolf Fang") and d.skip["nwolf fang"], "add by name")
+    assert(LI.Matches("|Hitem:2589|h[Linen]|h", nil) and LI.Matches(nil, "wolf FANG") and not LI.Matches("|Hitem:5|h[x]|h", "x"), "matches")
+    -- the game's auto loot taken over while the list holds anything
+    assert(d.skipUserAuto == true, "auto loot kept")
+    local cv = {}
+    local realCV, realSet = GetCVarBool, SetCVar
+    local auto = true
+    GetCVarBool = function() return auto end
+    SetCVar = function(_, v) auto = v == "1"; cv[#cv + 1] = v end
+    -- the auto loot key (Shift) taken over too: else Shift would make the game loot everything itself
+    local mod = "SHIFT"
+    GetModifiedClick = function() return mod end
+    SetModifiedClick = function(_, v) mod = v end
+    LI:SyncAuto()
+    assert(auto == false, "game's auto loot off")
+    assert(mod == "NONE" and d.skipUserMod == "SHIFT", "auto loot key taken over: " .. tostring(mod))
+    -- a corpse with linen (ignored), wolf fang (ignored by name) and a sword: only the sword looted, the window closed
+    local slots = { { "|Hitem:2589|h[Linen]|h", "Linen" }, { nil, "Wolf Fang" }, { "|Hitem:25|h[Sword]|h", "Sword" } }
+    local realNum, realLink, realInfo, realSlot, realClose = GetNumLootItems, GetLootSlotLink, GetLootSlotInfo, LootSlot, CloseLoot
+    local looted, closed = {}, false
+    GetNumLootItems = function() return #slots end
+    GetLootSlotLink = function(i) return slots[i][1] end
+    GetLootSlotInfo = function(i) return 134400, slots[i][2], 1, nil, 1 end
+    LootSlot = function(i) looted[#looted + 1] = i end
+    CloseLoot = function() closed = true end
+    -- Shift held: looting by hand, nothing taken
+    local realShift0 = IsShiftKeyDown
+    IsShiftKeyDown = function() return true end
+    LI.lastLoot = nil
+    LI:Loot()
+    assert(#looted == 0, "Shift: nothing looted")
+    IsShiftKeyDown = realShift0
+    LI.lastLoot = nil
+    assert(LI:Loot(), "loot handled")
+    MOCK_runTimers()
+    assert(#looted == 1 and looted[1] == 3 and closed, "only the sword looted, window closed")
+    -- picked up and deleted: the linen is looted; it went onto a stack of 3 (now 5): exactly 2 are split off and deleted
+    d.skipMode = "delete"
+    looted, LI.lastLoot = {}, nil
+    local stack, locked = 3, false
+    local realCI, realSplit, realPick = C_Container.GetContainerItemInfo, C_Container.SplitContainerItem, C_Container.PickupContainerItem
+    C_Container.GetContainerItemInfo = function(bag, slot)
+        if bag == 0 and slot == 1 then return { itemID = 2589, stackCount = stack, isLocked = locked } end
+    end
+    local split, deleted, onCursor = nil, 0, false
+    C_Container.SplitContainerItem = function(_, _, c) split = c; onCursor = true end
+    C_Container.PickupContainerItem = function() onCursor = true end
+    local realHas, realDel, realClear = CursorHasItem, DeleteCursorItem, ClearCursor
+    CursorHasItem = function() return onCursor end
+    DeleteCursorItem = function() deleted = deleted + 1; onCursor = false end
+    ClearCursor = function() onCursor = false end
+    LI:Loot()
+    assert(looted[1] == 3 and looted[2] == 1 and LI.pending[2589], "linen picked up to delete")
+    stack = 5
+    -- the slot still locked at the bag update (the item moving in): looked at again shortly
+    locked = true
+    LI:DeleteLooted()
+    assert(#LI.toDelete == 0 and LI.pending[2589], "locked slot taken too early")
+    locked = false
+    MOCK_runTimers()
+    assert(#LI.toDelete == 1, "locked slot not looked at again")
+    LI.toDelete[1] = nil
+    LI.pending[2589] = { at = GetTime(), before = 3, name = "Linen" }
+    -- after the bag update nothing is deleted yet (the game allows it only on a click): a window offers it
+    LI:DeleteLooted()
+    assert(deleted == 0 and #LI.toDelete == 1 and LI.delWin and LI.delWin:IsShown(), "delete waits for a click")
+    LI.delWin.delete:GetScript("OnClick")(LI.delWin.delete)
+    assert(split == 2 and deleted == 1 and not LI.pending[2589] and #LI.toDelete == 0 and not LI.delWin:IsShown(), "only the looted part deleted: " .. tostring(split))
+    -- "Keep": nothing deleted, the window goes
+    LI.toDelete[1] = { id = 2589, bag = 0, slot = 1, count = 1, name = "Linen" }
+    LI:DeleteWindow()
+    LI.delWin.keep:GetScript("OnClick")(LI.delWin.keep)
+    assert(deleted == 1 and #LI.toDelete == 0 and not LI.delWin:IsShown(), "keep")
+    -- the game refuses: no more deleting this session
+    LI.deleting = true
+    LI:Blocked(ns.name, "UNKNOWN()")
+    LI.deleting = false
+    assert(LI.deleteBlocked, "blocked noticed")
+    LI.deleteBlocked = nil
+    d.skipMode = "leave"
+    C_Container.GetContainerItemInfo, C_Container.SplitContainerItem, C_Container.PickupContainerItem = realCI, realSplit, realPick
+    CursorHasItem, DeleteCursorItem, ClearCursor = realHas, realDel, realClear
+    GetNumLootItems, GetLootSlotLink, GetLootSlotInfo, LootSlot, CloseLoot = realNum, realLink, realInfo, realSlot, realClose
+    -- the options: the ignore tab opened from the bag button, shift-click adds while it is shown
+    O:OpenIgnore()
+    assert(O.IgnoreShown(), "ignore tab shown")
+    local realShift = IsShiftKeyDown
+    IsShiftKeyDown = function() return true end
+    LI:Clicked("|Hitem:774|h[Malachite]|h")
+    assert(d.skip.i774, "shift-click added")
+    IsShiftKeyDown = realShift
+    O.frame:Hide()
+    LI:BagButtons()
+    -- the list empty again: the game's own auto loot back
+    for _, e in ipairs(LI.List()) do LI:Remove(e.key) end
+    assert(next(d.skip) == nil and auto == true and d.skipUserAuto == nil, "auto loot given back")
+    assert(mod == "SHIFT" and d.skipUserMod == nil, "auto loot key given back")
+    GetModifiedClick, SetModifiedClick = nil, nil
+    GetCVarBool, SetCVar = realCV, realSet
+    -- who may loot: me yes, a partner (answered) no
+    local tt = GameTooltip
+    LI.owners.g1 = { [UnitName("player")] = true, Partner = false }
+    tt.fqpOwnerGuid = "g1"
+    local realIG, realNum2, realUN = IsInGroup, GetNumGroupMembers, UnitName
+    IsInGroup = function() return true end
+    GetNumGroupMembers = function() return 1 end
+    UnitName = function(u) if u == "party1" then return "Partner" end return realUN(u) end
+    LI:Show(tt)
+    -- only who may loot (me, green, with a green ground); the partner may not: not listed
+    assert(tt.fqpOwner and #tt.fqpOwner == 2 and not tt.fqpOwner[2][1]:find("Partner") and tt.fqpOwner[2][2] == 0.3 and tt.fqpOwnerMine, "owner lines")
+    -- only the partner may: just the partner, no green
+    LI.owners.g1 = { [UnitName("player")] = false, Partner = true }
+    LI:Show(tt)
+    assert(#tt.fqpOwner == 2 and tt.fqpOwner[2][1]:find("Partner") and not tt.fqpOwnerMine, "partner's line")
+    assert(tt.fqpOwner[2][2] == 1 and tt.fqpOwner[2][3] == 0.35 and tt.fqpOwnerColor == "red", "partner in red, red ground")
+    -- not me, the partner has no answer: "not you" in red
+    LI.owners.g1 = { [UnitName("player")] = false }
+    LI:Show(tt)
+    assert(tt.fqpOwner and tt.fqpOwner[2][1] == ns.L.LI_OWNER_NOTYOU and tt.fqpOwnerColor == "red", "not you")
+    -- tapped outside the group
+    LI.owners.g1 = { [UnitName("player")] = false, Partner = false, foreign = true }
+    LI:Show(tt)
+    assert(tt.fqpOwner[2][1] == ns.L.LI_OWNER_FOREIGN, "someone outside")
+    -- Forever's own line names the looter ("Plündern: Partner Surname"): read from the tooltip, no answer needed
+    do
+        local texts = { "Sandkriecher", "Sandkriecherfleisch: 3/6", "Partner Nachname", "Plündern: Partner Nachname" }
+        local fake = { GetName = function() return "FakeOwnerTip" end, NumLines = function() return #texts end }
+        for i, t in ipairs(texts) do _G["FakeOwnerTipTextLeft" .. i] = { GetText = function() return t end } end
+        assert(LI.OwnerFromTooltip(fake) == "Partner", "looter from the game's line: " .. tostring(LI.OwnerFromTooltip(fake)))
+        LI.owners.g1 = { [UnitName("player")] = false, gameOwner = "Partner" }
+        LI:Show(tt)
+        assert(tt.fqpOwner and tt.fqpOwner[2][1]:find("Partner") and tt.fqpOwnerColor == "red", "game's looter shown in red")
+    end
+    -- nobody may (all answered, nothing left): no box
+    LI.owners.g1 = { [UnitName("player")] = false, Partner = false }
+    LI:Show(tt)
+    assert(tt.fqpOwner == nil, "box without anyone")
+    IsInGroup, GetNumGroupMembers, UnitName = realIG, realNum2, realUN
+    tt.fqpOwner, tt.fqpOwnerGuid, tt.fqpOwnerMine, tt.fqpOwnerColor = nil, nil, nil, nil
+end
+-- a quest under a folded zone header: asked for directly; kept while the client cannot tell and it did not leave
+do
+    local T, QL = ns.Together, C_QuestLog
+    local realN, realInfo, realOn, realMine = QL.GetNumQuestLogEntries, QL.GetInfo, QL.IsOnQuest, T.mine
+    QL.GetNumQuestLogEntries = function() return 1 end
+    QL.GetInfo = function() return { isHeader = true, isCollapsed = true, title = "Elwynn" } end
+    QL.IsOnQuest = function(id) return id == 301 end
+    T.mine = {}
+    T.members.Folder = { quests = { [301] = { done = false, prog = "1/5" }, [302] = { done = false, prog = "" } } }
+    local out = T.Scan()
+    assert(out[301] and not out[302], "folded quest not asked for")
+    -- a client without the question: what we had stays (unless it left the log)
+    QL.IsOnQuest = nil
+    T.mine = { [303] = { done = false, prog = "2/5", title = "Kept" }, [304] = { done = false, prog = "", title = "Gone" } }
+    T.gone[304] = true
+    out = T.Scan()
+    assert(out[303] and out[303].prog == "2/5" and not out[304], "folded quest not kept")
+    T.gone[304] = nil
+    T.members.Folder = nil
+    QL.GetNumQuestLogEntries, QL.GetInfo, QL.IsOnQuest, T.mine = realN, realInfo, realOn, realMine
+end
+-- a quest accepted in a group is shared at once; one shared to us is not passed on
+do
+    local T = ns.Together
+    local realIG, realShare, realPush = IsInGroup, T.Share, T.Pushable
+    local shared = {}
+    IsInGroup = function() return true end
+    T.Share = function(id) shared[#shared + 1] = id end
+    T.Pushable = function() return true end
+    T.fromShare = { id = 901, at = GetTime() }
+    T:Accepted(901)
+    T:Accepted(nil, 902)
+    MOCK_runTimers()
+    assert(#shared == 1 and shared[1] == 902, "auto share: " .. #shared)
+    ForeverQoLPanelDB.together.autoShare = false
+    T:Accepted(903); MOCK_runTimers()
+    assert(#shared == 1, "auto share off")
+    ForeverQoLPanelDB.together.autoShare = true
+    IsInGroup, T.Share, T.Pushable, T.fromShare = realIG, realShare, realPush, nil
+end
+-- the proc page: four tabs (Maelstrom Weapon is a section of "Your procs", not a tab)
+do
+    local O = ns.Options
+    local idx
+    for i, p in ipairs(O.PAGES) do if p.title == "SEC_PROCS" then idx = i end end
+    ns.Procs:Simulate("SHAMAN")
+    O:Open(); O:Show(idx)
+    for n = 1, 4 do O.tabOf[idx] = n; O:Render() end
+    local act = O.frame.body.action
+    assert(act and act:IsShown(), "proc test button in the header")
+    act:GetScript("OnClick")(act)
+    assert(ns.Procs.testUntil, "header button starts the test")
+    ns.Procs.testUntil = nil
+    -- "Questing together": four tabs (Chat is a section of "Done & turned in"), the text how it works on the first only
+    local ti
+    for i, p in ipairs(O.PAGES) do if p.title == "SEC_TOGETHER" then ti = i end end
+    local th, first = 0, nil
+    for _, sp in ipairs(O.PAGES[ti].build()) do
+        if sp.type == "header" and not sp.inTab then th = th + 1 end
+        if not first then first = sp end
+    end
+    assert(th == 4 and first.type == "header", "together tabs: " .. th)
+    -- the enemy radar the same way: four tabs, its test in the header
+    local ri
+    for i, p in ipairs(O.PAGES) do if p.title == "SEC_RADAR" then ri = i end end
+    local rh, rfirst = 0, nil
+    for _, sp in ipairs(O.PAGES[ri].build()) do
+        if sp.type == "header" and not sp.inTab then rh = rh + 1 end
+        if not rfirst then rfirst = sp end
+    end
+    assert(rh == 4 and rfirst.type == "header", "radar tabs: " .. rh)
+    O:Show(ri)
+    assert(O.frame.body.action:IsShown(), "radar test in the header")
+    O:Show(ti)
+    for n = 1, 4 do O.tabOf[ti] = n; O:Render() end
+    local heads = 0
+    for _, s in ipairs(O.ProcSpecs("SHAMAN")) do if s.type == "header" and not s.inTab then heads = heads + 1 end end
+    assert(heads == 4, "proc tabs: " .. heads)
+    ns.Procs:Simulate(nil)
+    O.frame:Hide()
+end
+-- development tools: every page, and the procs of another class
+do
+    local realName = ns.name
+    ns.name = "ForeverQoLPanel_Dev"
+    local D = ns.DevTools
+    D:Open()
+    assert(D.frame and D.frame:IsShown(), "dev tools open")
+    ns.Procs:Simulate("MAGE")
+    assert(ns.Procs.Class() == "MAGE" and ns.Procs.List()[1].key == "clearcasting", "mage simulated")
+    local keys = {}
+    for _, p in ipairs(ns.Procs.List()) do keys[p.key] = p end
+    assert(keys.wakeoffire and keys.revelation and keys.revelation.art == 450915, "mage: wake of fire, revelation")
+    for _, p in ipairs(ns.Procs.CLASS.ROGUE) do assert(p.key ~= "revelation", "revelation is no rogue proc") end
+    ForeverQoLPanelDB.procs.textOutline = "none"; ForeverQoLPanelDB.procs.textFont = "morpheus"
+    ns.Procs:Rebuild(); ns.Procs:Test(); ns.Procs:Tick()
+    ForeverQoLPanelDB.procs.textOutline = "THICKOUTLINE"; ForeverQoLPanelDB.procs.textFont = "friz"
+    for i = 1, #D.PAGES do D.index = i; D:Render() end
+    for _, c in ipairs({ "WARRIOR", "HUNTER", "MAGE", "DRUID" }) do D.startClass = c; D.index = 2; D:Render() end
+    D.startClass = nil
+    assert(D.frame.onLayout, "dev tools follow the window's size")
+    D.frame.onLayout()
+    ns.Procs:Test(); ns.Procs:Tick()
+    assert(ns.Procs.holders.barrage and ns.Procs.holders.barrage.own[1]:IsShown(), "simulated mage proc shown")
+    ns.Procs.testUntil = nil
+    ns.Procs:Simulate(nil)
+    D.frame:Hide()
+    ns.name = realName
 end
 for i = 1, #ns.Options.PAGES do
             ns.Options:Show(i)
@@ -1543,9 +1903,10 @@ for i = 1, #ns.Options.PAGES do
             assert(alpha == 0, "hidden cast bar visible again")
             alpha = 1; anim.onPlay(anim)
             assert(anim.stopped and alpha == 0, "interrupt animation shows the hidden cast bar")
-            assert(not bar:IsShown(), "hidden cast bar still shown")
-            bar:Show(); onShow(bar)
-            assert(not bar:IsShown(), "game shows the hidden cast bar again")
+            -- only invisible: never hidden by addon code (the game's OnHide would run tainted)
+            assert(bar:IsShown(), "hidden cast bar was Hide()n")
+            alpha = 1; bar:Show(); onShow(bar)
+            assert(alpha == 0, "game shows the hidden cast bar again")
             -- Forever keeps the bar's layout values secret
             local S = {}; MOCK_secret[S] = true
             bar.GetNumPoints = function() return S end
@@ -1808,13 +2169,282 @@ for i = 1, #ns.Options.PAGES do
         GameTooltipTextLeft1 = nil
         ns.Elements.defs.pvp.text(); ns.Elements.defs.pvp.tip(GameTooltip); ns.Elements.defs.pvp.click()
         ForeverQoLPanelDB.panel.border = 1; ns.Refresh(); ForeverQoLPanelDB.panel.border = 3; ns.Refresh()
+        do
+            -- warnings in the panel: the element counts them, a list below it says what is missing, the middle stays empty
+            local W, E, wd = ns.Warnings, ns.Elements, ForeverQoLPanelDB.warnings
+            local wasAt, wasItem = wd.showAt, ForeverQoLPanelDB.panel.items.warnings
+            assert(E.defs.warnings and tContains(ForeverQoLPanelDB.panel.order, "warnings"), "no warnings element")
+            ForeverQoLPanelDB.panel.items.warnings = true; wd.showAt = "panel"; ns.Refresh()
+            local cell = E.cells.warnings
+            cell.IsVisible = function() return true end
+            local list = { { "Interface/Icons/Spell_Misc_Food", "Kein Essen-Buff", "cons", "food" },
+                { "Interface/Icons/INV_Potion_97", "Kein Fläschchen", "cons", "flask" } }
+            W.seen, W.dismissed, W.pinned = {}, false, false
+            W:Show(list)
+            assert(W.drop and W.drop:IsShown(), "warning list does not open below the element")
+            assert(W.drop.rows[1].text:GetText() == "Kein Essen-Buff" and W.drop.rows[2]:IsShown(), "warning list rows")
+            assert(not W.ToScreen(), "warnings still in the middle with the element on the panel")
+            assert(E.defs.warnings.text():find("2", 1, true), "element does not count: " .. tostring(E.defs.warnings.text()))
+            E.defs.warnings.tip(GameTooltip)
+            E.defs.warnings.click(); assert(not W.drop:IsShown(), "click does not close the list")
+            W:Show(list); assert(not W.drop:IsShown(), "closed list opens again without anything new")
+            W:Show({ list[1], list[2], { "x", "Munition", "cons", "ammo" } }); assert(W.drop:IsShown(), "something new does not open the list")
+            -- without the element: back in the middle
+            cell.IsVisible = function() return false end
+            assert(W.ToScreen(), "warnings lost without the element")
+            W:Show({}); assert(not W.drop:IsShown(), "empty list shown")
+            cell.IsVisible = nil
+            wd.showAt, ForeverQoLPanelDB.panel.items.warnings = wasAt, wasItem; ns.Refresh()
+        end
+        do
+            -- the colour scheme: one setting recolours the panel, the windows in its look and the options
+            ns.Options:Open()
+            assert(ns.Options.frame.titleText and ns.Options.frame.emblem, "options without the panel's header")
+            ForeverQoLPanelDB.theme = "readycheck"; ns.Refresh()
+            assert(ns.Theme.applied == "readycheck" and ns.Theme.Get().rimSuffix == "-silver", "theme not applied")
+            assert(not ns.Theme.OwnRim() and ns.UI.Missing({ "themeRim" }), "rim choice not greyed in the Readycheck theme")
+            ns.Options:Render(true)
+            ForeverQoLPanelDB.theme = "forever"; ns.Refresh()
+            assert(ns.Theme.applied == "forever" and ns.Theme.OwnRim(), "theme not back to Forever")
+            ns.Options.frame:Hide()
+        end
+        do
+            -- mail and plate: only once learned at the trainer (Mail 8737); a client telling no armor skill: the level counts
+            local LO, realIPS = ns.LootOpt, IsPlayerSpell
+            local known = { [9078] = true, [9077] = true }
+            IsPlayerSpell = function(id) return known[id] or false end
+            assert(LO.ArmorLearned(2) and not LO.ArmorLearned(3), "mail offered before learning it")
+            known[8737] = true
+            assert(LO.ArmorLearned(3), "learned mail not offered")
+            known = {}
+            assert(LO.ArmorLearned(3), "no armor skill readable: mail left out")
+            IsPlayerSpell = realIPS
+        end
+        do
+            -- 1.9.0: quest comparison, the group's quests on the map and in the quest log, sharing, syncing
+            local T, CMP, QM = ns.Together, ns.Compare, ns.QuestMap
+            local realIG, realRoster, realLeader, realMembers, realMine = T.InGroup, T.Roster, T.Leader, T.members, T.mine
+            local realSAM = C_ChatInfo.SendAddonMessage
+            local sent = {}
+            C_ChatInfo.SendAddonMessage = function(_, msg, ch) sent[#sent + 1] = msg; return 0 end
+            T.InGroup = function() return true end
+            local realIsIG = IsInGroup
+            IsInGroup = function() return true end
+            T.Roster = function() return { Bob = "party1", Cara = "party2" } end
+            T.Leader = function() return true end
+            T.mine = { [501] = { title = "Wanted: Gath'Ilzogg", prog = "0/1", zone = "Rotkammgebirge" },
+                [502] = { title = "Wölfe", prog = "3/8", zone = "Rotkammgebirge", done = false } }
+            T.members = { Bob = { quests = { [501] = { prog = "1/1", done = true }, [503] = { prog = "0/5" } } },
+                Cara = { quests = { [502] = { prog = "8/8", done = true } } } }
+            -- the comparison: a column for you and each member with the addon, the quests someone lacks first
+            local cols = CMP.Columns()
+            assert(#cols == 3 and cols[1] == "Aerilyn" and cols[2] == "Bob", "compare columns")
+            local rows = CMP.Rows(cols, false)
+            assert(#rows == 3, "compare rows: " .. #rows)
+            local r501
+            for _, r in ipairs(rows) do if r.id == 501 then r501 = r end end
+            assert(r501.cells.Bob.kind == "done" and r501.cells.Cara.kind == "missing" and r501.cells.Aerilyn.kind == "has", "compare cells")
+            assert(#CMP.Rows(cols, true) == 3, "only differences")
+            CMP:Open()
+            assert(CMP.frame:IsShown() and CMP.frame.rows[1]:IsShown() and CMP.frame.heads[3]:IsShown(), "compare window")
+            CMP.frame.rows[1]:GetScript("OnEnter")(CMP.frame.rows[1]); CMP.frame.rows[1].cells[2]:GetScript("OnEnter")(CMP.frame.rows[1].cells[2])
+            CMP.frame.all:GetScript("OnClick")(CMP.frame.all); assert(ForeverQoLPanelDB.together.compareAll == true, "all quests chip")
+            CMP.frame.diff:GetScript("OnClick")(CMP.frame.diff)
+            -- "Wanted" quests: IsPushableQuest says no, the quest log's own check (GetQuestLogPushable) says yes
+            local realIPQ, realGQLP, realSel = C_QuestLog.IsPushableQuest, GetQuestLogPushable, C_QuestLog.SetSelectedQuest
+            local selected
+            C_QuestLog.IsPushableQuest = function() return false end
+            C_QuestLog.SetSelectedQuest = function(id) selected = id end
+            GetQuestLogPushable = function() return selected == 501 end
+            T.pushCache = {}
+            assert(T.Pushable(501) == true, "wanted quest not shareable")
+            T.pushCache = {}
+            assert(T.Pushable(502) == false, "unshareable quest shareable")
+            -- the order of the active quests (leader's arrow) and the game's own tracking: tracked, the first focused
+            do
+                local st = ForeverQoLPanelDB.together.state or {}
+                ForeverQoLPanelDB.together.state = st
+                st.active = st.active or {}; st.hidden = st.hidden or {}; st.finished = st.finished or {}
+                st.active[501], st.active[502], st.order = true, true, {}
+                local realT, realGWT, realAdd, realRem, realST = T.testing, C_QuestLog.GetQuestWatchType, C_QuestLog.AddQuestWatch, C_QuestLog.RemoveQuestWatch, C_SuperTrack
+                T.testing = false
+                local watchedQ, focus = {}, nil
+                C_QuestLog.GetQuestWatchType = function(id) return watchedQ[id] and 0 or nil end
+                C_QuestLog.AddQuestWatch = function(id) watchedQ[id] = true end
+                C_QuestLog.RemoveQuestWatch = function(id) watchedQ[id] = nil end
+                C_SuperTrack = { SetSuperTrackedQuestID = function(id) focus = id end }
+                T.focus = nil
+                local o = T:ActiveOrdered()
+                assert(o[1] == 501 and o[2] == 502, "order by id at first")
+                T:SyncTracking()
+                assert(watchedQ[501] and watchedQ[502] and focus == 501, "group quests not tracked / focused")
+                sent = {}
+                T:MoveUp(502)
+                assert(T:ActiveOrdered()[1] == 502 and sent[1] == "O|502,501", "move up: " .. tostring(sent[1]))
+                T:SyncTracking()
+                assert(focus == 502, "top quest not focused")
+                -- a member gets the order from the leader
+                T.Leader = function() return false end
+                local realFL = UnitIsGroupLeader
+                UnitIsGroupLeader = function() return true end
+                T:OnOrder("Bob", "501,502")
+                assert(T:ActiveOrdered()[1] == 501, "order from the leader not taken")
+                UnitIsGroupLeader = realFL
+                T.Leader = function() return true end
+                -- off: what the addon tracked is untracked
+                ForeverQoLPanelDB.together.trackActive = false
+                T:SyncTracking()
+                assert(not watchedQ[501] and not watchedQ[502], "tracking stays with the setting off")
+                ForeverQoLPanelDB.together.trackActive = true
+                st.active[501], st.active[502], st.order = nil, nil, nil
+                T.testing, C_QuestLog.GetQuestWatchType, C_QuestLog.AddQuestWatch, C_QuestLog.RemoveQuestWatch, C_SuperTrack = realT, realGWT, realAdd, realRem, realST
+            end
+            -- the quest log's button: the leader tracks the quest for the group, then takes it out again
+            local st = ForeverQoLPanelDB.together.state
+            st.active[501], st.hidden[501] = nil, nil
+            assert(QM.ButtonState(501) == "track", "log button state: " .. tostring(QM.ButtonState(501)))
+            -- Forever's quest details: its buttons are found by what they say ("Share", "Back")
+            QuestMapFrame = CreateFrame("Frame"); QuestMapFrame.DetailsFrame = CreateFrame("Frame", nil, QuestMapFrame)
+            QuestMapFrame.DetailsFrame.questID = 501
+            local function gameButton(text)
+                local b = CreateFrame("Button", nil, QuestMapFrame.DetailsFrame)
+                b:SetText(text); b.GetObjectType = function() return "Button" end; b.IsVisible = function() return true end
+                return b
+            end
+            local share, back = gameButton("Teilen"), gameButton("Zurück")
+            QuestMapFrame.GetChildren = function() return QuestMapFrame.DetailsFrame end
+            QuestMapFrame.DetailsFrame.GetChildren = function() return back, share end
+            QM.anyOpen = true
+            QM:UpdateButtons()
+            local qb = QM.buttons.map
+            assert(qb and qb:IsShown() and qb.state == "track", "no track button in the quest log")
+            local _, rel = qb:GetPoint(1)
+            assert(rel == back, "track button not beside the game's Back button")
+            qb:GetScript("OnEnter")(qb)
+            qb:GetScript("OnClick")(qb)
+            assert(st.active[501] and qb.state == "untrack", "track button did not track")
+            -- with "Share for the group" beside it: both long, or (narrow) both short - never one cut
+            do
+                local realCan = QM.CanShare
+                QM.CanShare = function() return true end
+                QM:UpdateButtons()
+                local sb = QM.shareButtons.map
+                assert(sb and sb:IsShown() and sb:GetText() == ns.L.QL_SHARE and qb:GetText() == ns.L.QL_UNTRACK, "long labels")
+                -- narrow: Back at 100..180, the game's Share centred at 300 -> room 2*300-100-180-8 = 312
+                local bl, br, sc = back.GetLeft, back.GetRight, share.GetCenter
+                back.GetLeft = function() return 100 end
+                back.GetRight = function() return 180 end
+                share.GetCenter = function() return 300, 0 end
+                QM:UpdateButtons()
+                local long = qb:GetText() == ns.L.QL_UNTRACK and sb:GetText() == ns.L.QL_SHARE
+                local short = qb:GetText() == ns.L.QL_UNTRACK_SHORT and sb:GetText() == ns.L.QL_SHARE_SHORT
+                assert(long or short, "mixed labels: " .. tostring(qb:GetText()) .. " / " .. tostring(sb:GetText()))
+                assert(qb:GetWidth() + sb:GetWidth() + 8 <= 312 + 0.5, "buttons wider than the room")
+                share.GetCenter = sc
+                QM.CanShare = realCan
+                back.GetLeft, back.GetRight = bl, br
+                QM:UpdateButtons()
+            end
+            T.Leader = function() return false end
+            T.suggested = T.suggested or {}
+            assert(QM.ButtonState(502) == "suggest", "suggest state")
+            T.Leader = function() return true end
+            -- the map: a ring at the group quest's spot
+            local realGQOM = C_QuestLog.GetQuestsOnMap
+            C_QuestLog.GetQuestsOnMap = function() return { { questID = 501, x = 0.4, y = 0.6 } } end
+            WorldMapFrame = CreateFrame("Frame"); WorldMapFrame.ScrollContainer = CreateFrame("ScrollFrame", nil, WorldMapFrame)
+            WorldMapFrame.ScrollContainer.Child = CreateFrame("Frame", nil, WorldMapFrame.ScrollContainer)
+            WorldMapFrame.GetMapID = function() return 1433 end
+            WorldMapFrame.ScrollContainer.Child.GetWidth = function() return 1000 end
+            WorldMapFrame.ScrollContainer.Child.GetHeight = function() return 660 end
+            WorldMapFrame:Show()
+            QM:Tick()
+            assert(QM.overlay and QM.overlay:IsShown() and QM.overlay.rings[1] and QM.overlay.rings[1]:IsShown() and QM.overlay.rings[1].id == 501, "no ring on the map")
+            ForeverQoLPanelDB.together.mapGlow = false; QM:Tick()
+            assert(not QM.overlay:IsShown(), "ring stays with the setting off")
+            ForeverQoLPanelDB.together.mapGlow = true
+            -- a quest's details open: only that quest's ring (here another quest: none)
+            QM.found.map = { share = share }
+            QuestMapFrame.DetailsFrame.questID = 502
+            QM:UpdateMap()
+            assert(not QM.overlay:IsShown(), "rings of other quests while a quest's details are open")
+            QuestMapFrame.DetailsFrame.questID = 501
+            QM:UpdateMap()
+            assert(QM.overlay:IsShown() and QM.overlay.rings[1]:IsShown(), "the shown quest lost its ring")
+            -- every look on the map: a new style makes the markers anew
+            for _, st in ipairs(QM.STYLES) do
+                ForeverQoLPanelDB.together.mapStyle = st
+                QM:UpdateMap()
+                assert(QM.overlay.style == st and QM.overlay.rings[1].style == st and QM.overlay.rings[1]:IsShown(), "map style " .. st)
+            end
+            ForeverQoLPanelDB.together.mapStyle = "ring"
+            local pick = ns.Options.MapStylePicker({ "together" })
+            assert(pick.type == "pictures" and #pick.values == 4 and pick.values[2].live, "map style picker")
+            QM.found.map = nil
+            WorldMapFrame:Hide(); QM:Tick()
+            -- the game's own "Share": the group is told (their addon accepts it), but not twice when we share
+            C_QuestLog.GetSelectedQuest = function() return 502 end
+            ns.Comm:Flush(); sent = {}
+            QM:Pushed(); ns.Comm:Flush()
+            assert(sent[1] and sent[1]:find("^U|502|"), "game's share not told: " .. tostring(sent[1]))
+            T.sharing = true; QM.told = {}; sent = {}; QM:Pushed(); ns.Comm:Flush(); T.sharing = false
+            assert(#sent == 0, "own share told twice")
+            -- a full list with a lost piece: nothing taken away, asked again at once
+            T.askedOne = {}
+            T:OnFullStart("Bob")
+            T:OnBundle("Bob", "501:1:1/1")
+            T:OnFullEnd("Bob", T.Digest({ [501] = { done = true, prog = "1/1" }, [503] = { prog = "0/5" }, [504] = { prog = "0/1" } }))
+            assert(T.members.Bob.quests[503], "incomplete list took quests away")
+            ns.Comm:Flush()
+            local asked = false
+            for _, m in ipairs(sent) do if m == "Y|Bob" then asked = true end end
+            assert(asked, "incomplete list not asked again")
+            -- complete: what is not in it is gone
+            T:OnFullStart("Bob"); T:OnBundle("Bob", "501:1:1/1")
+            T:OnFullEnd("Bob", T.Digest({ [501] = { done = true, prog = "1/1" } }))
+            assert(not T.members.Bob.quests[503], "complete list kept a gone quest")
+            -- older versions: the end without a fingerprint
+            T:OnFullStart("Cara"); T:OnFullEnd("Cara", "")
+            -- a throttled message is sent again
+            local tries = 0
+            C_ChatInfo.SendAddonMessage = function() tries = tries + 1; return tries == 1 and 3 or 0 end
+            ns.Comm:SendGroup("C", "x"); ns.Comm:Flush()
+            assert(ns.Comm.retried and ns.Comm.retried >= 1, "throttled message not sent again")
+            CMP.frame:Hide()
+            C_QuestLog.IsPushableQuest, GetQuestLogPushable, C_QuestLog.SetSelectedQuest, C_QuestLog.GetQuestsOnMap = realIPQ, realGQLP, realSel, realGQOM
+            C_QuestLog.GetSelectedQuest = nil
+            QuestMapFrame, WorldMapFrame = nil, nil
+            st.active[501] = nil
+            T.InGroup, T.Roster, T.Leader, T.members, T.mine = realIG, realRoster, realLeader, realMembers, realMine
+            C_ChatInfo.SendAddonMessage = realSAM
+            IsInGroup = realIsIG
+            T.pushCache = {}
+        end
         ns.Wizard:Open(true)
         for _ = 1, 30 do ns.Wizard:Go(1) end
         assert(ForeverQoLPanelDB.wizard == ns.VERSION, "wizard not finished")
+        -- first start: the short tour (overview, the topics, done), with presets
+        ns.Wizard:Open(true)
+        assert(#ns.Wizard.pages == #ns.Wizard.SETUP + 1 and ns.Wizard.pages[2].id == "s_look", "setup pages: " .. #ns.Wizard.pages)
+        for i = 1, #ns.Wizard.pages do ns.Wizard:Jump(i) end
+        ns.Wizard.ApplyPreset("lean")
+        assert(ForeverQoLPanelDB.gameplay.questAccept == false and ForeverQoLPanelDB.radar.enabled == false, "lean preset")
+        ns.Wizard.ApplyPreset("all")
+        assert(ForeverQoLPanelDB.panel.repBar == true and ForeverQoLPanelDB.warnings.flask == true, "all preset")
+        ns.Wizard.ApplyPreset("rec")
+        assert(ForeverQoLPanelDB.gameplay.questAccept == ns.defaults.gameplay.questAccept and ForeverQoLPanelDB.panel.repBar == ns.defaults.panel.repBar, "recommended preset")
+        ns.Wizard:Finish()
+        -- an update from far back: at most NEWS_MAX pages, the important ones first
         ForeverQoLPanelDB.wizard = "0.1.0"; ns.Wizard:Open(false)
-        assert(#ns.Wizard.pages == 50, "update pages: " .. #ns.Wizard.pages)
-        for i = 1, 8 do ns.Wizard:Jump(i) end
-        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 7 and ns.Wizard.pages[2].id == "warnbag", "news pages: " .. #ns.Wizard.pages)
+        assert(#ns.Wizard.pages == ns.Wizard.NEWS_MAX + 1 and ns.Wizard.more > 0, "update pages: " .. #ns.Wizard.pages)
+        assert(ns.Wizard.pages[2].id == "rename" and ns.Wizard.pages[3].id == "procs", "important first: " .. ns.Wizard.pages[2].id)
+        for i = 1, #ns.Wizard.pages do ns.Wizard:Jump(i) end
+        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 11 and ns.Wizard.pages[2].id == "rename" and ns.Wizard.pages[11].id == "warnpanel", "news pages: " .. #ns.Wizard.pages)
+        for i = 2, 5 do ns.Wizard:Jump(i) end
+        -- the pages of 1.8.7 (seen coming from 1.8.6)
+        ns.Wizard.NEWS_MAX = 50
+        ForeverQoLPanelDB.wizard = "1.8.6"; ns.Wizard:Open(false)
+        ns.Wizard.NEWS_MAX = 8
         -- the place is chosen by two screenshots; the page's text stands in a card as paragraphs and list points
         local placeAt
         for i, pg in ipairs(ns.Wizard.pages) do if pg.id == "togetherplace" then placeAt = i end end
@@ -1844,7 +2474,7 @@ for i = 1, #ns.Options.PAGES do
     ns.XP.Describe(ns.XP)
     errors = lua.eval("function() return #ForeverQoLPanelDB.debug.errors end")()
     assert errors == 0, lua.eval("function() return ForeverQoLPanelDB.debug.errors[1] end")()
-    assert ns.Minimap.List(ns.Minimap)[1].name == "Forever QoL Panel"
+    assert ns.Minimap.List(ns.Minimap)[1].name == "Readycheck"
     names = lua.eval("function(ns) local t = {} for _, e in ipairs(ns.Minimap.entries) do t[#t+1] = e.name end return table.concat(t, '|') end")(ns)
     assert names == "Baganator|Darkmoon Arcade|Good Range|LFG Forever", names
     print(f"smoke ok: panel width {dock.width}, quest XP {ns.XP.cachedQuestXP}")

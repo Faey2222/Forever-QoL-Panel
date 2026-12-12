@@ -1,4 +1,4 @@
-# Forever QoL Panel
+# Readycheck – Quality of Life Tools (formerly Forever QoL Panel)
 
 An all-in-one quality-of-life addon for World of Warcraft: Forever, designed to look like part of the base game.
 

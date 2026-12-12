@@ -707,6 +707,30 @@ def("radar", {
     click = function() ns.Radar:Toggle() end,
 })
 
+-- Warnings (Warnings.lua): how many, the list of what is missing below the element ----------------------------
+
+def("warnings", {
+    icon = "Interface\\Icons\\Ability_Warrior_BattleShout",
+    -- just the icon; only the count stands beside it while something is missing
+    minWidth = 0,
+    text = function()
+        local n = ns.db.warnings.enabled and #(ns.Warnings.current or {}) or 0
+        return n > 0 and ("|cffff4040" .. n .. "|r") or ""
+    end,
+    pulse = function() return #(ns.Warnings.current or {}) > 0 end,
+    tip = function(tt)
+        header(tt, L.ITEM_warnings)
+        local list = ns.Warnings.current or {}
+        if not ns.db.warnings.enabled then tt:AddLine(L.NAV_OFF, 1, 0.3, 0.3)
+        elseif #list == 0 then tt:AddLine(L.WARN_EL_NONE, 0.82, 0.82, 0.82) end
+        for _, w in ipairs(list) do
+            tt:AddLine("|T" .. tostring(w[1] or "Interface\\Icons\\INV_Misc_QuestionMark") .. ":14:14:0:0:64:64:5:59:5:59|t  " .. tostring(w[2]), 1, 0.82, 0)
+        end
+        hint(tt, L.CLICK_WARNINGS)
+    end,
+    click = function() ns.Warnings:Toggle() end,
+})
+
 -- Questing together (Together.lua) -------------------------------------------------------
 
 def("together", {
@@ -759,6 +783,7 @@ def("together", {
                 end
             end
             root:CreateDivider()
+            root:CreateButton(L.CMP_OPEN, function() ns.Compare:Toggle() end)
             root:CreateCheckbox(L.OPT_TOG_WINDOW, function() return ns.db.together.window end, function()
                 ns.db.together.window = not ns.db.together.window
                 T:Changed()
@@ -1467,9 +1492,9 @@ end
 -- Elements by theme, for the options and the right-click menu. Elements not listed land in the last group.
 E.GROUPS = {
     { "EL_GROUP_MONEY", { "gold", "session", "bags", "materials", "ammo", "shards" } },
-    { "EL_GROUP_PROGRESS", { "xph", "durability", "honor", "pvp", "favor" } },
+    { "EL_GROUP_PROGRESS", { "xph", "durability", "warnings", "together", "honor", "pvp", "favor" } },
     { "EL_GROUP_WORLD", { "hearth", "zone", "coords", "tracking", "radar", "clock", "stopwatch" } },
-    { "EL_GROUP_SYSTEM", { "mail", "wim", "together", "latency", "fps", "addons" } },
+    { "EL_GROUP_SYSTEM", { "mail", "wim", "latency", "fps", "addons" } },
 }
 
 -- { { title, { keys available to this character } }, ... }
