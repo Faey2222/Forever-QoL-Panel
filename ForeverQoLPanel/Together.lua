@@ -2935,6 +2935,10 @@ local function watch(id, on)
 end
 
 function T:SyncTracking()
+    -- Not in combat: tracking and the focus make the game redraw its map pins at once, and from our code that is
+    -- blocked in combat (ADDON_ACTION_BLOCKED "SetPassThroughButtons"). Done after the fight instead.
+    if InCombatLockdown and InCombatLockdown() then self.trackingPending = true; return end
+    self.trackingPending = nil
     -- kept apart from the group's state: when the group ends, what the addon tracked is still untracked
     local d = db()
     d.ourWatch = d.ourWatch or {}
@@ -3423,6 +3427,7 @@ ns.OnLogin(function()
     pcall(ns.On, "QUEST_LOG_UPDATE", function() if db().enabled then scanSoon() end end)
     pcall(ns.On, "PLAYER_REGEN_ENABLED", function()
         if T.trackerPending then ns.Debug.Call("Together", T.CheckTracker, T) end
+        if T.trackingPending then ns.Debug.Call("Together:Tracking", T.SyncTracking, T) end
         -- the quest items' clicks laid right again after the fight
         ns.Debug.Call("Together", T.SyncItemButtons, T)
     end)

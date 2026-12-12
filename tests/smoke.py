@@ -2283,6 +2283,17 @@ for i = 1, #ns.Options.PAGES do
                 assert(T:ActiveOrdered()[1] == 502 and sent[1] == "O|502,501", "move up: " .. tostring(sent[1]))
                 T:SyncTracking()
                 assert(focus == 502, "top quest not focused")
+                -- in a fight nothing is tracked or focused (the game's map pins would be blocked), after it yes
+                local realICL = InCombatLockdown
+                InCombatLockdown = function() return true end
+                T:MoveUp(501)
+                T:SyncTracking()
+                assert(focus == 502 and T.trackingPending, "focus changed in a fight")
+                InCombatLockdown = realICL
+                MOCK_fire("PLAYER_REGEN_ENABLED")
+                assert(focus == 501 and not T.trackingPending, "focus not set after the fight")
+                T:MoveUp(502)
+                T:SyncTracking()
                 -- a member gets the order from the leader
                 T.Leader = function() return false end
                 local realFL = UnitIsGroupLeader
