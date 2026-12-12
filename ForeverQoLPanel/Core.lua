@@ -5,7 +5,7 @@ ns.title = "Readycheck"                              -- short, in chat lines and
 ns.fullTitle = "Readycheck – Quality of Life Tools"
 ns.subtitle = "Quality of Life Tools"   -- formerly "Forever QoL Panel" (folder and saved data keep that name)
 ns.WEBSITE = "www.readycheck.org"
-ns.VERSION = "2.0.1"   -- the setup wizard shows the pages of features newer than the last version seen
+ns.VERSION = "2.1.0"   -- the setup wizard shows the pages of features newer than the last version seen
 ns.MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\media\\"
 
 function ns.Tex(name)
@@ -309,7 +309,7 @@ ns.defaults = {
         textColor = "gold", textAlpha = 0.9, pulse = true, countdown = true, sound = true, soundChoice = "fsProc",
         hideGame = false, x = 0, y = 0, on = {}, place = {}, mwFrom = 1, mwText = "time", mwGlow = true },
     together = { enabled = true, window = true, place = "window", trackerCollapsed = false, locked = false, xpWindow = true, xpSeparate = false, xpLocked = false,
-        minimizeTracker = true, mapGlow = true, mapStyle = "ring", logButton = true, shareButton = true, autoShare = true, questItems = true, trackActive = true, autoAccept = true, soundAllDone = true, turnInWatch = true, soundTurnIn = true,
+        minimizeTracker = true, mapGlow = true, mapStyle = "ring", logButton = true, shareButton = true, autoShare = true, questItems = true, abandonSend = true, abandonFollow = "ask", trackActive = true, autoAccept = true, soundAllDone = true, turnInWatch = true, soundTurnIn = true,
         announceMine = true, announceGroup = true, announcePick = true, announceHide = true },   -- done quests said in the group chat   -- autoAccept: quests shared through the addon are accepted   -- Blizzard's quest tracker folds up while most of the group uses the addon   -- xpPos when the XP window is moved
     -- enemy radar (Radar.lua): sounds, the stealth warning, the list below the element; stealthPos when moved
     radar = { enabled = true, sound = "fsEnemy", stealthSound = "fsAlarm", stealthWarning = true, stealthTime = 6,

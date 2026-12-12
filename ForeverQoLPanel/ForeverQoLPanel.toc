@@ -39,6 +39,7 @@ Beasts.lua
 WeightData.lua
 LootOpt.lua
 LootIgnore.lua
+Abandon.lua
 Disenchant.lua
 Mover.lua
 CastBar.lua

@@ -291,6 +291,10 @@ local PAGES = {
     { id = "togitems", icon = "Interface\\Icons\\INV_Misc_Bag_10", since = "2.0.0", title = "WZ_TOGITEMS", text = "WZ_TOGITEMS_TEXT", controls = {
         { "check", "OPT_TOG_ITEMS", function() return ns.db.together end, "questItems" },
     } },
+    { id = "togabandon", icon = "Interface\\Icons\\Ability_Rogue_FeignDeath", since = "2.1.0", title = "WZ_TOGABANDON", text = "WZ_TOGABANDON_TEXT", controls = {
+        { "check", "OPT_TOG_ABANDON", function() return ns.db.together end, "abandonSend" },
+        { "choice", "OPT_TOG_ABFOLLOW", function() return ns.db.together end, "abandonFollow", { { "ask", "QA_FOLLOW_ASK" }, { "auto", "QA_FOLLOW_AUTO" }, { "off", "QA_FOLLOW_OFF" } } },
+    } },
     { id = "lootskip", icon = "Interface\\Buttons\\UI-GroupLoot-Pass-Up", since = "2.0.0", title = "WZ_LOOTSKIP", text = "WZ_LOOTSKIP_TEXT", controls = {
         { "check", "OPT_LI_ON", function() return ns.db.lootopt end, "skipOn", onChange = function() ns.LootIgnore:SyncAuto(); ns.LootIgnore:BagButtons() end },
         { "choice", "OPT_LI_MODE", function() return ns.db.lootopt end, "skipMode", { { "leave", "LI_MODE_LEAVE" }, { "delete", "LI_MODE_DELETE" } } },

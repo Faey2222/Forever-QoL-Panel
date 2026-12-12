@@ -2292,6 +2292,63 @@ for i = 1, #ns.Options.PAGES do
                 InCombatLockdown = realICL
                 MOCK_fire("PLAYER_REGEN_ENABLED")
                 assert(focus == 501 and not T.trackingPending, "focus not set after the fight")
+                -- abandoning for the group: the leader's own abandoning is sent, a member abandons it (in a fight: after)
+                do
+                    local A = ns.Abandon
+                    local inLog, abandonQ, selQ = { [501] = 3, [502] = 4 }, nil, nil
+                    local realIdx, realSAQ, realAQ, realGAQ = C_QuestLog.GetLogIndexForQuestID, C_QuestLog.SetAbandonQuest, C_QuestLog.AbandonQuest, C_QuestLog.GetAbandonQuest
+                    local realSel2, realGSel = C_QuestLog.SetSelectedQuest, C_QuestLog.GetSelectedQuest
+                    C_QuestLog.GetLogIndexForQuestID = function(id) return inLog[id] end
+                    C_QuestLog.SetSelectedQuest = function(id) selQ = id end
+                    C_QuestLog.GetSelectedQuest = function() return selQ end
+                    C_QuestLog.SetAbandonQuest = function() abandonQ = selQ end
+                    C_QuestLog.AbandonQuest = function() if abandonQ then inLog[abandonQ] = nil end; abandonQ = nil end
+                    C_QuestLog.GetAbandonQuest = function() return abandonQ or 0 end
+                    -- leader: the game asks, then abandons
+                    ns.Comm:Flush(); sent = {}
+                    selQ = 502; C_QuestLog.SetAbandonQuest(); A.noted = A.Noted(); C_QuestLog.AbandonQuest(); A:Abandoned(); ns.Comm:Flush()
+                    assert(sent[1] and sent[1]:find("^W|502|"), "abandon not sent: " .. tostring(sent[1]))
+                    inLog[502] = 4
+                    -- member: from someone else than the leader nothing happens
+                    local realFL = T.FromLeader
+                    T.FromLeader = function(n) return n == "Bob" end
+                    A:OnAbandon("Cara", 502, "Wölfe")
+                    assert(inLog[502], "abandoned on a member's word")
+                    -- auto: abandoned at once, your selection kept (the default asks)
+                    assert(ForeverQoLPanelDB.together.abandonFollow == "ask", "default is not ask")
+                    ForeverQoLPanelDB.together.abandonFollow = "auto"
+                    selQ = 501
+                    A:OnAbandon("Bob", 502, "Wölfe")
+                    assert(not inLog[502] and selQ == 501, "not abandoned like the leader")
+                    -- in a fight: after it
+                    inLog[502] = 4
+                    InCombatLockdown = function() return true end
+                    A:OnAbandon("Bob", 502, "Wölfe")
+                    assert(inLog[502] and A.later[502], "abandoned in a fight")
+                    InCombatLockdown = realICL
+                    MOCK_fire("PLAYER_REGEN_ENABLED")
+                    assert(not inLog[502], "not abandoned after the fight")
+                    -- the game would not: the window offers it, its button abandons it
+                    inLog[502] = 4
+                    C_QuestLog.AbandonQuest = function() end
+                    A:OnAbandon("Bob", 502, "Wölfe")
+                    MOCK_runTimers()
+                    assert(A.win and A.win:IsShown() and #A.queue == 1, "no window when the game would not")
+                    C_QuestLog.AbandonQuest = function() if abandonQ then inLog[abandonQ] = nil end; abandonQ = nil end
+                    A.win.abandon:GetScript("OnClick")(A.win.abandon)
+                    assert(not inLog[502] and not A.win:IsShown(), "window button did not abandon")
+                    -- "ask": the window at once; "Keep" leaves it
+                    inLog[502] = 4
+                    ForeverQoLPanelDB.together.abandonFollow = "ask"
+                    A:OnAbandon("Bob", 502, "Wölfe")
+                    assert(A.win:IsShown() and inLog[502], "ask: no window")
+                    A.win.keep:GetScript("OnClick")(A.win.keep)
+                    assert(inLog[502] and not A.win:IsShown(), "keep abandoned it")
+                    ForeverQoLPanelDB.together.abandonFollow = "auto"
+                    T.FromLeader = realFL
+                    C_QuestLog.GetLogIndexForQuestID, C_QuestLog.SetAbandonQuest, C_QuestLog.AbandonQuest, C_QuestLog.GetAbandonQuest = realIdx, realSAQ, realAQ, realGAQ
+                    C_QuestLog.SetSelectedQuest, C_QuestLog.GetSelectedQuest = realSel2, realGSel
+                end
                 T:MoveUp(502)
                 T:SyncTracking()
                 -- a member gets the order from the leader
@@ -2450,8 +2507,8 @@ for i = 1, #ns.Options.PAGES do
         assert(#ns.Wizard.pages == ns.Wizard.NEWS_MAX + 1 and ns.Wizard.more > 0, "update pages: " .. #ns.Wizard.pages)
         assert(ns.Wizard.pages[2].id == "rename" and ns.Wizard.pages[3].id == "procs", "important first: " .. ns.Wizard.pages[2].id)
         for i = 1, #ns.Wizard.pages do ns.Wizard:Jump(i) end
-        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 11 and ns.Wizard.pages[2].id == "rename" and ns.Wizard.pages[11].id == "warnpanel", "news pages: " .. #ns.Wizard.pages)
-        for i = 2, 5 do ns.Wizard:Jump(i) end
+        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 2 and ns.Wizard.pages[2].id == "togabandon", "news pages: " .. #ns.Wizard.pages)
+        ns.Wizard:Jump(2)
         -- the pages of 1.8.7 (seen coming from 1.8.6)
         ns.Wizard.NEWS_MAX = 50
         ForeverQoLPanelDB.wizard = "1.8.6"; ns.Wizard:Open(false)

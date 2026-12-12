@@ -822,6 +822,9 @@ local PAGES = {
             check(L.OPT_TOG_ACCEPT, L.OPT_TOG_ACCEPT_TIP, together, "autoAccept", Tg),
             check(L.OPT_TOG_AUTOSHARE, L.OPT_TOG_AUTOSHARE_TIP, together, "autoShare", Tg),
             check(L.OPT_TOG_ITEMS, L.OPT_TOG_ITEMS_TIP, together, "questItems", Tg),
+            check(L.OPT_TOG_ABANDON, L.OPT_TOG_ABANDON_TIP, together, "abandonSend", Tg),
+            choice(L.OPT_TOG_ABFOLLOW, L.OPT_TOG_ABFOLLOW_TIP, together, "abandonFollow",
+                { { "ask", L.QA_FOLLOW_ASK }, { "auto", L.QA_FOLLOW_AUTO }, { "off", L.QA_FOLLOW_OFF } }, Tg),
             buttons(L.CMP_TITLE, nil, { { L.CMP_OPEN, function() ns.Compare:Open() end } }, Tg),
             -- the game's own quest windows
             check(L.OPT_TOG_MAPGLOW, L.OPT_TOG_MAPGLOW_TIP, together, "mapGlow", Tg),

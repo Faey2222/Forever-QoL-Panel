@@ -82,6 +82,7 @@ local function fromLeader(sender)
     local unit = T.Roster()[sender]
     return unit and UnitIsGroupLeader and readable(UnitIsGroupLeader(unit)) and true or false
 end
+T.FromLeader = fromLeader
 
 -- the quests shown in the window, in the leader's order
 function T:ActiveOrdered()
