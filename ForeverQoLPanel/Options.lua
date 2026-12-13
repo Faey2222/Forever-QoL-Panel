@@ -430,16 +430,34 @@ local PAGES = {
         local list = { { type = "text", label = L.CHARS_TIP } }
         local me, myRealm = UnitName("player"), ns.Realm()
         local lastRealm
+        -- the realms known (for characters the game filed under none)
+        local realms = {}
+        for realm in pairs(ns.db.gold or {}) do if realm ~= "" and realm ~= "?" then realms[#realms + 1] = realm end end
+        table.sort(realms)
         for _, c in ipairs(ns.Characters()) do
             local realm, faction, name, e = c[1], c[2], c[3], c[4]
-            if realm ~= lastRealm then list[#list + 1] = header(ns.ShortRealm(realm)); lastRealm = realm end
+            if realm ~= lastRealm then
+                list[#list + 1] = header((realm == "" or realm == "?") and L.CHARS_NOREALM or ns.ShortRealm(realm))
+                lastRealm = realm
+            end
             local col = RAID_CLASS_COLORS and RAID_CLASS_COLORS[e.class or ""]
             local full = ns.CharName(name, e)
             local label = (col and col.colorStr and ("|c" .. col.colorStr .. full .. "|r") or full)
                 .. (e.level and ("  |cff9d9d9d" .. L.LVL_N:format(e.level) .. "|r") or "")
             local tip = (FACTION_ALLIANCE and faction == "Alliance" and FACTION_ALLIANCE)
                 or (FACTION_HORDE and faction == "Horde" and FACTION_HORDE) or faction
-            if name == me and realm == myRealm then
+            if realm == "" or realm == "?" then
+                -- realm not known: a button per known realm puts it there (and remove, as for the others)
+                local btns = {}
+                for _, r in ipairs(realms) do
+                    btns[#btns + 1] = { L.CHARS_MOVE:format(ns.ShortRealm(r)), function()
+                        ns.MoveCharacter(realm, faction, name, r)
+                        O:Render(true)
+                    end }
+                end
+                btns[#btns + 1] = { L.CHARS_REMOVE, function() ns.RemoveCharacter(realm, faction, name); O:Render(true) end }
+                list[#list + 1] = buttons(label, L.CHARS_NOREALM_TIP, btns)
+            elseif name == me and realm == myRealm then
                 -- a row without a button, so it stays in its realm's card
                 list[#list + 1] = buttons(label .. "  |cff9d9d9d(" .. L.CHARS_YOU .. ")|r", tip, {})
             else

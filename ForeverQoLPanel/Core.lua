@@ -5,7 +5,7 @@ ns.title = "Readycheck"                              -- short, in chat lines and
 ns.fullTitle = "Readycheck – Quality of Life Tools"
 ns.subtitle = "Quality of Life Tools"   -- formerly "Forever QoL Panel" (folder and saved data keep that name)
 ns.WEBSITE = "www.readycheck.org"
-ns.VERSION = "2.1.1"   -- the setup wizard shows the pages of features newer than the last version seen
+ns.VERSION = "2.1.2"   -- the setup wizard shows the pages of features newer than the last version seen
 ns.MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\media\\"
 
 function ns.Tex(name)
@@ -68,8 +68,25 @@ end
 -- overview then filed the character under an empty realm). Then: the other realm functions, else the realm where
 -- this character is known already (from earlier logins), else the last known name. nil when nothing is known.
 local function plainName(v) return type(v) == "string" and not ns.Secret(v) and v ~= "" and v or nil end
+-- The server's number in the character's GUID ("Player-<server>-<id>"): the same for all characters of a realm. Which
+-- realm it stands for is learned whenever the realm's name is known (ns.db.realmIds) - so a new character finds its
+-- realm even while the game answers "".
+function ns.ServerID()
+    local g = UnitGUID and plainName(UnitGUID("player"))
+    return g and g:match("^Player%-(%d+)%-") or nil
+end
+local function learn(r)
+    local sid = ns.ServerID()
+    if not (r and sid and ns.db) then return end
+    ns.db.realmIds = ns.db.realmIds or {}
+    ns.db.realmIds[sid] = r
+end
+ns.LearnRealm = learn
 function ns.Realm()
     local r = plainName(GetRealmName and GetRealmName()) or plainName(GetNormalizedRealmName and GetNormalizedRealmName())
+    if r then learn(r) end
+    local sid = not r and ns.db and ns.db.realmIds and ns.ServerID()
+    if sid then r = plainName(ns.db.realmIds[sid]) end
     if not r and ns.db and ns.db.gold then
         local me, faction = UnitName("player"), UnitFactionGroup("player")
         local found
@@ -80,6 +97,7 @@ function ns.Realm()
             end
         end
         r = found
+        if r then learn(r) end
     end
     if r then ns.lastRealm = r end
     if ns.Debug and ns.db and ns.db.debug and not ns.realmNoted then
@@ -88,7 +106,7 @@ function ns.Realm()
         if UnitFullName then fn, fr = UnitFullName("player") end
         ns.Debug.Set("realmApis", { realm = tostring(GetRealmName and GetRealmName()),
             normalized = tostring(GetNormalizedRealmName and GetNormalizedRealmName()), fullRealm = tostring(fr),
-            id = tostring(GetRealmID and GetRealmID()), used = tostring(r or ns.lastRealm) })
+            id = tostring(GetRealmID and GetRealmID()), server = tostring(ns.ServerID()), used = tostring(r or ns.lastRealm) })
     end
     return r or ns.lastRealm
 end
@@ -166,6 +184,34 @@ function ns.Characters()
     end
     table.sort(list, function(a, b) if a[1] ~= b[1] then return a[1] < b[1] end return a[3] < b[3] end)
     return list
+end
+
+-- A character filed under the wrong realm (an empty one: the game did not tell it) goes to another: gold overview
+-- (also the mail list) and bag counts; the newer entry wins. The character playing now: its server learns the realm.
+function ns.MoveCharacter(from, faction, name, to)
+    if not (to and to ~= "" and from ~= to) then return end
+    local gold = ns.db.gold or {}
+    local e = gold[from] and gold[from][faction] and gold[from][faction][name]
+    if e then
+        gold[to] = gold[to] or {}
+        gold[to][faction] = gold[to][faction] or {}
+        local old = gold[to][faction][name]
+        if not old or (e.level or 0) >= (old.level or 0) then gold[to][faction][name] = e end
+        gold[from][faction][name] = nil
+        if next(gold[from][faction]) == nil then gold[from][faction] = nil end
+        if next(gold[from]) == nil then gold[from] = nil end
+    end
+    local items, key = ns.db.items, faction .. ":" .. name
+    if items and items[from] and items[from][key] then
+        items[to] = items[to] or {}
+        items[to][key] = items[from][key]
+        items[from][key] = nil
+        if next(items[from]) == nil then items[from] = nil end
+    end
+    if name == UnitName("player") and faction == UnitFactionGroup("player") then
+        learn(to)
+        ns.lastRealm = to
+    end
 end
 
 -- Forgets a character that no longer exists: gold overview (also the mail list), bag counts, session, action bar.

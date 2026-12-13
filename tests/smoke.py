@@ -89,7 +89,38 @@ do
     local me = UnitName("player")
     g["Some Realm 6 PvP"] = { [UnitFactionGroup("player")] = { [me] = { money = 1 } } }
     local saved = g[real]; g[real] = nil
+    local realGUID = UnitGUID
+    UnitGUID = function() return "Player-1234-0ABC" end
     assert(ns.Realm() == "Some Realm 6 PvP", "realm from the known character: " .. tostring(ns.Realm()))
+    -- the realm learned for the server: a new character of it (known nowhere) finds it too
+    assert(ForeverQoLPanelDB.realmIds["1234"] == "Some Realm 6 PvP", "server's realm not learned")
+    g["Some Realm 6 PvP"] = nil; ns.lastRealm = nil
+    assert(ns.Realm() == "Some Realm 6 PvP", "realm from the server: " .. tostring(ns.Realm()))
+    -- a character under no realm put where it belongs by hand (Characters page)
+    ForeverQoLPanelDB.realmIds = nil; ns.lastRealm = nil
+    g[""] = { Alliance = { Newbie = { money = 3, level = 6 } } }
+    ForeverQoLPanelDB.items[""] = { ["Alliance:Newbie"] = { bags = { [1] = 1 }, bank = {} } }
+    ns.MoveCharacter("", "Alliance", "Newbie", "Some Realm 6 PvP")
+    assert(g["Some Realm 6 PvP"].Alliance.Newbie.level == 6 and g[""] == nil and ForeverQoLPanelDB.items["Some Realm 6 PvP"]["Alliance:Newbie"], "character not moved")
+    g["Some Realm 6 PvP"] = { [UnitFactionGroup("player")] = { [me] = { money = 1 } } }
+    g[""] = { [UnitFactionGroup("player")] = { [me] = { money = 2, level = 7 } } }
+    ns.MoveCharacter("", UnitFactionGroup("player"), me, "Some Realm 6 PvP")
+    assert(ForeverQoLPanelDB.realmIds["1234"] == "Some Realm 6 PvP", "moving yourself did not teach the server's realm")
+    ForeverQoLPanelDB.items["Some Realm 6 PvP"] = nil
+    -- the Characters page: one under no realm gets a button per known realm
+    g[""] = { Alliance = { Newbie = { money = 3, level = 6 } } }
+    local chars
+    for _, p in ipairs(ns.Options.PAGES) do if p.title == "SEC_CHARS" then chars = p end end
+    local moveBtns
+    for _, sp in ipairs(ns.Options.Compact(chars.build())) do
+        if sp.type == "button" and sp.label and sp.label:find("Newbie") then moveBtns = sp.buttons end
+    end
+    assert(moveBtns and #moveBtns >= 2 and moveBtns[1][1]:find("PvP"), "no move buttons for a character without realm")
+    moveBtns[1][2]()
+    assert(g[""] == nil, "move button did not move")
+    for i, p in ipairs(ns.Options.PAGES) do if p == chars then ns.Options:Open(i) end end
+    ForeverQoLPanelDB.realmIds = nil
+    UnitGUID = realGUID
     g[real] = saved; g["Some Realm 6 PvP"] = nil
     GetRealmName, GetNormalizedRealmName = realGRN, realNorm
     ns.lastRealm = nil
