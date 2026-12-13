@@ -25,7 +25,7 @@ local function deliver(msg, ch, tries)
     if type(res) == "table" then res = res.result or res[1] end
     local log = C.sentLog
     log[#log + 1] = date("%H:%M:%S") .. " " .. ch .. " " .. msg:sub(1, 1) .. " ok=" .. tostring(ok) .. " res=" .. tostring(res)
-        .. ((tries or 0) > 0 and (" try=" .. tries) or "")
+        .. ((tries or 0) > 0 and (" try=" .. tries) or "") .. " wait=" .. (C.queue and #C.queue or 0)
     if #log > 15 then table.remove(log, 1) end
     ns.Debug.Set("commSent", log)
     return ok and type(res) == "number" and C.THROTTLED[res] or false
@@ -57,13 +57,36 @@ function C.GroupTargets()
     return {}
 end
 
--- kind and fields joined with "|" (the fields must not contain it); at most a few messages a second
-local queue, ticking = {}, false
+-- kind and fields joined with "|" (the fields must not contain it)
+--
+-- The server lets a prefix send about ten messages at once and then about one a second: sent faster, it refuses them
+-- (see above) and a refused message waits and is tried again - a member's progress then came late or, after many
+-- refusals, never. So the queue keeps to that budget itself (C.BURST at once, C.RATE a second after that) and keeps
+-- itself short:
+--  * a newer state replaces a waiting older one of the same thing (a quest's progress Q|id, your XP X, the check C,
+--    a sighting S|name): only the newest goes out, not every step on the way;
+--  * questing together and the group's XP go before the rest (enemy sightings, versions), so a busy enemy radar does
+--    not hold up the group's numbers.
+local queue = {}
+C.BURST, C.RATE = 8, 1
+C.tokens, C.tokenAt = C.BURST, nil
 function C:Send(kind, ...) return self:SendTo(C.Targets(), kind, ...) end
 function C:SendGroup(kind, ...) return self:SendTo(C.GroupTargets(), kind, ...) end
 -- what questing together sends: nothing of it while its test runs (made-up quests must not reach the real group)
 C.TOGETHER = { Q = true, R = true, H = true, P = true, A = true, Y = true, U = true, N = true, D = true, T = true,
     K = true, B = true, X = true, C = true, Z = true, E = true, G = true, J = true, O = true }
+-- the same thing in a newer state: [kind] = how many fields name the thing (0: the kind alone)
+C.REPLACE = { Q = 1, X = 0, C = 0, S = 1 }
+-- what may wait behind the group's messages
+C.LOW = { S = true, V = true }
+
+local function keyOf(kind, parts, ch)
+    local n = C.REPLACE[kind]
+    if not n then return nil end
+    local k = kind .. "|" .. ch
+    for i = 2, n + 1 do k = k .. "|" .. tostring(parts[i] or "") end
+    return k
+end
 
 function C:SendTo(targets, kind, ...)
     if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return end
@@ -76,36 +99,71 @@ function C:SendTo(targets, kind, ...)
     local msg = table.concat(parts, "|")
     if #msg > 250 then return end
     for _, ch in ipairs(targets) do
-        -- the same message waiting already (e.g. a full list asked for by several members): once is enough
-        local dup = false
-        for _, q in ipairs(queue) do if q[1] == msg and q[2] == ch then dup = true break end end
-        if not dup then queue[#queue + 1] = { msg, ch, 0 } end
+        local key = keyOf(kind, parts, ch)
+        local placed = false
+        for i, q in ipairs(queue) do
+            -- the same message waiting already (e.g. a full list asked for by several members): once is enough
+            if q[1] == msg and q[2] == ch then placed = true break end
+            -- an older state of the same thing: dropped, the newer one goes to the end (after what came meanwhile,
+            -- e.g. the quest's removal before it was accepted again)
+            if key and q[4] == key then table.remove(queue, i) break end
+        end
+        if not placed then
+            local item = { msg, ch, 0, key, low = C.LOW[kind] }
+            local at = #queue + 1
+            if not item.low then
+                -- before the first waiting low one (not before one the server refused and that is tried again)
+                for i = 1, #queue do if queue[i].low and queue[i][3] == 0 then at = i break end end
+            end
+            table.insert(queue, at, item)
+        end
     end
     C.Pump()
 end
+C.queue = queue
 
--- the queue goes out a message every quarter second, one a second for 20 s after a refusal
+-- the budget: C.BURST messages, refilled by C.RATE a second
+local function refill()
+    local now = GetTime()
+    if C.tokenAt then C.tokens = math.min(C.BURST, C.tokens + (now - C.tokenAt) * C.RATE) end
+    C.tokenAt = now
+end
+
+-- The queue goes out within the budget; after a refusal one every 1.5 s for 20 s. One chain of timers at a time
+-- (gen: a Flush in between ends the old chain).
+local ticking, gen = false, 0
 function C.Pump()
     if ticking then return end
     ticking = true
+    gen = gen + 1
+    local mine = gen
     local function step()
+        if mine ~= gen then return end
         local item = queue[1]
         if not item then ticking = false return end
+        refill()
+        if C.tokens < 1 then
+            C_Timer.After(math.max(0.1, (1 - C.tokens) / C.RATE), step)
+            return
+        end
+        C.tokens = C.tokens - 1
         if deliver(item[1], item[2], item[3]) and item[3] < 8 then
             item[3] = item[3] + 1
             C.retried = (C.retried or 0) + 1
             C.slowUntil = GetTime() + 20
+            C.tokens = 0
             C_Timer.After(math.min(6, 1.5 * item[3]), step)
             return
         end
         table.remove(queue, 1)
-        C_Timer.After(GetTime() < (C.slowUntil or 0) and 1.05 or 0.25, step)
+        if GetTime() < (C.slowUntil or 0) then C_Timer.After(1.5, step) else step() end
     end
     step()
 end
 
 -- everything still waiting, at once (the waiting queue's timer is not needed then)
 function C:Flush()
+    gen = gen + 1
     while #queue > 0 do
         local item = table.remove(queue, 1)
         if deliver(item[1], item[2], item[3]) then C.retried = (C.retried or 0) + 1 end

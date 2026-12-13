@@ -1,6 +1,6 @@
-### Readycheck 2.1.0 – Abandoning quests together (Beta)
+### Readycheck 2.1.1 – Group numbers kept up to date
 
-#### New
-- **Abandoned for the group (Beta):** when the group leader abandons a quest in the quest log, the members using the addon abandon it too, if they have it. Each member chooses under Questing together › Sharing: ask first with a window (default), abandon at once (after a fight), or keep it. Should the game not let the addon abandon a quest by itself, a window recommends it, with a button to abandon the quest. The leader can switch the sending off ("Abandoning as leader abandons for the group")
+#### Fixed
+- Questing together: progress numbers of the group sometimes stayed behind (for the leader and the members alike). The addon now keeps to the server's limit for addon messages instead of having messages refused and dropped, sends only the newest progress of a quest instead of every step, and puts the group's messages before enemy-radar sightings. A member whose list no longer matches is asked again after half a minute at most (before: up to a minute and a half)
 
 Ideas, wishes or bugs? Let us know on CurseForge, GitHub or at www.readycheck.org.

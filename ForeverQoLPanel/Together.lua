@@ -1067,11 +1067,11 @@ function T:Accepted(a, b)
 end
 
 -- When messages go missing ----------------------------------------------------------------------------------
--- Every minute each member sends a short check of its quest list (C|digest). If it no longer matches what we have of
+-- Every half minute each member sends a short check of its quest list (C|digest). If it no longer matches what we have of
 -- them (a message got lost), their full list is asked for again (Y|name), which replaces the old one (Z ... E). A
 -- member who is offline, gave no answer when the group was asked, or whose check stopped coming has "no answer": the
 -- row is greyed with a note, and they are left out when telling whether a quest is done or turned in by everyone.
-T.HEARTBEAT = 60
+T.HEARTBEAT = 30
 T.SILENT = 150
 
 -- a short fingerprint of a quest list (the same on both sides: id, done, progress)
@@ -1120,7 +1120,7 @@ function T:OnBeat(sender, digest)
     if m then m.beat = GetTime() end
     if digest == T.Digest(m and m.quests) then return end
     self.askedOne = self.askedOne or {}
-    if GetTime() - (self.askedOne[sender] or -60) < 30 then return end
+    if GetTime() - (self.askedOne[sender] or -60) < 15 then return end
     self.askedOne[sender] = GetTime()
     ns.Comm:SendGroup("Y", sender)
 end

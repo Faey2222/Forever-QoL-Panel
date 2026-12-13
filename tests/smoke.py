@@ -2478,6 +2478,23 @@ for i = 1, #ns.Options.PAGES do
             C_ChatInfo.SendAddonMessage = function() tries = tries + 1; return tries == 1 and 3 or 0 end
             ns.Comm:SendGroup("C", "x"); ns.Comm:Flush()
             assert(ns.Comm.retried and ns.Comm.retried >= 1, "throttled message not sent again")
+            -- the queue keeps to the server's budget: a burst, then waits; a newer progress replaces the waiting one,
+            -- the group's messages go before enemy sightings
+            do
+                local out = {}
+                C_ChatInfo.SendAddonMessage = function(_, msg) out[#out + 1] = msg; return 0 end
+                ns.Comm.tokens, ns.Comm.tokenAt, ns.Comm.slowUntil = 0, nil, nil
+                ns.Comm:SendGroup("Q", 501, 0, "1/10")
+                assert(#out == 0 and #ns.Comm.queue == 1, "sent beyond the budget")
+                ns.Comm:SendTo({ "PARTY" }, "S", "Zeiger", "x")
+                ns.Comm:SendGroup("Q", 501, 0, "2/10")
+                ns.Comm:SendGroup("Q", 502, 0, "5/8")
+                local q = ns.Comm.queue
+                assert(#q == 3 and q[1][1] == "Q|501|0|2/10" and q[2][1] == "Q|502|0|5/8" and q[3][1]:find("^S|"), "queue: " .. #q .. " " .. tostring(q[1] and q[1][1]))
+                ns.Comm:Flush()
+                assert(#out == 3 and out[1] == "Q|501|0|2/10", "flush order")
+                ns.Comm.tokens = ns.Comm.BURST
+            end
             CMP.frame:Hide()
             C_QuestLog.IsPushableQuest, GetQuestLogPushable, C_QuestLog.SetSelectedQuest, C_QuestLog.GetQuestsOnMap = realIPQ, realGQLP, realSel, realGQOM
             C_QuestLog.GetSelectedQuest = nil
