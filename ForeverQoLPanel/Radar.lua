@@ -985,6 +985,165 @@ local FAKE = {
     { "Ninevel", "MAGE", 23 }, { "Durgash", "WARRIOR", 31 }, { "Selvane", "ROGUE", 0 },
     { "Mirabel", "PRIEST", 26 }, { "Ottokar", "HUNTER", 25 }, { "Zyreth", "WARLOCK", 28 },
 }
+-- The preview in the options: the radar at work in a loop of about 14 seconds. Enemies come into the list one
+-- after the other (in their groups), one in stealth brings the stealth warning, one targeting you the other one.
+R.PREVIEW_H = 300
+local SCENE = {   -- at second t: the enemy, in stealth, targeting you, its nearness
+    { 0.4, 1 }, { 1.4, 2, nil, nil, 3 }, { 2.4, 5, nil, nil, 4 }, { 4.0, 3, true }, { 8.0, 4, nil, true },
+}
+local function previewAlert(parent, kind)
+    local k = KINDS[kind]
+    local ok, f = pcall(CreateFrame, "Frame", nil, parent, "BackdropTemplate")
+    if not ok or not f then f = CreateFrame("Frame", nil, parent) end
+    f:SetHeight(40)
+    if f.SetBackdrop then
+        f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+            edgeSize = 14, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+        f:SetBackdropColor(unpack(k.bg))
+        f:SetBackdropBorderColor(unpack(k.edge))
+    end
+    f.glow = f:CreateTexture(nil, "ARTWORK")
+    f.glow:SetPoint("TOPLEFT", -8, 8)
+    f.glow:SetPoint("BOTTOMRIGHT", 8, -8)
+    f.glow:SetTexture("Interface\\Buttons\\UI-Panel-Button-Glow")
+    f.glow:SetTexCoord(0, 0.75, 0, 0.609375)
+    f.glow:SetBlendMode("ADD")
+    f.glow:SetVertexColor(unpack(k.glow))
+    f.icon = f:CreateTexture(nil, "OVERLAY")
+    f.icon:SetSize(26, 26)
+    f.icon:SetPoint("LEFT", 8, 0)
+    f.icon:SetTexture(k.icon)
+    f.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    f.text = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    f.text:SetPoint("LEFT", f.icon, "RIGHT", 8, 0)
+    f.text:SetPoint("RIGHT", -8, 0)
+    f.text:SetJustifyH("LEFT")
+    f.text:SetWordWrap(false)
+    f.text:SetTextColor(1, 0.85, 0.8)
+    f:Hide()
+    return f
+end
+local function coloured(e)
+    local col = RAID_CLASS_COLORS and RAID_CLASS_COLORS[e[2]]
+    local name = col and col.colorStr and ("|c" .. col.colorStr .. e[1] .. "|r") or e[1]
+    local cr, cg, cb = R.LevelColor(e[3])
+    return name .. " " .. string.format("|cff%02x%02x%02x", cr * 255, cg * 255, cb * 255) .. "(" .. e[3] .. ")|r"
+end
+function R.MakePreview(parent)
+    local v = CreateFrame("Frame", nil, parent)
+    v.bg = v:CreateTexture(nil, "BACKGROUND")
+    v.bg:SetAllPoints()
+    v.bg:SetColorTexture(0, 0, 0, 0.35)
+    v.target = previewAlert(v, "target")
+    v.target:SetPoint("TOPLEFT", 10, -10)
+    v.target:SetPoint("TOPRIGHT", -10, -10)
+    v.stealth = previewAlert(v, "stealth")
+    v.stealth:SetPoint("TOPLEFT", 10, -58)
+    v.stealth:SetPoint("TOPRIGHT", -10, -58)
+    local ok, list = pcall(CreateFrame, "Frame", nil, v, "BackdropTemplate")
+    if not ok or not list then list = CreateFrame("Frame", nil, v) end
+    list:SetPoint("TOP", 0, -112)
+    list:SetSize(220, 40)
+    list:SetScript("OnSizeChanged", function(s) ns.UI.Skin(s) end)
+    list.rows, list.heads, list.seps = {}, {}, {}
+    for i = 1, #SCENE do
+        local r = CreateFrame("Frame", nil, list)
+        r:SetHeight(ROW_H)
+        r.icon = r:CreateTexture(nil, "ARTWORK")
+        r.icon:SetSize(14, 14)
+        r.icon:SetPoint("LEFT", 2, 0)
+        r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        r.name:SetPoint("LEFT", r.icon, "RIGHT", 6, 0)
+        r.level = r:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        r.level:SetPoint("RIGHT", -2, 0)
+        r.mark = r:CreateTexture(nil, "OVERLAY")
+        r.mark:SetSize(14, 14)
+        r.mark:SetPoint("RIGHT", r.level, "LEFT", -4, 0)
+        r.mark:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        list.rows[i] = r
+        local h = list:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        local font, _, flags = h:GetFont()
+        if font then h:SetFont(font, 9, flags) end
+        list.heads[i] = h
+        local s = list:CreateTexture(nil, "ARTWORK")
+        s:SetHeight(1)
+        s:SetColorTexture(1, 1, 1, 1)
+        list.seps[i] = s
+    end
+    v.list = list
+    v.t = 0
+    v:SetScript("OnUpdate", function(self, elapsed)
+        self.t = self.t + elapsed
+        if self.t >= 14 then self.t = 0 end
+        local a = 0.6 + 0.4 * math.cos(self.t * 7)
+        self.stealth.glow:SetAlpha(a)
+        self.target.glow:SetAlpha(a)
+        local n = 0
+        for _, s in ipairs(SCENE) do if self.t >= s[1] then n = n + 1 end end
+        if n ~= self.n then self.n = n; R.FillPreview(self) end
+        self.stealth:SetShown(self.t >= 4 and self.t < 9)
+        self.target:SetShown(self.t >= 8 and self.t < 12.5)
+    end)
+    return v
+end
+function R.FillPreview(v)
+    local list = v.list
+    local shown = {}
+    for i = 1, v.n or 0 do
+        local s = SCENE[i]
+        local e = FAKE[s[2]]
+        local g = (s[3] or s[4]) and 1 or ((s[5] or 2) <= 2 and 2 or ((s[5] or 2) <= 4 and 3 or 4))
+        shown[#shown + 1] = { e = e, g = g, stealth = s[3], aim = s[4], near = s[5] or 2 }
+    end
+    table.sort(shown, function(a, b) if a.g ~= b.g then return a.g < b.g end return a.near < b.near end)
+    local y, prev, h = 13, nil, 0
+    for i, r in ipairs(list.rows) do
+        local x = shown[i]
+        r:SetShown(x ~= nil)
+        if x then
+            if x.g ~= prev then
+                h = h + 1
+                local head, sep, c = list.heads[h], list.seps[h], GROUP_COLORS[x.g]
+                if prev then y = y + 4 end
+                head:SetText(ns.L[GROUP_NAMES[x.g]])
+                head:SetTextColor(c[1], c[2], c[3], 0.95)
+                head:ClearAllPoints()
+                head:SetPoint("TOPLEFT", 14, -y)
+                head:Show()
+                if sep.SetGradient and CreateColor then
+                    sep:SetGradient("HORIZONTAL", CreateColor(c[1], c[2], c[3], 0.5), CreateColor(c[1], c[2], c[3], 0.03))
+                end
+                sep:ClearAllPoints()
+                sep:SetPoint("LEFT", head, "RIGHT", 6, 0)
+                sep:SetPoint("RIGHT", list, "RIGHT", -14, 0)
+                sep:Show()
+                y = y + HEAD_H
+                prev = x.g
+            end
+            classIcon(r.icon, x.e[2])
+            local col = RAID_CLASS_COLORS and RAID_CLASS_COLORS[x.e[2]]
+            r.name:SetText(x.e[1])
+            if col then r.name:SetTextColor(col.r, col.g, col.b) else r.name:SetTextColor(1, 1, 1) end
+            r.level:SetText(x.e[3])
+            r.level:SetTextColor(R.LevelColor(x.e[3]))
+            r.mark:SetShown((x.stealth or x.aim) and true or false)
+            r.mark:SetTexture(x.stealth and KINDS.stealth.icon or KINDS.target.icon)
+            local a = x.near >= 5 and 0.45 or 1
+            r.name:SetAlpha(a); r.icon:SetAlpha(a); r.level:SetAlpha(a)
+            r:ClearAllPoints()
+            r:SetPoint("TOPLEFT", 12, -y)
+            r:SetPoint("RIGHT", -12, 0)
+            y = y + ROW_H
+        end
+    end
+    for i = h + 1, #list.heads do list.heads[i]:Hide(); list.seps[i]:Hide() end
+    list:SetShown(#shown > 0)
+    list:SetHeight(y + 10)
+    local st, tg = SCENE[4], SCENE[5]
+    v.stealth.text:SetText(ns.L.RADAR_STEALTH:format(coloured(FAKE[st[2]])))
+    v.target.text:SetText(ns.L.RADAR_TARGETME:format(coloured(FAKE[tg[2]])))
+end
+
 function R:Test(mode)
     mode = mode or "mixed"
     for name, e in pairs(self.list) do if e.test then self.list[name] = nil end end

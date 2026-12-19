@@ -1129,8 +1129,17 @@ do
     assert(pp and pp[1] and pp[1]:IsShown(), "proc preview")
     pp[1].scripts.OnUpdate(pp[1], 3.1)
     for i, p in ipairs(ns.Options.PAGES) do if p.title == "SEC_TOGETHER" then ns.Options:Show(i) end end
-    local sp = ns.Options.frame.previewPanel.pool.shotpreview
-    assert(ns.Options.frame.previewPanel:IsShown() and sp and sp[1] and sp[1]:IsShown(), "questing together preview")
+    local tp = ns.Options.frame.previewPanel.pool.togpreview
+    assert(ns.Options.frame.previewPanel:IsShown() and tp and tp[1] and tp[1]:IsShown() and tp[1].mode == "window", "questing together preview")
+    tp[1].scripts.OnUpdate(tp[1], 11)
+    assert(tp[1].win.quests[1].rows[1].count:GetText():find(ns.L.TOG_DONE, 1, true), "quest done in the preview")
+    -- the radar: enemies come in, the stealth warning shows
+    for i, p in ipairs(ns.Options.PAGES) do if p.title == "SEC_RADAR" then ns.Options:Show(i) end end
+    local rp = ns.Options.frame.previewPanel.pool.radarpreview
+    assert(rp and rp[1] and rp[1]:IsShown(), "radar preview")
+    rp[1].t = 0
+    rp[1].scripts.OnUpdate(rp[1], 5)
+    assert(rp[1].list.rows[3]:IsShown() and rp[1].stealth:IsShown() and not rp[1].target:IsShown(), "radar scene at 5 s")
     for i, p in ipairs(ns.Options.PAGES) do if p.title == "SEC_GAMEPLAY" then ns.Options:Show(i) end end
     assert(not ns.Options.frame.previewPanel:IsShown(), "preview window on a page without one")
     ns.Options.tabOf = nil

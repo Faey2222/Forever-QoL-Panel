@@ -1534,7 +1534,8 @@ end
 -- The previews (nameplates, druid mana, action buttons, the emote wheel): made once, filled for a width. Shown in
 -- the preview window beside the options (see UI.PreviewPanel), in a page only where there is none.
 UI.PREVIEW_H = { nppreview = 120, manapreview = 96, buttonpreview = 96, emotepreview = 330, warnpreview = 130,
-    shotpreview = 0, errorcode = 440, procpreview = 230, lootpreview = 130 }
+    shotpreview = 0, errorcode = 440, procpreview = 230, lootpreview = 130,
+    radarpreview = 300, togpreview = 300 }
 -- a window wider than the previews' (the error text) and its own title
 UI.PREVIEW_W = { errorcode = 560 }
 UI.PREVIEW_TITLE = { errorcode = "ERR_CODE_TITLE" }   -- a screenshot: as high as it comes out
@@ -1586,6 +1587,13 @@ function FILL.buttonpreview(w, width)
     if ns.ButtonState then ns.ButtonState:Preview(w) end
 end
 function MAKE.emotepreview(f) return ns.EmoteWheel.MakePreview(f.content) end
+function MAKE.radarpreview(f) return ns.Radar.MakePreview(f.content) end
+function FILL.radarpreview(w, width) ns.Radar.FillPreview(w, width) end
+function MAKE.togpreview(f) return ns.Together.MakePreview(f.content) end
+function FILL.togpreview(w, width, s)
+    ns.Together.FillPreview(w, width, s)
+    return ns.Together.PREVIEW_H[s and s.mode or "window"]
+end
 function MAKE.procpreview(f) return ns.Procs.MakePreview(f.content) end
 function FILL.procpreview(w, width) ns.Procs.FillPreview(w, width) end
 function MAKE.lootpreview(f) return ns.Gameplay.MakePreview(f.content) end

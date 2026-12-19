@@ -995,7 +995,7 @@ local PAGES = {
             -- the window (the text how it works only here, not on every tab)
             header(L.TOG_SEC_WINDOW),
             { type = "text", label = L.TOG_TEXT },
-            { type = "shotpreview", name = "together", label = L.SHOT_TOGETHER, height = 170 },
+            { type = "togpreview", mode = "window" },
             check(L.OPT_TOG_WINDOW, L.OPT_TOG_WINDOW_TIP, together, "window", Tg),
             -- where it stands: two screenshots to pick from
             bind({ type = "pictures", height = 170, label = L.OPT_TOG_PLACE, tip = L.OPT_TOG_PLACE_TIP, values = ns.Together.PlacePictures(),
@@ -1028,7 +1028,7 @@ local PAGES = {
             check(L.OPT_TOG_TRACKACTIVE, L.OPT_TOG_TRACKACTIVE_TIP, together, "trackActive", Tg),
             -- done and turned in
             header(L.TOG_SEC_TURNIN),
-            { type = "shotpreview", name = "turnin", label = L.SHOT_TURNIN, height = 140 },
+            { type = "togpreview", mode = "turnin" },
             check(L.OPT_TOG_SOUNDDONE, L.OPT_TOG_SOUNDDONE_TIP, together, "soundAllDone", Tg),
             check(L.OPT_TOG_TURNIN, L.OPT_TOG_TURNIN_TIP, together, "turnInWatch", Tg),
             check(L.OPT_TOG_SOUNDTURNIN, L.OPT_TOG_SOUNDTURNIN_TIP, together, "soundTurnIn", { "together", "togturnin" }, { indent = true }),
@@ -1126,10 +1126,10 @@ local PAGES = {
         local sounds = { { "none", L.NONE } }
         for _, k in ipairs(ns.Warnings.SOUND_ORDER) do sounds[#sounds + 1] = { k, L["SND_" .. k:upper()] } end
         return {
-            -- how it works and what it looks like: only on the first tab
+            -- the preview on every tab; how it works only on the first
+            { type = "radarpreview" },
             header(L.SEC_RADAR_DETECT),
             { type = "text", label = L.RADAR_TEXT },
-            { type = "shotpreview", name = "radar", label = L.SHOT_RADAR, height = 170 },
             slider(L.OPT_RADAR_TIMEOUT, L.OPT_RADAR_TIMEOUT_TIP, "timeout", 15, 300, 15, " s", Rd, radar),
             check(L.OPT_RADAR_RESTING, nil, radar, "quietResting", Rd),
             choice(L.OPT_RADAR_BG, L.OPT_RADAR_BG_TIP, radar, "bgMode", { { "off", L.RADAR_BG_OFF },

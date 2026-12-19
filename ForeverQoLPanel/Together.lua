@@ -3463,3 +3463,201 @@ ns.OnLogin(function()
         ns.Debug.Call("Together", T.RosterChanged, T)
     end)
 end)
+
+-- The preview in the options: the window at work, made up, in a loop. "window": two of you quest together, the
+-- counts go up, a quest done by both lights up, the group's XP grows. "turnin": the other one turned the quest in,
+-- you not yet: the quest glows red and the reminder asks.
+T.PREVIEW_H = { window = 300, turnin = 250 }
+local PARTNER = { "Mira", "MAGE" }
+local function classTex(t, cls)
+    local c = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[cls or ""]
+    t:SetTexture("Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes")
+    if c then t:SetTexCoord(c[1], c[2], c[3], c[4]) end
+end
+local function classColour(fs, cls)
+    local col = RAID_CLASS_COLORS and RAID_CLASS_COLORS[cls or ""]
+    if col then fs:SetTextColor(col.r, col.g, col.b) else fs:SetTextColor(1, 1, 1) end
+end
+local function members()
+    local name, cls = UnitName("player"), select(2, UnitClass("player"))
+    return { { name or "?", cls }, PARTNER }
+end
+local function pvFrame(parent)
+    local ok, f = pcall(CreateFrame, "Frame", nil, parent, "BackdropTemplate")
+    if not ok or not f then f = CreateFrame("Frame", nil, parent) end
+    f:SetScript("OnSizeChanged", function(s) ns.UI.Skin(s) end)
+    return f
+end
+function T.MakePreview(parent)
+    local v = CreateFrame("Frame", nil, parent)
+    v.bg = v:CreateTexture(nil, "BACKGROUND")
+    v.bg:SetAllPoints()
+    v.bg:SetColorTexture(0, 0, 0, 0.35)
+    local w = pvFrame(v)
+    v.win = w
+    w.title = w:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    w.title:SetPoint("TOPLEFT", 12, -10)
+    w.xpHead = w:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    w.mem = {}
+    for i = 1, 2 do
+        local m = {}
+        m.icon = w:CreateTexture(nil, "ARTWORK")
+        m.icon:SetSize(14, 14)
+        m.name = w:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        m.name:SetPoint("LEFT", m.icon, "RIGHT", 6, 0)
+        m.lvl = w:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        m.bar = CreateFrame("StatusBar", nil, w)
+        m.bar:SetHeight(8)
+        m.bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+        m.bar:SetStatusBarColor(0.2, 0.4, 1)
+        m.bar:SetMinMaxValues(0, 1)
+        m.bar.bg = m.bar:CreateTexture(nil, "BACKGROUND")
+        m.bar.bg:SetAllPoints()
+        m.bar.bg:SetColorTexture(0.25, 0.2, 0.12, 0.8)
+        w.mem[i] = m
+    end
+    w.quests = {}
+    for q = 1, 2 do
+        local b = CreateFrame("Frame", nil, w)
+        b:SetHeight(62)
+        b.glow = b:CreateTexture(nil, "BACKGROUND")
+        b.glow:SetAllPoints()
+        b.sep = b:CreateTexture(nil, "ARTWORK")
+        b.sep:SetPoint("TOPLEFT"); b.sep:SetPoint("TOPRIGHT"); b.sep:SetHeight(1)
+        b.sep:SetColorTexture(1, 0.82, 0.3, 0.25)
+        b.title = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        b.title:SetPoint("TOPLEFT", 0, -7)
+        b.rows = {}
+        for i = 1, 2 do
+            local r = {}
+            r.icon = b:CreateTexture(nil, "ARTWORK")
+            r.icon:SetSize(12, 12)
+            r.icon:SetPoint("TOPLEFT", 8, -10 - i * 17)
+            r.name = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            r.name:SetPoint("LEFT", r.icon, "RIGHT", 6, 0)
+            r.count = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            r.count:SetPoint("RIGHT", b, "RIGHT", -4, 0)
+            r.count:SetPoint("TOP", r.icon, "TOP", 0, 0)
+            b.rows[i] = r
+        end
+        w.quests[q] = b
+    end
+    -- the reminder (turn-in view)
+    local pop = pvFrame(v)
+    pop.title = pop:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    pop.title:SetPoint("TOPLEFT", 12, -10)
+    pop.gave = pop:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    pop.gave:SetPoint("TOPLEFT", pop.title, "BOTTOMLEFT", 0, -6)
+    pop.notYet = pop:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    pop.notYet:SetPoint("TOPLEFT", pop.gave, "BOTTOMLEFT", 0, -3)
+    pop.ok = ns.UI.Button(pop, 110, 22, nil, true)
+    pop.ok:SetPoint("BOTTOMRIGHT", -10, 10)
+    v.pop = pop
+    v.t = 0
+    v:SetScript("OnUpdate", function(self, elapsed)
+        self.t = self.t + elapsed
+        if self.t >= 12 then self.t = 0 end
+        T.AnimatePreview(self)
+    end)
+    return v
+end
+
+local function questTitle(q) return ns.L["TOG_PV_Q" .. q] end
+function T.FillPreview(v, width, s)
+    v.mode = s and s.mode or "window"
+    v.width = width
+    local turnin = v.mode == "turnin"
+    local w, pop = v.win, v.pop
+    local ms = members()
+    w:ClearAllPoints()
+    w.title:SetText(ns.L.SEC_TOGETHER)
+    if turnin then
+        w:SetPoint("TOPRIGHT", v, "TOPRIGHT", -8, -8)
+        w:SetSize(210, T.PREVIEW_H.turnin - 16)
+        pop:ClearAllPoints()
+        pop:SetPoint("LEFT", v, "LEFT", 8, 10)
+        pop:SetSize(170, 104)
+        pop.title:SetText(questTitle(1))
+        pop.gave:SetText("|cff20ff20" .. ns.L.TOG_GAVE_IN .. "|r " .. ms[2][1])
+        pop.notYet:SetText("|cffff4040" .. ns.L.TOG_NOT_YET .. "|r " .. ms[1][1])
+        pop.ok:SetText(ns.L.TOG_GOT_IT)
+        pop:Show()
+        ns.UI.Skin(pop)
+    else
+        w:SetPoint("TOP", v, "TOP", 0, -8)
+        w:SetSize(math.min(300, width - 16), T.PREVIEW_H.window - 16)
+        pop:Hide()
+    end
+    local y = 34
+    w.xpHead:ClearAllPoints()
+    w.xpHead:SetPoint("TOPLEFT", 12, -y)
+    w.xpHead:SetText(ns.L.SEC_GROUPXP)
+    y = y + 16
+    for i, m in ipairs(w.mem) do
+        classTex(m.icon, ms[i][2])
+        m.icon:ClearAllPoints()
+        m.icon:SetPoint("TOPLEFT", 12, -y)
+        m.name:SetText(ms[i][1])
+        classColour(m.name, ms[i][2])
+        m.lvl:ClearAllPoints()
+        m.lvl:SetPoint("TOPRIGHT", w, "TOPRIGHT", -12, -y)
+        m.bar:ClearAllPoints()
+        m.bar:SetPoint("TOPLEFT", 14, -(y + 17))
+        m.bar:SetPoint("RIGHT", w, "RIGHT", -14, 0)
+        y = y + 32
+    end
+    for q, b in ipairs(w.quests) do
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", 12, -(y + 4))
+        b:SetPoint("RIGHT", w, "RIGHT", -12, 0)
+        b.title:SetText(questTitle(q))
+        for i, r in ipairs(b.rows) do
+            classTex(r.icon, ms[i][2])
+            r.name:SetText(ms[i][1])
+            classColour(r.name, ms[i][2])
+        end
+        y = y + 64
+    end
+    ns.UI.Skin(w)
+    T.AnimatePreview(v)
+end
+
+function T.AnimatePreview(v)
+    local t, w = v.t or 0, v.win
+    local turnin = v.mode == "turnin"
+    local lv = { 21, 26 }
+    for i, m in ipairs(w.mem) do
+        local p = (0.35 + 0.05 * i + 0.5 * math.min(1, t / 10)) % 1
+        if turnin then p = 0.7 - 0.25 * i end
+        m.bar:SetValue(p)
+        m.lvl:SetText(string.format("%s %d  %d %%", LEVEL or "Level", lv[i], math.floor(p * 100)))
+    end
+    local L = ns.L
+    for q, b in ipairs(w.quests) do
+        local done = 0
+        for i, r in ipairs(b.rows) do
+            local n
+            if turnin then n = 10 else n = math.max(0, math.min(10, math.floor((t - (i - 1) - (q - 1) * 2) * 1.3))) end
+            if q == 2 and not turnin then n = math.min(n, i == 1 and 6 or 4) end
+            if turnin and q == 1 and i == 2 then
+                r.count:SetText("|cff20ff20" .. L.TOG_TURNEDIN .. "|r")
+            elseif n >= 10 then
+                r.count:SetText("|cff20ff20" .. L.TOG_DONE .. "|r"); done = done + 1
+            else
+                r.count:SetText(n .. "/10")
+            end
+        end
+        -- done by both: the title green and a golden glow; the turn-in view: the first quest glows red
+        local both = done == #b.rows
+        if turnin and q == 1 then
+            b.glow:SetColorTexture(0.75, 0.08, 0.05, 0.35 + 0.25 * math.cos(t * 5))
+            b.title:SetTextColor(1, 0.82, 0)
+        elseif both then
+            b.glow:SetColorTexture(1, 0.82, 0.3, 0.12 + 0.1 * math.cos(t * 4))
+            b.title:SetTextColor(0.13, 1, 0.13)
+        else
+            b.glow:SetColorTexture(0, 0, 0, 0)
+            b.title:SetTextColor(1, 0.82, 0)
+        end
+    end
+end
