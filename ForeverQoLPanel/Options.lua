@@ -23,6 +23,7 @@ local castbar = db("castbar")
 local radar = db("radar")
 local together = db("together")
 local procs = db("procs")
+local rolls = db("rolls")
 local druidmana = db("druidmana")
 local emotes = db("emotes")
 local errors = db("errors")
@@ -1188,6 +1189,62 @@ local PAGES = {
         action = function() return { L.OPT_PROC_TEST_BTN, function() ns.Procs:Test() end, L.OPT_PROC_TEST_TIP } end,
         master = { procs, "enabled", tip = "OPT_PROCS_TIP" }, build = function() return O.ProcSpecs() end },
 }
+-- a key of the loot rolls: set or cleared here, saved with the character's key bindings
+local function rollKey(label, which, needs)
+    local B = ns.RollBook
+    return buttons(L.ROLL_KEY_FMT:format(label, B.BindingText(which)), L.OPT_EM_KEY_TIP, {
+        { L.KEY_SET, function() B:CaptureBinding(which, function() O:Render(true) end) end },
+        { L.KEY_CLEAR, function() B:ClearBinding(which); O:Render(true) end } }, needs)
+end
+
+-- loot rolls: our window and list for every Need / Greed roll, the book of the run, the extras
+table.insert(PAGES, { group = "NAV_LOOT", icon = "Interface\\Buttons\\UI-GroupLoot-Dice-Up", title = "SEC_ROLLS", tabsByHeader = true,
+    master = { rolls, "enabled", tip = "OPT_ROLLS_TIP" },
+    action = function() return { L.OPT_PROC_TEST_BTN, function() ns.Rolls:Test(5, 1) end, L.OPT_ROLLS_TEST_TIP } end,
+    build = function()
+    local Ro = { "rolls" }
+    local function apply() ns.RollFrames:Apply() end
+    return {
+        { type = "rollpreview" },
+        header(L.SEC_ROLLS_WINDOW),
+        choice(L.OPT_ROLLS_PICKED, L.OPT_ROLLS_PICKED_TIP, rolls, "picked", { { "keep", L.ROLLS_PICKED_KEEP },
+            { "shrink", L.ROLLS_PICKED_SHRINK }, { "hide", L.ROLLS_PICKED_HIDE } }, Ro, apply),
+        slider(L.OPT_ROLLS_LINGER, L.OPT_ROLLS_LINGER_TIP, "linger", 1, 60, 1, " s", Ro, rolls),
+        choice(L.OPT_ROLLS_LOOK, nil, rolls, "look", { { "modern", L.ROLLS_LOOK_MODERN }, { "classic", L.ROLLS_LOOK_CLASSIC } }, Ro, apply),
+        slider(L.OPT_ROLLS_SCALE, nil, "scale", 0.6, 1.6, 0.1, "", Ro, rolls),
+        choice(L.OPT_ROLLS_SPOT, L.OPT_ROLLS_SPOT_TIP, rolls, "spot", { { "loot", L.ROLLS_SPOT_LOOT }, { "free", L.ROLLS_SPOT_FREE } }, Ro, apply),
+        check(L.OPT_ROLLS_COMBAT, L.OPT_ROLLS_COMBAT_TIP, rolls, "combatWait", Ro),
+        check(L.OPT_ROLLS_RIGHTMIN, L.OPT_ROLLS_RIGHTMIN_TIP, rolls, "rightMin", Ro),
+        header(L.SEC_ROLLS_LIST),
+        choice(L.OPT_ROLLS_DETAILS, nil, rolls, "details", { { "hover", L.ROLLS_DETAILS_HOVER }, { "click", L.ROLLS_DETAILS_CLICK },
+            { "always", L.ROLLS_DETAILS_ALWAYS } }, Ro, apply),
+        choice(L.OPT_ROLLS_OPENS, nil, rolls, "opens", { { "below", L.ROLLS_OPENS_BELOW }, { "above", L.ROLLS_OPENS_ABOVE },
+            { "left", L.ROLLS_OPENS_LEFT }, { "right", L.ROLLS_OPENS_RIGHT } }, Ro, apply),
+        slider(L.OPT_ROLLS_LISTSCALE, nil, "listScale", 0.6, 1.6, 0.1, "", Ro, rolls),
+        check(L.OPT_ROLLS_SPEC, L.OPT_ROLLS_SPEC_TIP, rolls, "spec", Ro),
+        check(L.OPT_ROLLS_WINS, L.OPT_ROLLS_WINS_TIP, rolls, "wins", Ro),
+        check(L.OPT_ROLLS_UPGRADES, L.OPT_ROLLS_UPGRADES_TIP, rolls, "upgrades", Ro),
+        header(L.SEC_ROLLS_EXTRAS),
+        check(L.OPT_ROLLS_AH, L.OPT_ROLLS_AH_TIP, rolls, "ah", Ro),
+        check(L.OPT_ROLLS_BOE, nil, rolls, "boe", Ro),
+        check(L.OPT_ROLLS_FUN, L.OPT_ROLLS_FUN_TIP, rolls, "fun", Ro),
+        check(L.OPT_ROLLS_SPAM, L.OPT_ROLLS_SPAM_TIP, rolls, "hideSpam", Ro),
+        check(L.OPT_ROLLS_SHARE, L.OPT_ROLLS_SHARE_TIP, rolls, "share", Ro),
+        header(L.SEC_ROLLS_MORE),
+        buttons(L.OPT_ROLLS_TRY, L.OPT_ROLLS_TRY_TIP, {
+            { L.ROLLS_TRY_FIVE, function() ns.Rolls:Test(5, 1) end },
+            { L.ROLLS_TRY_FORTY, function() ns.Rolls:Test(40, 1) end },
+            { L.ROLLS_TRY_MANY, function() ns.Rolls:Test(5, 4) end },
+        }, Ro),
+        buttons(L.OPT_ROLLS_MORE, nil, {
+            { L.ROLL_KEY_LAST, function() ns.RollFrames:ShowLast() end },
+            { L.ROLL_BOOK, function() ns.RollBook:Toggle() end },
+        }, Ro),
+        rollKey(L.ROLL_KEY_LAST, "LAST", Ro), rollKey(L.ROLL_KEY_LISTS, "LISTS", Ro),
+        rollKey(L.ROLL_KEY_BOOK, "BOOK", Ro), rollKey(L.ROLL_KEY_OPTIONS, "OPTIONS", Ro),
+    }
+end })
+
 -- looting (fast loot, the sparkle): part of "Quests and gameplay" (its switch), shown under Loot
 table.insert(PAGES, { group = "NAV_LOOT", icon = "Interface\\Icons\\INV_Misc_Bag_08", title = "SEC_PLUNDER", build = function()
     local G = { "gameplay" }

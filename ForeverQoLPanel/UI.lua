@@ -1535,7 +1535,7 @@ end
 -- the preview window beside the options (see UI.PreviewPanel), in a page only where there is none.
 UI.PREVIEW_H = { nppreview = 120, manapreview = 96, buttonpreview = 96, emotepreview = 330, warnpreview = 130,
     shotpreview = 0, errorcode = 440, procpreview = 230, lootpreview = 130,
-    radarpreview = 300, togpreview = 300 }
+    radarpreview = 300, togpreview = 300, rollpreview = 230 }
 -- a window wider than the previews' (the error text) and its own title
 UI.PREVIEW_W = { errorcode = 560 }
 UI.PREVIEW_TITLE = { errorcode = "ERR_CODE_TITLE" }   -- a screenshot: as high as it comes out
@@ -1589,6 +1589,8 @@ end
 function MAKE.emotepreview(f) return ns.EmoteWheel.MakePreview(f.content) end
 function MAKE.radarpreview(f) return ns.Radar.MakePreview(f.content) end
 function FILL.radarpreview(w, width) ns.Radar.FillPreview(w, width) end
+function MAKE.rollpreview(f) return ns.RollFrames.MakePreview(f.content) end
+function FILL.rollpreview(w, width) return ns.RollFrames.FillPreview(w, width) end
 function MAKE.togpreview(f) return ns.Together.MakePreview(f.content) end
 function FILL.togpreview(w, width, s)
     return ns.Together.FillPreview(w, width, s)

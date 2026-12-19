@@ -4,4 +4,16 @@
 	<Binding name="FOREVERQOLPANEL_EMOTES" runOnUp="true" category="ADDONS">
 		ForeverQoLPanel_EmoteWheel(keystate)
 	</Binding>
+	<Binding name="FOREVERQOLPANEL_ROLLS_LAST" category="ADDONS">
+		ForeverQoLPanel_Rolls("last")
+	</Binding>
+	<Binding name="FOREVERQOLPANEL_ROLLS_LISTS" category="ADDONS">
+		ForeverQoLPanel_Rolls("lists")
+	</Binding>
+	<Binding name="FOREVERQOLPANEL_ROLLS_BOOK" category="ADDONS">
+		ForeverQoLPanel_Rolls("book")
+	</Binding>
+	<Binding name="FOREVERQOLPANEL_ROLLS_OPTIONS" category="ADDONS">
+		ForeverQoLPanel_Rolls("options")
+	</Binding>
 </Bindings>

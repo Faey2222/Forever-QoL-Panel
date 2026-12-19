@@ -48,6 +48,8 @@ MOCK_IsOwned = function() return false end
 MOCK_IsPlaying = function() return false end
 MOCK_IsMouseOver = function() return false end
 MOCK_IsShown = function(self) return self._shown end
+MOCK_IsEnabled = function(self) return self._enabled ~= false end
+MOCK_SetEnabled = function(self, v) self._enabled = v and true or false end
 MOCK_Show = function(self) self._shown = true end
 MOCK_Hide = function(self)
     local was = self._shown

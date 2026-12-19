@@ -374,6 +374,10 @@ ns.defaults = {
     together = { enabled = true, window = true, place = "window", trackerCollapsed = false, locked = false, xpWindow = true, xpSeparate = false, xpLocked = false,
         minimizeTracker = true, mapGlow = true, mapStyle = "ring", logButton = true, shareButton = true, autoShare = true, questItems = true, abandonSend = true, abandonFollow = "ask", trackActive = true, autoAccept = true, soundAllDone = true, turnInWatch = true, soundTurnIn = true,
         announceMine = true, announceGroup = true, announcePick = true, announceHide = true },   -- done quests said in the group chat   -- autoAccept: quests shared through the addon are accepted   -- Blizzard's quest tracker folds up while most of the group uses the addon   -- xpPos when the XP window is moved
+    -- loot rolls (Rolls.lua, RollFrames.lua, RollBook.lua): run = this dungeon's or raid's wins and log
+    rolls = { enabled = true, look = "modern", spot = "loot", scale = 1, listScale = 1, picked = "shrink", linger = 10,
+        details = "hover", opens = "below", spec = true, ah = false, boe = true, upgrades = false, fun = true, rightMin = true,
+        combatWait = false, hideSpam = false, wins = true, share = true },
     -- enemy radar (Radar.lua): sounds, the stealth warning, the list below the element; stealthPos when moved
     radar = { enabled = true, sound = "fsEnemy", stealthSound = "fsAlarm", stealthWarning = true, stealthTime = 6,
         autoList = true, listRows = 6, timeout = 30, quietResting = true, hideEmpty = false,
@@ -540,6 +544,8 @@ function ns.Refresh()
     if ns.GroupXP and ns.GroupXP.Update then ns.Debug.Call("GroupXP", ns.GroupXP.Update, ns.GroupXP) end
     -- the radar list: placed freely or back below the panel element at once
     if ns.Radar and ns.Radar.UpdateList then ns.Debug.Call("Radar", ns.Radar.UpdateList, ns.Radar) end
+    -- loot rolls: look, place and the game's windows follow at once
+    if ns.RollFrames and ns.RollFrames.Apply then ns.Debug.Call("Rolls", ns.RollFrames.Apply, ns.RollFrames) end
     -- the previews beside the options show the change at once
     if ns.UI and ns.UI.RefreshPreviews then ns.Debug.Call("Previews", ns.UI.RefreshPreviews) end
 end

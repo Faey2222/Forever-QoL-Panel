@@ -291,6 +291,17 @@ local PAGES = {
     { id = "togitems", icon = "Interface\\Icons\\INV_Misc_Bag_10", since = "2.0.0", title = "WZ_TOGITEMS", text = "WZ_TOGITEMS_TEXT", controls = {
         { "check", "OPT_TOG_ITEMS", function() return ns.db.together end, "questItems" },
     } },
+    { id = "rolls", icon = "Interface\\Buttons\\UI-GroupLoot-Dice-Up", since = "2.2.0", important = true, title = "SEC_ROLLS", text = "WZ_ROLLS_TEXT", controls = {
+        { "choice", "OPT_ROLLS_PICKED", function() return ns.db.rolls end, "picked", { { "keep", "ROLLS_PICKED_KEEP" }, { "shrink", "ROLLS_PICKED_SHRINK" }, { "hide", "ROLLS_PICKED_HIDE" } } },
+        { "choice", "OPT_ROLLS_LOOK", function() return ns.db.rolls end, "look", { { "modern", "ROLLS_LOOK_MODERN" }, { "classic", "ROLLS_LOOK_CLASSIC" } } },
+        { "choice", "OPT_ROLLS_DETAILS", function() return ns.db.rolls end, "details", { { "hover", "ROLLS_DETAILS_HOVER" }, { "click", "ROLLS_DETAILS_CLICK" }, { "always", "ROLLS_DETAILS_ALWAYS" } } },
+        { "check", "OPT_ROLLS_UPGRADES", function() return ns.db.rolls end, "upgrades" },
+        { "check", "OPT_ROLLS_AH", function() return ns.db.rolls end, "ah" },
+        { "check", "OPT_ROLLS_FUN", function() return ns.db.rolls end, "fun" },
+        { "check", "OPT_ROLLS_SPAM", function() return ns.db.rolls end, "hideSpam" },
+        { "button", "OPT_ROLLS_TRY", buttons = { { "ROLLS_TRY_FIVE", function() ns.Rolls:Test(5, 1) end },
+            { "WZ_ROLLS_OPEN", function() ns.Wizard:Finish(); ns.Options:OpenPage("SEC_ROLLS") end } } },
+    } },
     { id = "errors", icon = "Interface\\Icons\\Trade_Engineering", since = "2.2.0", title = "SEC_ERRORS", text = "WZ_ERR_TEXT", controls = {
         { "check", "SEC_ERRORS", function() return ns.db.errors end, "enabled" },
         { "check", "OPT_ERR_SOUND", function() return ns.db.errors end, "sound" },

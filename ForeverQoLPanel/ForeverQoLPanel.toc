@@ -43,6 +43,9 @@ BeastData.lua
 Beasts.lua
 WeightData.lua
 LootOpt.lua
+Rolls.lua
+RollFrames.lua
+RollBook.lua
 LootIgnore.lua
 Abandon.lua
 Disenchant.lua

@@ -2960,9 +2960,9 @@ for i = 1, #ns.Options.PAGES do
         -- an update from far back: at most NEWS_MAX pages, the important ones first
         ForeverQoLPanelDB.wizard = "0.1.0"; ns.Wizard:Open(false)
         assert(#ns.Wizard.pages == ns.Wizard.NEWS_MAX + 1 and ns.Wizard.more > 0, "update pages: " .. #ns.Wizard.pages)
-        assert(ns.Wizard.pages[2].id == "rename" and ns.Wizard.pages[3].id == "procs", "important first: " .. ns.Wizard.pages[2].id)
+        assert(ns.Wizard.pages[2].id == "rolls" and ns.Wizard.pages[3].id == "rename" and ns.Wizard.pages[4].id == "procs", "important first: " .. ns.Wizard.pages[2].id)
         for i = 1, #ns.Wizard.pages do ns.Wizard:Jump(i) end
-        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 7 and ns.Wizard.pages[2].id == "errors" and ns.Wizard.pages[3].id == "emotes" and ns.Wizard.pages[4].id == "lodual" and ns.Wizard.pages[5].id == "npcombo" and ns.Wizard.pages[6].id == "npthreat" and ns.Wizard.pages[7].id == "druidmana", "news pages: " .. #ns.Wizard.pages)
+        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 8 and ns.Wizard.pages[2].id == "rolls" and ns.Wizard.pages[3].id == "errors" and ns.Wizard.pages[4].id == "emotes" and ns.Wizard.pages[5].id == "lodual" and ns.Wizard.pages[6].id == "npcombo" and ns.Wizard.pages[7].id == "npthreat" and ns.Wizard.pages[8].id == "druidmana", "news pages: " .. #ns.Wizard.pages)
         ns.Wizard:Jump(2); ns.Wizard:Jump(3); ns.Wizard:Jump(4)
         -- the pages of 1.8.7 (seen coming from 1.8.6)
         ns.Wizard.NEWS_MAX = 50
@@ -2986,6 +2986,78 @@ for i = 1, #ns.Options.PAGES do
         ns.Wizard:Finish()
         SlashCmdList.FOREVERQOLPANEL("reset")
         SlashCmdList.FOREVERQOLPANEL("")
+    """)
+    # loot rolls: chat lines, a made-up roll from start to finish, the card, the preview, the book
+    lua.execute("""
+        local R, F, B = ns.Rolls, ns.RollFrames, ns.RollBook
+        local link = "|cff0070dd|Hitem:6448::::::::|h[Tunic]|h|r"
+        local said = R.ReadChat("Need Roll - 54 for " .. link .. " by Brakka")
+        assert(said and said.kind == "need" and said.who == "Brakka" and said.roll == 54, "need roll line")
+        said = R.ReadChat("Mira won: " .. link)
+        assert(said and said.kind == "won" and said.who == "Mira", "won line")
+        assert(R.IsSpam("Brakka has selected Greed for: " .. link) and not R.IsSpam("Mira won: " .. link), "spam filter")
+        assert(R.ReadChat("You passed on: " .. link).mine, "your own pass")
+        -- a made-up roll: pick, the others pick, rolls, winner, then it stays its time and fades
+        math.randomseed(7)
+        local t = 100; local realGT = GetTime; GetTime = function() return t end
+        R:Test(5, 1)
+        local d = R.drops[#R.drops]
+        assert(d.demo and #d.players == 5, "test roll players")
+        local c = F.byDrop[d]
+        assert(c and c.win:IsShown() and c.buttons.need:IsShown(), "test roll window with buttons")
+        F.Pick(c, "greed")
+        assert(R.MyPick(d) == "greed", "your pick")
+        for i = 1, 40 do t = t + 0.25; F:Tick(0.25) end
+        assert(d.done and (d.winner or d.allPassed), "test roll finished")
+        assert(F.Summary(d):find(d.winner and d.winner.name or ns.L.ROLL_ALL_PASSED, 1, true), "summary names the winner")
+        -- shrink: only the line once picked
+        ForeverQoLPanelDB.rolls.picked = "shrink"
+        assert(not F.WindowShown(d), "shrinks to its line")
+        ForeverQoLPanelDB.rolls.picked = "keep"
+        assert(F.WindowShown(d), "window stays")
+        ForeverQoLPanelDB.rolls.picked = "shrink"
+        -- the rows open on "always"
+        ForeverQoLPanelDB.rolls.details = "always"
+        for i = 1, 10 do F:Tick(0.1) end
+        assert(c.box:IsShown() and c.box.rows[1]:IsShown(), "rows open")
+        ForeverQoLPanelDB.rolls.details = "hover"
+        -- after its time it goes
+        t = t + 30
+        for i = 1, 10 do t = t + 0.2; F:Tick(0.2) end
+        assert(d.gone and not F.byDrop[d], "finished roll gone after its time")
+        -- show last rolls brings it back
+        F:ShowLast()
+        assert(F.byDrop[d], "last rolls back")
+        R:EndTest()
+        assert(#R.recent >= 1 and #R.Log() == 0, "test rolls stay out of the book")
+        -- several items, forty players
+        R:Test(40, 4)
+        assert(#R.drops >= 4, "four at once")
+        R:EndTest()
+        GetTime = realGT
+        -- the book: groups by boss, a click opens an item, the search filters
+        local log = R.SampleLog()
+        local lines = B.Lines(log, "")
+        assert(lines[1].kind == "boss" and lines[2].kind == "item", "book groups by boss")
+        B.opened[lines[2].e] = true
+        local open = B.Lines(log, "")
+        assert(open[3].kind == "pick", "book item opens")
+        assert(#B.Lines(log, "zzzz") == 0, "book search")
+        B:Toggle(); B:Toggle()
+        -- a real winner counted for the run
+        local real = R.NewDrop(link); real.rollID = 9
+        R:ApplyChat("need", "Brakka", link, 77)
+        R:ApplyChat("won", "Brakka", link)
+        assert(real.done and R.WinsBefore(nil, "Brakka") == 1 and #R.Log() == 1, "real win in the run and the book")
+        -- the options page and its preview
+        ns.Options:OpenPage("SEC_ROLLS")
+        local pv = ns.Options.frame.previewPanel.pool.rollpreview
+        assert(pv and pv[1] and pv[1]:IsShown(), "roll preview")
+        pv[1].t = 0
+        pv[1].scripts.OnUpdate(pv[1], 7.5)
+        assert(pv[1].state.winner == "Brakka", "preview scene: winner at 7.5 s")
+        assert(ns.Options.PAGES[ns.Options.index].group == "NAV_LOOT", "rolls in the loot section")
+        ForeverQoLPanel_Rolls("lists"); ForeverQoLPanel_Rolls("lists")
     """)
     dock = lua.globals().ForeverQoLPanelDock
     assert dock.width and dock.width > 300, dock.width
