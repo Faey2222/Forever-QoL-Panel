@@ -9,7 +9,7 @@ local E = {}
 ns.Errors = E
 
 E.MAX = 40          -- errors kept
-E.MARK_SECS = 10    -- how long the mark stays
+E.MARK_SECS = 4     -- how long the mark stays
 E.pending = {}      -- caught before the saved settings are there
 
 local function db() return ns.db and ns.db.errors end
@@ -119,11 +119,11 @@ function E:Mark()
     m.glow:SetVertexColor(1, 0.2, 0.1)
     m:SetScript("OnClick", function()
         m:Hide()
-        if ns.Options and ns.Options.OpenPage then ns.Options:OpenPage("SEC_ERRORS") end
+        if ns.Options and ns.Options.OpenPage then ns.Options:OpenPage("SEC_ERRORS", 2) end
     end)
     m:SetScript("OnEnter", function(b)
         GameTooltip:SetOwner(b, "ANCHOR_LEFT")
-        GameTooltip:SetText(L.ERR_MARK, 1, 0.3, 0.25)
+        GameTooltip:SetText(L.ERR_MARK_PANEL, 1, 0.3, 0.25)
         local last = db() and db().list and db().list[1]
         if last then GameTooltip:AddLine(E.SourceLabel(last.addon), 1, 1, 1) end
         GameTooltip:AddLine(L.ERR_MARK_TIP, 0.8, 0.8, 0.8, true)
@@ -141,7 +141,11 @@ function E:Mark()
     return m
 end
 
+function E.Last() local d = db(); return d and d.list and d.list[1] end
+
 function E:ShowMark()
+    -- in the panel, left of its pin; a red sign at the top of the screen when the panel is off
+    if ns.Elements and ns.Elements.ShowErrorMark and ns.Elements:ShowErrorMark(E.MARK_SECS) then return end
     local m = self:Mark()
     m:ClearAllPoints()
     local dock = _G.ForeverQoLPanelDock
@@ -186,9 +190,86 @@ function E.Counts()
     return all, ours
 end
 
--- The list in the options: one row per error (when, how often, which addon, the first line), the chosen one's full
--- text below in a box to copy from.
-local ROW_H, ROWS = 24, 8
+-- The addon an error came from as a picture: ours its logo, another its own icon (from its table of contents),
+-- the game's own parts the game's icon, else a question mark.
+local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
+function E.IconOf(name)
+    if not name then return QUESTION end
+    if E.IsOurs(name) then return ns.Tex("logo") end
+    if name:find("^Blizzard_") then return "Interface\\Icons\\WoW_Token01" end
+    local get = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
+    if get then
+        local ok, t = pcall(get, name, "IconTexture")
+        if ok and type(t) == "string" and t ~= "" then return t end
+        local ok2, a = pcall(get, name, "IconAtlas")
+        if ok2 and type(a) == "string" and a ~= "" then return nil, a end
+    end
+    return QUESTION
+end
+
+-- Syntax colours for the error text: file paths dim, the file white, the line number gold, the message red,
+-- function names blue, the labels of the head gold. Only for showing; the text to copy stays plain.
+local C = { path = "|cff7d8590", file = "|cffffffff", line = "|cffffd200", msg = "|cffff6f61", fn = "|cff8cc8ff",
+    dim = "|cff8a8a8a", label = "|cffffd200", str = "|cffa6e07a" }
+local function esc(s) return (s:gsub("|", "||")) end
+local REF = '([%w_%-%./\\@!%s]*[/\\])([%w_%-%.]+%.lua)(["%]]*):(%d+):?'
+local function colourRef(line, rest)
+    local s, e, dir, file, extra, ln = line:find(REF)
+    if not s then return nil end
+    local before = line:sub(1, s - 1)
+    return esc(before) .. C.path .. esc(dir) .. "|r" .. C.file .. esc(file) .. "|r" .. C.dim .. esc(extra) .. "|r"
+        .. C.line .. ":" .. ln .. ":|r" .. rest(line:sub(e + 1))
+end
+local function msgRest(t)
+    -- quoted names in the message green, the rest red
+    local out, last = {}, 1
+    for s, q, e in t:gmatch("()(['\"][^'\"]+['\"])()") do
+        out[#out + 1] = C.msg .. esc(t:sub(last, s - 1)) .. "|r" .. C.str .. esc(q) .. "|r"
+        last = e
+    end
+    out[#out + 1] = C.msg .. esc(t:sub(last)) .. "|r"
+    return table.concat(out)
+end
+local function stackRest(t)
+    t = esc(t)
+    t = t:gsub("in function", C.dim .. "in function|r")
+    t = t:gsub("([`'<])([^'>]+)(['>])", function(a, n, b) return C.fn .. a .. n .. b .. "|r" end)
+    return t
+end
+function E.Pretty(e)
+    local lines = {
+        string.format("%s%s|r %s · WoW %s", C.label, ns.title or "Readycheck", esc(e.version or "?"), esc(e.client or "?")),
+        string.format("%s%s:|r %s", C.label, L.ERR_SOURCE, esc(E.SourceLabel(e.addon) .. (e.addon and (" (" .. e.addon .. ")") or ""))),
+        string.format("%s%s:|r %s · %dx", C.label, L.ERR_WHEN, date("%Y-%m-%d %H:%M:%S", e.last or e.first or 0), e.count or 1),
+        "",
+    }
+    for line in ((e.msg or "") .. "\n"):gmatch("(.-)\n") do
+        lines[#lines + 1] = colourRef(line, msgRest) or msgRest(line)
+    end
+    if e.stack and e.stack ~= "" then
+        lines[#lines + 1] = ""
+        for line in (e.stack .. "\n"):gmatch("(.-)\n") do
+            lines[#lines + 1] = colourRef(line, stackRest) or (C.dim .. esc(line) .. "|r")
+        end
+    end
+    return table.concat(lines, "\n")
+end
+
+-- Straight into the clipboard where the game lets an addon do it; false otherwise (then the text is selected to
+-- copy with Ctrl+C). A refusal comes as a forbidden action: not an error to keep.
+function E.ToClipboard(text)
+    local fn = _G.CopyToClipboard
+    if type(fn) ~= "function" then ns.Debug.Set("clipboard", { exists = false }) return false end
+    E.copying, E.copyBlocked = true, false
+    local ok = pcall(fn, text)
+    E.copying = false
+    ns.Debug.Set("clipboard", { exists = true, ok = ok, blocked = E.copyBlocked })
+    return ok and not E.copyBlocked
+end
+
+-- The list in the options: one row per error (when, how often, the addon's picture and name, the first line), the
+-- chosen one's full text below, coloured; a button copies it.
+local ROW_H, ROWS, BOX_H = 26, 8, 230
 function E.MakeView(parent)
     local v = CreateFrame("Frame", nil, parent)
     v.rows = {}
@@ -198,19 +279,22 @@ function E.MakeView(parent)
         ns.UI.ListTextures(r)
         r.when = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
         r.when:SetPoint("LEFT", 8, 0)
-        r.when:SetWidth(92)
+        r.when:SetWidth(78)
         r.when:SetJustifyH("LEFT")
         r.count = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        r.count:SetPoint("LEFT", 100, 0)
-        r.count:SetWidth(34)
+        r.count:SetPoint("LEFT", 84, 0)
+        r.count:SetWidth(30)
         r.count:SetJustifyH("RIGHT")
+        r.icon = r:CreateTexture(nil, "ARTWORK")
+        r.icon:SetSize(20, 20)
+        r.icon:SetPoint("LEFT", 122, 0)
         r.src = r:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        r.src:SetPoint("LEFT", 142, 0)
-        r.src:SetWidth(130)
+        r.src:SetPoint("LEFT", r.icon, "RIGHT", 6, 0)
+        r.src:SetWidth(120)
         r.src:SetJustifyH("LEFT")
         r.src:SetWordWrap(false)
         r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        r.text:SetPoint("LEFT", 280, 0)
+        r.text:SetPoint("LEFT", 278, 0)
         r.text:SetPoint("RIGHT", -8, 0)
         r.text:SetJustifyH("LEFT")
         r.text:SetWordWrap(false)
@@ -218,35 +302,52 @@ function E.MakeView(parent)
     end
     v.empty = v:CreateFontString(nil, "OVERLAY", "GameFontDisable")
     v.empty:SetPoint("TOPLEFT", 8, -8)
-    -- the full text: a read-only box, scrollable, all of it selected by the copy button
+    -- the full text: coloured, scrollable
     local ok, box = pcall(CreateFrame, "Frame", nil, v, "BackdropTemplate")
     if not ok or not box then box = CreateFrame("Frame", nil, v) end
     if box.SetBackdrop then
         box:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
-        box:SetBackdropColor(0, 0, 0, 0.55)
+        box:SetBackdropColor(0.03, 0.03, 0.04, 0.85)
         box:SetBackdropBorderColor(0.4, 0.4, 0.4, 0.8)
     end
     v.box = box
     local sok, scroll = pcall(CreateFrame, "ScrollFrame", nil, box, "UIPanelScrollFrameTemplate")
     if not sok or not scroll then scroll = CreateFrame("ScrollFrame", nil, box) end
-    scroll:SetPoint("TOPLEFT", 6, -6)
-    scroll:SetPoint("BOTTOMRIGHT", -26, 6)
-    local edit = CreateFrame("EditBox", nil, scroll)
+    scroll:SetPoint("TOPLEFT", 8, -8)
+    scroll:SetPoint("BOTTOMRIGHT", -28, 8)
+    local child = CreateFrame("Frame", nil, scroll)
+    child:SetSize(400, 10)
+    scroll:SetScrollChild(child)
+    v.code = child:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.code:SetPoint("TOPLEFT")
+    v.code:SetJustifyH("LEFT")
+    v.code:SetJustifyV("TOP")
+    v.code:SetSpacing(3)
+    v.scroll, v.child = scroll, child
+    -- the plain text to copy by hand where the game keeps the clipboard to itself: over the coloured one, selected
+    local edit = CreateFrame("EditBox", nil, box)
     edit:SetMultiLine(true)
     edit:SetAutoFocus(false)
     edit:SetFontObject(GameFontHighlightSmall)
-    edit:SetWidth(400)
-    edit:SetScript("OnEscapePressed", function(b) b:ClearFocus() end)
-    -- read-only: typing puts the text back
+    edit:SetPoint("TOPLEFT", 8, -8)
+    edit:SetPoint("BOTTOMRIGHT", -28, 8)
+    edit:SetScript("OnEscapePressed", function(b) b:ClearFocus(); b:Hide(); scroll:Show() end)
     edit:SetScript("OnTextChanged", function(b, user) if user and v.report then b:SetText(v.report); b:HighlightText() end end)
-    scroll:SetScrollChild(edit)
-    v.scroll, v.edit = scroll, edit
-    v.copy = ns.UI.Button(v, 190, 24)
+    edit:Hide()
+    v.edit = edit
+    v.copy = ns.UI.Button(v, 130, 24)
     v.copy:SetScript("OnClick", function()
         if not v.report then return end
-        edit:SetFocus()
-        edit:HighlightText()
-        v.hint:SetText(L.ERR_COPY_HINT)
+        if E.ToClipboard(v.report) then
+            v.hint:SetText(L.ERR_COPIED)
+        else
+            scroll:Hide()
+            edit:SetText(v.report)
+            edit:Show()
+            edit:SetFocus()
+            edit:HighlightText()
+            v.hint:SetText(L.ERR_COPY_HINT)
+        end
     end)
     v.hint = v:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     v.hint:SetPoint("LEFT", v.copy, "RIGHT", 12, 0)
@@ -271,6 +372,8 @@ function E.FillView(v, width)
             r:SetWidth(width)
             r.when:SetText(date("%d.%m. %H:%M", e.last or e.first or 0))
             r.count:SetText((e.count or 1) > 1 and ((e.count) .. "x") or "")
+            local tex, atlas = E.IconOf(e.addon)
+            if atlas and r.icon.SetAtlas then r.icon:SetAtlas(atlas) else r.icon:SetTexture(tex or QUESTION) end
             r.src:SetText(E.SourceLabel(e.addon))
             if E.IsOurs(e.addon) then r.src:SetTextColor(1, 0.82, 0) else r.src:SetTextColor(0.7, 0.85, 1) end
             r.text:SetText((e.msg or ""):gsub("^.-[/\\]([^/\\]+%.lua:%d+:)", "%1"):match("^[^\n]*"))
@@ -283,22 +386,25 @@ function E.FillView(v, width)
             y = y + ROW_H + 1
         end
     end
-    if #list > ROWS then y = y + 4 end
     local e = v.sel and list[v.sel]
     v.report = e and E.Report(e) or nil
     v.box:SetShown(e ~= nil)
     v.copy:SetShown(e ~= nil)
     v.hint:SetShown(e ~= nil)
+    v.edit:Hide()
+    v.scroll:Show()
     if e then
         y = y + 8
         v.box:ClearAllPoints()
         v.box:SetPoint("TOPLEFT", 0, -y)
-        v.box:SetSize(width, 190)
-        v.edit:SetWidth(width - 40)
-        v.edit:SetText(v.report)
-        v.edit:SetCursorPosition(0)
-        y = y + 190 + 8
-        v.copy:SetText(L.ERR_COPY)
+        v.box:SetSize(width, BOX_H)
+        v.child:SetWidth(width - 44)
+        v.code:SetWidth(width - 44)
+        v.code:SetText(E.Pretty(e))
+        v.child:SetHeight((v.code:GetStringHeight() or 10) + 4)
+        if v.scroll.SetVerticalScroll then v.scroll:SetVerticalScroll(0) end
+        y = y + BOX_H + 8
+        v.copy:SetText(L.ERR_COPY2)
         v.copy:ClearAllPoints()
         v.copy:SetPoint("TOPLEFT", 0, -y)
         y = y + 24
@@ -318,6 +424,8 @@ ns.OnLogin(function()
     -- actions the game blocked for an addon (protected functions in combat and the like)
     for _, ev in ipairs({ "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN" }) do
         pcall(ns.On, ev, function(event, addon, fn)
+            -- our own try at the clipboard, refused: not an error, the text is selected instead
+            if E.copying then E.copyBlocked = true return end
             E.Catch(string.format("%s: %s (%s)", event == "ADDON_ACTION_FORBIDDEN" and L.ERR_FORBIDDEN or L.ERR_BLOCKED,
                 tostring(fn or "?"), tostring(addon or "?")), "Interface/AddOns/" .. tostring(addon or "?") .. "/", "blocked")
         end)

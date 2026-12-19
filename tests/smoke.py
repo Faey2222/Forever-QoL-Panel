@@ -1177,13 +1177,29 @@ do
     local list = ns.db.errors.list
     assert(#list == 2 and list[2].count == 2 and E.IsOurs(list[2].addon) and list[1].addon == "OtherThing", "errors caught")
     assert(#played == 1 and played[1] == "questFail", "error sound once: " .. #played)
-    assert(E.mark and E.mark:IsShown(), "error mark")
+    -- the mark in the panel left of the pin (the panel opens for it), gone after a few seconds
+    local El = ns.Elements
+    assert(El.errOn and El.errMark:IsShown(), "error mark in the panel")
+    El.errUntil = 0
+    El.errMark.scripts.OnUpdate(El.errMark, 0.1)
+    assert(not El.errOn and not El.errMark:IsShown(), "error mark gone")
     local all, ours = E.Counts()
     assert(all == 2 and ours == 1, "error counts")
     assert(E.Report(list[2]):find("attempt to index", 1, true), "error report")
-    ns.Options:OpenPage("SEC_ERRORS")
+    -- settings and the list: a tab each; the list with the addons' pictures, the text coloured, the copy plain
+    ns.Options:OpenPage("SEC_ERRORS", 2)
     local v = ns.Options.frame.pool.custom_errors
     assert(v and v[1] and v[1].rows[1]:IsShown() and v[1].rows[2]:IsShown() and v[1].report, "error list in the options")
+    assert(E.IconOf("ForeverQoLPanel") == ns.Tex("logo") and E.IconOf(nil):find("QuestionMark"), "addon pictures")
+    local pretty = E.Pretty(list[2])
+    assert(pretty:find("|cffffd200:12:|r", 1, true) and pretty:find("XPBar.lua", 1, true) and not E.Report(list[2]):find("|cff", 1, true), "coloured text, plain copy")
+    assert(E.ToClipboard("x") == false, "no clipboard function")
+    local got
+    CopyToClipboard = function(t) got = t end
+    assert(E.ToClipboard("abc") == true and got == "abc", "into the clipboard")
+    CopyToClipboard = function() E.copyBlocked = true end
+    assert(E.ToClipboard("abc") == false, "clipboard refused")
+    CopyToClipboard = nil
     -- switched off: nothing caught
     ns.db.errors.enabled = false
     pcall(E.handler, "Interface/AddOns/OtherThing/Main.lua:9: again")

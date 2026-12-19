@@ -702,7 +702,8 @@ end
 function Dock:CheckHover()
     local p = ns.db.panel
     local now = GetTime()
-    if p.pinned or (bottom() and self:IsMouseOver(2, 0, 0, 0) or not bottom() and self:IsMouseOver(0, -2, 0, 0)) or ns.Elements.dragging then
+    -- a fresh Lua error's mark is in the panel: open while it shows
+    if p.pinned or ns.Elements.errOn or (bottom() and self:IsMouseOver(2, 0, 0, 0) or not bottom() and self:IsMouseOver(0, -2, 0, 0)) or ns.Elements.dragging then
         self.lastHover = now
         self:SetOpen(true)
     elseif self.open and now - self.lastHover > p.delay then
