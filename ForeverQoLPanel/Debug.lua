@@ -64,3 +64,28 @@ ns.OnLogin(function()
     ns.db.debug = { errors = {}, client = { version = version, build = build, interface = interface }, at = date("%Y-%m-%d %H:%M") }
     ns.On("PLAYER_LOGOUT", writePerf)
 end)
+
+-- A right-click that lands on a frame instead of the world (the camera does not turn): which frame took it, with
+-- its parents, and whether it is one of ours. Diagnosis only; the last 15 are kept.
+local function framePath(f)
+    local parts = {}
+    for _ = 1, 6 do
+        if not f then break end
+        local name = f.GetName and f:GetName()
+        local w, h = f.GetSize and f:GetSize()
+        parts[#parts + 1] = (name or ("<" .. (f.GetObjectType and f:GetObjectType() or "?") .. ">"))
+            .. string.format(" %dx%d", math.floor(w or 0), math.floor(h or 0))
+        f = f.GetParent and f:GetParent()
+    end
+    return table.concat(parts, " < ")
+end
+ns.On("GLOBAL_MOUSE_DOWN", function(_, button)
+    if button ~= "RightButton" or not (ns.db and ns.db.debug) then return end
+    local focus = (GetMouseFoci and GetMouseFoci()[1]) or (GetMouseFocus and GetMouseFocus())
+    if not focus or focus == WorldFrame then return end
+    local list = ns.db.debug.rightClicks or {}
+    ns.db.debug.rightClicks = list
+    if #list >= 15 then table.remove(list, 1) end
+    local ok, path = pcall(framePath, focus)
+    list[#list + 1] = date("%H:%M:%S") .. "  " .. (ok and path or "?")
+end)
