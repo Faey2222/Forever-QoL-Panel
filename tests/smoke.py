@@ -3172,6 +3172,14 @@ for i = 1, #ns.Options.PAGES do
                 local open = c.box:IsShown() and select(2, c.box:GetSize()) * (o.listScale or 1) or 0
                 assert((c.roomBelow or 0) >= open - (select(2, c:GetSize()) + 1) - 0.01, "a list beside hangs over the next card")
             end
+            -- folded to its line, a list on the right stays at the window's right edge (not the narrower line's)
+            for _, c in pairs(F.byDrop) do
+                if c.box:IsShown() and not c.win:IsShown() then
+                    local _, rel, _, x = c.box:GetPoint(1)
+                    assert(rel == c and math.abs(x * (o.listScale or 1) - (c.anim.slide * 40 + F.W * (o.scale or 1) + 4)) < 0.5,
+                        "the list moves left once the window folds")
+                end
+            end
             o.details, o.opens, F.up = keepD, keepO, keepUp
         end
         R:TestHurry()

@@ -794,7 +794,13 @@ local function boxPlace(c, way, winH, winScale, listScale)
     elseif way == "left" then
         box:SetPoint("TOPRIGHT", showWin and c.win or line, "TOPLEFT", -4, 0)
     elseif way == "right" then
-        box:SetPoint("TOPLEFT", showWin and c.win or line, "TOPRIGHT", 4, 0)
+        -- always at the window's right edge, also once it folded to its (narrower) line: the list stays in place
+        if showWin then box:SetPoint("TOPLEFT", c.win, "TOPRIGHT", 4, 0)
+        else
+            -- in the card's units, divided by the list's scale (the box's own units)
+            local x = c.anim.slide * 40 + (c.classic and F.CW or F.W) * winScale + 4
+            box:SetPoint("TOPLEFT", c, "TOPLEFT", x / listScale, -(winH - c.anim.win) / listScale)
+        end
     else
         box:SetPoint("TOPLEFT", line, "BOTTOMLEFT", 0, 1)
     end
