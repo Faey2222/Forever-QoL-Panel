@@ -95,8 +95,9 @@ local function money(c)
     if g > 0 then return g .. gold .. (g < 100 and s > 0 and (" " .. s .. silver) or "") end
     return math.max(1, s) .. silver
 end
-function F.PriceText(link)
+function F.PriceText(link, sample)
     local v, age = F.Price(link)
+    if sample then v, age = sample, nil end   -- the preview and the made-up rolls: an example price
     if not v then return nil end
     local t = money(v)
     if age and age >= 1 then t = t .. " |cff999999(" .. L().ROLL_AGE:format(math.floor(age)) .. ")|r" end
@@ -643,7 +644,7 @@ function F.Fill(c, d, now)
     local info = {}
     if o.boe and d.bop == false then info[#info + 1] = "|cff66ccff" .. L().ROLL_BOE .. "|r" end
     if o.ah then
-        local p = F.PriceText(d.link)
+        local p = F.PriceText(d.link, d.demo and d.samplePrice)
         if p then info[#info + 1] = p end
     end
     w.info:SetText(table.concat(info, "  "))
@@ -1281,6 +1282,11 @@ local function pvDrop(t)
         d.players[1].roll = 37
         for i, p in ipairs(PV) do if p[6] then d.players[i + 1].roll = p[6] end end
     end
+    -- an example price, and the percentages coming in one by one (dots while they are read)
+    d.samplePrice = 4250
+    local function after(at, v) return t >= at and v or "wait" end
+    d.upg = { [me] = 12, Brakka = after(1.0, -27), Elowen = after(1.8, math.huge), Mira = after(2.6, "no"),
+        Sylas = after(3.4, 117) }
     if t >= 6.8 then
         d.players[2].winner = true
         d.winner = { name = "Brakka", class = "WARRIOR" }

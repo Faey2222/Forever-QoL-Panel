@@ -577,6 +577,7 @@ function R:Test(n, items)
         d.script, d.scriptT = script, 0
         -- made-up upgrades for the list: better, worse, an empty slot, one who cannot wear it, one still being read
         local SAMPLE = { 12, -27, math.huge, "no", "wait", -75, 117 }
+        d.samplePrice = 1500 + 2750 * k
         d.upg = {}
         for i, p in ipairs(d.players) do d.upg[p.name] = SAMPLE[(i + k - 2) % #SAMPLE + 1] end
     end

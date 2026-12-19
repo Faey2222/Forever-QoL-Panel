@@ -3150,6 +3150,9 @@ for i = 1, #ns.Options.PAGES do
         R:Test(40, 4)
         assert(#R.drops >= 4, "four at once")
         assert(R.drops[1].upg and next(R.drops[1].upg), "demo rolls carry sample upgrades")
+        local pd = F.PreviewDrop(0.5)
+        assert(pd.upg.Brakka == "wait" and F.PreviewDrop(5).upg.Brakka == -27 and pd.samplePrice, "preview: upgrades come in, with a price")
+        assert(F.PriceText("x", 4250), "sample price text")
         -- an open list below makes the next card move down instead of covering it (stack growing downward)
         do
             local o = ForeverQoLPanelDB.rolls
