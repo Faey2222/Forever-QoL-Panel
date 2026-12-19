@@ -1217,9 +1217,19 @@ do
     local saved = {}
     for i, x in ipairs(ns.db.errors.list) do saved[i] = { x, x.count } end
     pcall(E.handler, "Interface/AddOns/ForeverQoLPanel/XPBar.lua:12: attempt to index a nil value")
-    assert(#played == 1, "same error again: no sound yet")
+    assert(#played == 1, "twice in the same moment: a flood, quiet")
+    pcall(E.handler, "Interface/AddOns/OtherThing/Main.lua:3: boom")
+    assert(#played == 2, "the same error again, seconds later: its sound again")
     pcall(E.handler, "Interface/AddOns/OtherThing/Main.lua:9: bang")
-    assert(#played == 2, "next error: its sound")
+    assert(#played == 2, "not over the last sound")
+    GetTime = function() return 104 end
+    pcall(E.handler, "Interface/AddOns/OtherThing/Main.lua:9: bang")
+    pcall(E.handler, "Interface/AddOns/OtherThing/Main.lua:9: bang")
+    assert(#played == 3, "next error: its sound")
+    GetTime = function() return 106 end
+    pcall(E.handler, "Interface/AddOns/OtherThing/Main.lua:9: bang")
+    assert(#played == 3, "a flood stays quiet")
+    table.remove(played)
     GetTime = realGT
     for i = #ns.db.errors.list, 1, -1 do ns.db.errors.list[i] = nil end
     for i, x in ipairs(saved) do x[1].count = x[2]; ns.db.errors.list[i] = x[1] end

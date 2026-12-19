@@ -85,18 +85,22 @@ if seterrorhandler then seterrorhandler(handler) end
 E.handler = handler
 
 -- sound and the mark; a page in the options showing the list is drawn anew
--- The sound for every error, one after the other (not over each other: at least E.SOUND_GAP apart); the same error
--- again and again (one in an OnUpdate fires every frame) only every E.SOUND_SAME seconds.
-E.SOUND_GAP, E.SOUND_SAME = 1, 10
+-- The sound for every error, also the same one again (not over each other: at least E.SOUND_GAP apart). Only a
+-- flood (the same error again within E.FLOOD_GAP seconds, e.g. one in an OnUpdate firing every frame) goes quiet
+-- until it has paused E.FLOOD_SECS.
+E.SOUND_GAP, E.FLOOD_GAP, E.FLOOD_SECS = 1, 0.25, 5
 E.soundOf = {}
 function E.Notify(e, new)
     local d = db()
     if not d or not d.enabled then return end
     local now = GetTime()
     local key = e and e.msg or ""
-    if d.sound and now - (E.soundAt or -99) >= E.SOUND_GAP and now - (E.soundOf[key] or -99) >= E.SOUND_SAME then
+    local f = E.soundOf[key]
+    if not f or now - f.last > E.FLOOD_SECS then f = {}; E.soundOf[key] = f
+    elseif now - f.last < E.FLOOD_GAP then f.flood = true end
+    f.last = now
+    if d.sound and not f.flood and now - (E.soundAt or -99) >= E.SOUND_GAP then
         E.soundAt = now
-        E.soundOf[key] = now
         if ns.Warnings and ns.Warnings.PlaySound then ns.Warnings.PlaySound(d.soundChoice or "fsError") end
     end
     if d.mark then E:ShowMark() end
