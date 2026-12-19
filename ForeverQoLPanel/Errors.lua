@@ -91,7 +91,7 @@ function E.Notify(e, new)
     local now = GetTime()
     if d.sound and now - (E.soundAt or 0) > 5 then
         E.soundAt = now
-        if ns.Warnings and ns.Warnings.PlaySound then ns.Warnings.PlaySound(d.soundChoice or "questFail") end
+        if ns.Warnings and ns.Warnings.PlaySound then ns.Warnings.PlaySound(d.soundChoice or "fsError") end
     end
     if d.mark then E:ShowMark() end
     local O = ns.Options
@@ -508,6 +508,12 @@ function E.FillCode(v, width)
 end
 
 ns.OnLogin(function()
+    -- the own error sound became the default (the test builds had the game's quest-failed sound)
+    local ed = ns.db.errors
+    if ed and not ed.soundV then
+        if ed.soundChoice == "questFail" then ed.soundChoice = "fsError" end
+        ed.soundV = 1
+    end
     local d = db()
     if not d then return end
     d.list = d.list or {}

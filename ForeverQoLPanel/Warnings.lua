@@ -788,8 +788,9 @@ W.SOUNDS = {   -- choice -> SOUNDKIT name (or false), id when the name is missin
     bgReady = { "PVP_THROUGH_QUEUE", 8459 }, auction = { "AUCTION_WINDOW_OPEN", 5274 }, coins = { "LOOT_WINDOW_COIN_SOUND", 120 },
     -- not from the game, so they stand out (media/sounds, CC0)
     fsEnemy = { file = "enemy" }, fsAlarm = { file = "stealth" }, fsTarget = { file = "targetme" }, fsProc = { file = "powerup" },
+    fsError = { file = "error" },
 }
-W.SOUND_ORDER = { "fsEnemy", "fsAlarm", "fsTarget", "fsProc", "raid", "boss", "ready", "bgReady", "alarm", "alarmB", "alarmC", "whisper", "invite", "ping",
+W.SOUND_ORDER = { "fsEnemy", "fsAlarm", "fsTarget", "fsProc", "fsError", "raid", "boss", "ready", "bgReady", "alarm", "alarmB", "alarmC", "whisper", "invite", "ping",
     "questFail", "levelUp", "auction", "coins" }
 W.SOUND_CATS = { "Class", "Expiring", "Food", "Flask", "Weapon", "Ammo", "Bag", "GroupAmmo" }   -- db key: "sound" .. cat
 

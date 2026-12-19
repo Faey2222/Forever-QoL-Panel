@@ -1210,7 +1210,7 @@ do
     pcall(E.handler, "Interface/AddOns/OtherThing/Main.lua:3: boom")
     local list = ns.db.errors.list
     assert(#list == 2 and list[2].count == 2 and E.IsOurs(list[2].addon) and list[1].addon == "OtherThing", "errors caught")
-    assert(#played == 1 and played[1] == "questFail", "error sound once: " .. #played)
+    assert(#played == 1 and played[1] == "fsError", "error sound once: " .. #played)
     -- the mark in the panel left of the pin (the panel opens for it), gone after a few seconds
     local El = ns.Elements
     local w0 = El.errShare
