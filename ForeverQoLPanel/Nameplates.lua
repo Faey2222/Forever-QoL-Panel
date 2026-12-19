@@ -209,10 +209,39 @@ local function noteLook(plate, enemy)
     ns.Debug.Set(key, out)
 end
 
+-- the size of a real enemy plate (health bar, level box, the scale they are drawn at), kept for the options' preview
+local function noteSize(plate)
+    local bar, lvl = barOf(plate), edgeOf(plate)
+    if bar == plate or not lvl then return end
+    local ok, w, h, lw, lh, sc = pcall(function()
+        return bar:GetWidth(), bar:GetHeight(), lvl:GetWidth(), lvl:GetHeight(), bar:GetEffectiveScale()
+    end)
+    if not ok then return end
+    for _, v in ipairs({ w, h, lw, lh, sc }) do if type(v) ~= "number" or ns.Secret(v) or v <= 0 then return end end
+    db().seen = { w = w, h = h, lw = lw, lh = lh, scale = sc }
+    N.sizeNoted = true
+end
+
+-- the preview's plate size: as last seen on a real plate (in the options' own scale), else the game's plate layout
+function N.PreviewSize(scale)
+    local s = db().seen
+    if type(s) == "table" and s.w and s.scale and scale and scale > 0 then
+        local k = s.scale / scale
+        return s.w * k, s.h * k, s.lw * k, s.lh * k
+    end
+    local o = type(NamePlateSetupOptions) == "table" and NamePlateSetupOptions or {}
+    local hs = type(o.horizontalScale) == "number" and o.horizontalScale or 1
+    local vs = type(o.verticalScale) == "number" and o.verticalScale or 1
+    local h = type(o.healthBarHeight) == "number" and o.healthBarHeight or 13 * vs
+    local lw = type(o.playerLevelDiffWidth) == "number" and o.playerLevelDiffWidth or 28 * hs
+    return 130 * hs, h, lw, h + 5
+end
+
 function N:Update(unit)
     local plate = C_NamePlate and C_NamePlate.GetNamePlateForUnit and C_NamePlate.GetNamePlateForUnit(unit)
     if not plate then return end
     pcall(noteLook, plate, UnitCanAttack and UnitCanAttack("player", unit) and true or false)
+    if not N.sizeNoted and UnitCanAttack and UnitCanAttack("player", unit) then pcall(noteSize, plate) end
     local m = markFor(plate)
     if not db().enabled or UnitIsPlayer(unit) or UnitIsDead(unit) then m:Hide() return end
     place(m, plate)
