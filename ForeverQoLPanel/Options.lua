@@ -897,6 +897,7 @@ local PAGES = {
         local Em = { "emotes" }
         local E = ns.EmoteWheel
         local list = {
+            { type = "emotepreview" },
             { type = "text", label = L.WZ_EM_TEXT },
             buttons(L.OPT_EM_KEY:format(E.BindingText()), L.OPT_EM_KEY_TIP, {
                 { L.KEY_SET, function() E:CaptureBinding(function() O:Render(true) end) end },
@@ -1228,7 +1229,13 @@ function O:Render(keepScroll)
             O.shownTab = parts[t].title
         end
     end
-    f:Render(O.Track(specs), function() O:Render(true) end)
+    -- the previews go to the preview window beside the options
+    local list, previews = {}, {}
+    for _, s in ipairs(specs) do
+        if ns.UI.IsPreview(s) then previews[#previews + 1] = s else list[#list + 1] = s end
+    end
+    f:Render(O.Track(list), function() O:Render(true) end)
+    ns.UI.ShowPreviews(f, previews)
     if f.scroll.SetVerticalScroll then f.scroll:SetVerticalScroll(scroll or 0) end
 end
 
@@ -1245,6 +1252,7 @@ end
 
 function O:RenderSearch(keepScroll)
     local f = self.frame
+    ns.UI.ShowPreviews(f, nil)
     local words = {}
     for w in self.query:lower():gmatch("%S+") do words[#words + 1] = w end
     local list, count = {}, 0

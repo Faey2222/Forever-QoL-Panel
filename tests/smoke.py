@@ -1094,16 +1094,28 @@ do
     for tab = 1, 3 do
         ns.Options.tabOf = { [idx] = tab }
         ns.Options:Show(idx)
-        local pv = ns.Options.frame.pool and ns.Options.frame.pool.nppreview
-        assert(pv and pv[1] and pv[1].mark and pv[1].combo and pv[1].threat and pv[1].threat:IsShown(), "nameplate preview on tab " .. tab)
+        -- the preview in the window beside the options, not in the page
+        local panel = ns.Options.frame.previewPanel
+        local pv = panel and panel.pool.nppreview
+        assert(panel:IsShown() and pv and pv[1] and pv[1]:IsShown() and pv[1].mark and pv[1].combo and pv[1].threat and pv[1].threat:IsShown(), "nameplate preview on tab " .. tab)
+        local inPage = ns.Options.frame.pool.nppreview
+        assert(not (inPage and inPage.n and inPage.n > 0), "preview in the page")
     end
     ns.Options:OpenPage("SEC_NAMEPLATES", 2)
     local di
     for i, p in ipairs(ns.Options.PAGES) do if p.title == "SEC_DRUIDMANA" then di = i end end
     assert(di, "druid mana page")
     ns.Options:Show(di)
-    local mp = ns.Options.frame.pool and ns.Options.frame.pool.manapreview
+    local mp = ns.Options.frame.previewPanel.pool.manapreview
     assert(mp and mp[1] and mp[1].mana, "druid mana preview")
+    -- the emote wheel's preview; a page without one closes the window
+    local ei
+    for i, p in ipairs(ns.Options.PAGES) do if p.title == "SEC_EMOTES" then ei = i end end
+    ns.Options:Show(ei)
+    local ep = ns.Options.frame.previewPanel.pool.emotepreview
+    assert(ep and ep[1] and ep[1].wheel.count == 5 and ep[1].wheel.slots[1].token == "HELLO", "emote wheel preview")
+    for i, p in ipairs(ns.Options.PAGES) do if p.title == "SEC_GAMEPLAY" then ns.Options:Show(i) end end
+    assert(not ns.Options.frame.previewPanel:IsShown(), "preview window on a page without one")
     ns.Options.tabOf = nil
 end
 -- combo points: a row at the target's plate, each point a bar over i-1..i fed with the plain value

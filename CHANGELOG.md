@@ -10,6 +10,7 @@
 
 #### Changed
 - Notices (consumables, buffs and the like) now also show while you are mounted
+- Previews (nameplates, druid mana, action buttons, quick emotes) now sit in their own window beside the settings, so they stay in sight while you scroll and change things
 - The loot optimizer's tooltip is slimmer: the spec and the percentage ("Fire: +12 %"), green when better, red when worse, without the sentence after it
 
 #### Fixed

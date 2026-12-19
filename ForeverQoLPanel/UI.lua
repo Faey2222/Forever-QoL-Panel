@@ -1410,6 +1410,114 @@ local function valueLabel(s)
     return s.values[1] and s.values[1][2] or ""
 end
 
+-- The previews (nameplates, druid mana, action buttons, the emote wheel): made once, filled for a width. Shown in
+-- the preview window beside the options (see UI.PreviewPanel), in a page only where there is none.
+UI.PREVIEW_H = { nppreview = 120, manapreview = 96, buttonpreview = 96, emotepreview = 330 }
+local FILL = {}
+function FILL.nppreview(w, width)
+    -- the plate at the size the game draws it now (as last seen, else its layout numbers)
+    local pw, ph, lw, lh, k = ns.Nameplates.PreviewSize(w:GetEffectiveScale())
+    -- the whole sample plate at the real plates' scale, so its extras keep their real proportions
+    k = math.max(0.5, math.min(k, (width - 140) / (pw + lw + 40), 100 / (ph + 70)))
+    w.plate:SetScale(k)
+    w.plate:SetSize(pw, ph)
+    w.level:SetSize(lw, lh)
+    local fh = math.max(6, ph * 0.7)
+    for _, fs in ipairs({ w.name, w.pct }) do if fs.SetTextHeight then fs:SetTextHeight(fh) end end
+    if w.level.text.SetTextHeight then w.level.text:SetTextHeight(math.max(6, lh * 0.45)) end
+    w.frameArt:ClearAllPoints()
+    -- the game's frame art around its bar: 8 wider, 9 taller (166x20 in a 174x29 frame)
+    w.frameArt:SetPoint("TOPLEFT", w.bar, "TOPLEFT", -2, 3)
+    w.frameArt:SetPoint("BOTTOMRIGHT", w.bar, "BOTTOMRIGHT", 6, -6)
+    w.plate:ClearAllPoints()
+    w.plate:SetPoint("CENTER", w, "CENTER", -(lw + 6) / 2, 4 / k)
+    w.name:SetText(L.NP_PREVIEW_NAME)
+    w.label:SetText(L.NP_PREVIEW)
+    local NP, CP = ns.Nameplates, ns.ComboPlates
+    w.mark = w.mark or NP.MakeMark(w.plate)
+    NP.PlaceOn(w.mark, w.bar, w.level)
+    NP.SetIcon(w.mark, "kill")
+    w.mark.text:SetText(ns.db.nameplates.progress and "3/8" or "")
+    w.mark:SetShown(ns.db.nameplates.enabled and true or false)
+    w.combo = w.combo or CP.MakeRow(w.plate)
+    CP.Preview(w.combo, w.bar)
+    w.threat = w.threat or ns.ThreatPlates.MakeBox(w.plate)
+    local tint = ns.ThreatPlates.Preview(w.threat, w.bar, w.level)
+    if tint then w.fill:SetVertexColor(tint[1], tint[2], tint[3]) else w.fill:SetVertexColor(1, 0, 0) end
+end
+function FILL.manapreview(w, width)
+    w.art:ClearAllPoints()
+    w.art:SetPoint("LEFT", w, "LEFT", 24, 0)
+    -- a sample: 900 of 3000 mana, a shift costs 1000
+    ns.DruidMana.Fill(w.mana, 900, 3000, 1000)
+    w.label:SetText(L.DM_PREVIEW)
+end
+function FILL.buttonpreview(w, width)
+    local stepX = width / #w.slots
+    for i, b in ipairs(w.slots) do
+        b:ClearAllPoints()
+        b:SetPoint("TOP", w, "TOPLEFT", stepX * (i - 0.5), -14)
+    end
+    if ns.ButtonState then ns.ButtonState:Preview(w) end
+end
+function MAKE.emotepreview(f) return ns.EmoteWheel.MakePreview(f.content) end
+function FILL.emotepreview(w, width) ns.EmoteWheel.FillPreview(w, width, UI.PREVIEW_H.emotepreview) end
+function UI.IsPreview(s) return type(s) == "table" and UI.PREVIEW_H[s.type] ~= nil end
+function UI.FillPreview(w, kind, width) FILL[kind](w, width) end
+
+-- The preview window: beside the options (right of them, left where the screen ends), as long as the page has a
+-- preview. Its own frame in the panel's look, so the settings stay a plain list and the preview stays in sight
+-- while scrolling; every change re-renders the page and with it the preview.
+local PREVIEW_W = 420
+function UI.PreviewPanel(owner)
+    if owner.previewPanel then return owner.previewPanel end
+    local p = CreateFrame("Frame", nil, owner)
+    p:SetSize(PREVIEW_W, 200)
+    p:EnableMouse(true)
+    p.title = p:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    p.title:SetPoint("TOPLEFT", 16, -14)
+    p.content = CreateFrame("Frame", nil, p)
+    p.content:SetPoint("TOPLEFT", 14, -36)
+    p.content:SetSize(PREVIEW_W - 28, 10)
+    p.pool = {}
+    p:SetScript("OnSizeChanged", function(s) UI.Skin(s) end)
+    p:Hide()
+    owner.previewPanel = p
+    return p
+end
+
+function UI.ShowPreviews(owner, specs)
+    local p = UI.PreviewPanel(owner)
+    for _, pool in pairs(p.pool) do
+        for i = 1, #pool do pool[i]:Hide() end
+        pool.n = 0
+    end
+    if not specs or #specs == 0 then p:Hide() return end
+    p.title:SetText(L.NP_PREVIEW)
+    local width, y = PREVIEW_W - 28, 0
+    for _, s in ipairs(specs) do
+        local h = UI.PREVIEW_H[s.type]
+        local w = take(p, s.type, function() return MAKE[s.type](p) end)
+        w:SetSize(width, h)
+        w:SetPoint("TOPLEFT", p.content, "TOPLEFT", 0, -y)
+        FILL[s.type](w, width)
+        y = y + h + 12
+    end
+    p.content:SetHeight(math.max(10, y))
+    p:SetHeight(36 + y + 4)
+    -- right of the options, else left of them
+    p:ClearAllPoints()
+    local sc, us = owner:GetEffectiveScale() or 1, UIParent:GetEffectiveScale() or 1
+    local right, screen = (owner:GetRight() or 0) * sc, (UIParent:GetRight() or 0) * us
+    if right + (PREVIEW_W + 8) * sc <= screen or screen == 0 then
+        p:SetPoint("TOPLEFT", owner, "TOPRIGHT", 8, 0)
+    else
+        p:SetPoint("TOPRIGHT", owner, "TOPLEFT", -8, 0)
+    end
+    p:Show()
+    UI.Skin(p)
+end
+
 -- lays out the specs in the content frame; onChange() runs after a value changed (re-render the page there)
 function Window:Render(specs, onChange)
     local f, width = self, self.contentWidth
@@ -1520,64 +1628,14 @@ function Window:Render(specs, onChange)
                 end
             end
             y = y + math.ceil(#s.procs / cols) * (th_ + gap) + 4
-        elseif s.type == "nppreview" then
+        elseif UI.IsPreview(s) then
             closeCard()
-            local w = take(f, "nppreview", function() return MAKE.nppreview(f) end)
-            w:SetSize(width, 120)
+            local h = UI.PREVIEW_H[s.type]
+            local w = take(f, s.type, function() return MAKE[s.type](f) end)
+            w:SetSize(width, h)
             w:SetPoint("TOPLEFT", 0, -y)
-            -- the plate at the size the game draws it now (as last seen, else its layout numbers)
-            local pw, ph, lw, lh, k = ns.Nameplates.PreviewSize(w:GetEffectiveScale())
-            -- the whole sample plate at the real plates' scale, so its extras keep their real proportions
-            k = math.max(0.5, math.min(k, (width - 140) / (pw + lw + 40), 100 / (ph + 70)))
-            w.plate:SetScale(k)
-            w.plate:SetSize(pw, ph)
-            w.level:SetSize(lw, lh)
-            local fh = math.max(6, ph * 0.7)
-            for _, fs in ipairs({ w.name, w.pct }) do if fs.SetTextHeight then fs:SetTextHeight(fh) end end
-            if w.level.text.SetTextHeight then w.level.text:SetTextHeight(math.max(6, lh * 0.45)) end
-            w.frameArt:ClearAllPoints()
-            -- the game's frame art around its bar: 8 wider, 9 taller (166x20 in a 174x29 frame)
-            w.frameArt:SetPoint("TOPLEFT", w.bar, "TOPLEFT", -2, 3)
-            w.frameArt:SetPoint("BOTTOMRIGHT", w.bar, "BOTTOMRIGHT", 6, -6)
-            w.plate:ClearAllPoints()
-            w.plate:SetPoint("CENTER", w, "CENTER", -(lw + 6) / 2, 4 / k)
-            w.name:SetText(L.NP_PREVIEW_NAME)
-            w.label:SetText(L.NP_PREVIEW)
-            local NP, CP = ns.Nameplates, ns.ComboPlates
-            w.mark = w.mark or NP.MakeMark(w.plate)
-            NP.PlaceOn(w.mark, w.bar, w.level)
-            NP.SetIcon(w.mark, "kill")
-            w.mark.text:SetText(ns.db.nameplates.progress and "3/8" or "")
-            w.mark:SetShown(ns.db.nameplates.enabled and true or false)
-            w.combo = w.combo or CP.MakeRow(w.plate)
-            CP.Preview(w.combo, w.bar)
-            w.threat = w.threat or ns.ThreatPlates.MakeBox(w.plate)
-            local tint = ns.ThreatPlates.Preview(w.threat, w.bar, w.level)
-            if tint then w.fill:SetVertexColor(tint[1], tint[2], tint[3]) else w.fill:SetVertexColor(1, 0, 0) end
-            y = y + 120 + GAP
-        elseif s.type == "manapreview" then
-            closeCard()
-            local w = take(f, "manapreview", function() return MAKE.manapreview(f) end)
-            w:SetSize(width, 96)
-            w:SetPoint("TOPLEFT", 0, -y)
-            w.art:ClearAllPoints()
-            w.art:SetPoint("LEFT", w, "LEFT", 24, 0)
-            -- a sample: 900 of 3000 mana, a shift costs 1000
-            ns.DruidMana.Fill(w.mana, 900, 3000, 1000)
-            w.label:SetText(L.DM_PREVIEW)
-            y = y + 96 + GAP
-        elseif s.type == "buttonpreview" then
-            closeCard()
-            local w = take(f, "buttonpreview", function() return MAKE.buttonpreview(f) end)
-            w:SetSize(width, 96)
-            w:SetPoint("TOPLEFT", 0, -y)
-            local stepX = width / #w.slots
-            for i, b in ipairs(w.slots) do
-                b:ClearAllPoints()
-                b:SetPoint("TOP", w, "TOPLEFT", stepX * (i - 0.5), -14)
-            end
-            if ns.ButtonState then ns.ButtonState:Preview(w) end
-            y = y + 96 + GAP
+            FILL[s.type](w, width)
+            y = y + h + GAP
         elseif s.type == "note" then
             -- a visible hint inside the card, under the setting it belongs to: an info mark and grey text
             if not cardTop then cardTop = y; y = y + 6 end
