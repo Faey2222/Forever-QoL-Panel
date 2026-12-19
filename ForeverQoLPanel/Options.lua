@@ -948,10 +948,6 @@ local PAGES = {
             check(L.OPT_GP_SELL, L.OPT_GP_SHIFT, gameplay, "sellGrey", G),
             check(L.OPT_GP_REPAIR, nil, gameplay, "repair", G),
             check(L.OPT_GP_GUILD, nil, gameplay, "guildRepair", G, { indent = true }),
-            header(L.SEC_LOOT),
-            check(L.OPT_GP_FASTLOOT, L.OPT_GP_FASTLOOT_TIP, gameplay, "fastLoot", G),
-            bind({ type = "check", label = L.OPT_GP_SPARKLE, tip = L.OPT_GP_SPARKLE_TIP, needs = G, restart = true }, gameplay, "lootSparkle",
-                function() ns.Gameplay:SparkleChanged() end),
             header(L.SEC_MAIL),
             check(L.OPT_GP_MAILALTS, L.MAIL_ALTS_TIP, gameplay, "mailAlts", G),
         }
@@ -1192,6 +1188,41 @@ local PAGES = {
         action = function() return { L.OPT_PROC_TEST_BTN, function() ns.Procs:Test() end, L.OPT_PROC_TEST_TIP } end,
         master = { procs, "enabled", tip = "OPT_PROCS_TIP" }, build = function() return O.ProcSpecs() end },
 }
+-- looting (fast loot, the sparkle): part of "Quests and gameplay" (its switch), shown under Loot
+table.insert(PAGES, { group = "NAV_LOOT", icon = "Interface\\Icons\\INV_Misc_Bag_08", title = "SEC_PLUNDER", build = function()
+    local G = { "gameplay" }
+    return {
+        check(L.OPT_GP_FASTLOOT, L.OPT_GP_FASTLOOT_TIP, gameplay, "fastLoot", G),
+        bind({ type = "check", label = L.OPT_GP_SPARKLE, tip = L.OPT_GP_SPARKLE_TIP, needs = G, restart = true }, gameplay, "lootSparkle",
+            function() ns.Gameplay:SparkleChanged() end),
+    }
+end })
+
+-- The main sections and their pages, in order (a page not named here keeps its section and goes last in it)
+O.LAYOUT = {
+    { "NAV_START", "SEC_START" },
+    { "NAV_GENERAL", "SEC_GENERAL", "SEC_CHARS", "SEC_ERRORS" },
+    { "NAV_INTERFACE", "SEC_PANEL", "SEC_ELEMENTS", "SEC_BARS", "WZ_MINIMAP", "SEC_TOOLTIP" },
+    { "NAV_COMBAT", "SEC_BUTTONS", "SEC_CASTBAR", "SEC_NAMEPLATES", "SEC_DRUIDMANA", "SEC_PROCS" },
+    { "NAV_LOOT", "SEC_ROLLS", "SEC_LOOTOPT", "SEC_LOOTTEXT", "SEC_PLUNDER" },
+    { "NAV_AUTOMATION", "SEC_ACTIONBAR", "SEC_GAMEPLAY" },
+    { "NAV_GROUP", "SEC_TOGETHER", "SEC_EMOTES" },
+    { "NAV_NOTICES", "SEC_WARNINGS", "SEC_RADAR" },
+}
+function O.ApplyLayout(pages)
+    local rank, groupOf = {}, {}
+    for gi, g in ipairs(O.LAYOUT) do
+        for pi = 2, #g do rank[g[pi]] = gi * 100 + pi; groupOf[g[pi]] = g[1] end
+        rank[g[1]] = gi * 100 + 99
+    end
+    for i, p in ipairs(pages) do
+        p.group = groupOf[p.title] or p.group
+        p.order = rank[p.title] or rank[p.group] or (10000 + i)
+        p.seq = i
+    end
+    table.sort(pages, function(a, b) if a.order ~= b.order then return a.order < b.order end return a.seq < b.seq end)
+end
+O.ApplyLayout(PAGES)
 O.PAGES = PAGES
 
 local isOff
@@ -1214,6 +1245,8 @@ O.GROUP_ICON = {
     NAV_INTERFACE = "Interface\\Icons\\INV_Misc_Spyglass_02",
     NAV_COMBAT = "Interface\\Icons\\Ability_DualWield",
     NAV_DEV = "Interface\\Icons\\INV_Misc_Wrench_01",
+    NAV_LOOT = "Interface\\Icons\\INV_Misc_Bag_08",
+    NAV_NOTICES = "Interface\\Icons\\Ability_Warrior_BattleShout",
 }
 
 function O:Render(keepScroll)

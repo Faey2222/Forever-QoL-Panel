@@ -1182,7 +1182,7 @@ do
     assert(O.PAGES[O.index].group == "NAV_COMBAT", "section click: " .. tostring(O.PAGES[O.index].group))
     local shown = 0
     for _, r in ipairs(f.navRows) do if r:IsShown() then shown = shown + 1 end end
-    assert(shown == 3, "list of the combat section (title + 2 pages): " .. shown)
+    assert(shown == 6, "list of the combat section (title + 5 pages): " .. shown)
     -- the nameplates page, then away and back: the section opens it again
     local dm
     for i, p in ipairs(O.PAGES) do if p.title == "SEC_NAMEPLATES" then dm = i end end
@@ -1205,7 +1205,8 @@ do
     assert(O.PAGES[O.index].title == "SEC_PROCS" and f.nav:IsShown(), "start tile opens its page")
     assert(f.search:GetParent() == f, "search in the header")
     f.railRows[ci].scripts.OnClick(f.railRows[ci])
-    assert(O.index == dm, "last page of a section not kept: " .. tostring(O.index) .. " vs " .. tostring(dm) .. " " .. tostring(O.PAGES[dm].title))
+    -- the proc page (opened from the start tile) is in the combat section now: its last page
+    assert(O.PAGES[O.index].title == "SEC_PROCS", "last page of a section not kept: " .. tostring(O.PAGES[O.index].title))
 end
 -- Lua errors: caught (ours and others'), counted up when the same again, the mark shown, listed with the full text
 do
