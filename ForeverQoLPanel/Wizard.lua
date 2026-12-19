@@ -302,6 +302,9 @@ local PAGES = {
         { "button", "OPT_ROLLS_TRY", buttons = { { "ROLLS_TRY_FIVE", function() ns.Rolls:Test(5, 1) end },
             { "WZ_ROLLS_OPEN", function() ns.Wizard:Finish(); ns.Options:OpenPage("SEC_ROLLS") end } } },
     } },
+    { id = "wealth", icon = "Interface\\Icons\\INV_Misc_Coin_02", since = "2.2.0", title = "SEC_WEALTH", text = "WZ_WEALTH_TEXT", controls = {
+        { "button", "WZ_WEALTH_OPEN", buttons = { { "WZ_WEALTH_OPEN", function() ns.Wizard:Finish(); ns.Options:OpenPage("SEC_WEALTH") end } } },
+    } },
     { id = "errors", icon = "Interface\\Icons\\Trade_Engineering", since = "2.2.0", title = "SEC_ERRORS", text = "WZ_ERR_TEXT", controls = {
         { "check", "SEC_ERRORS", function() return ns.db.errors end, "enabled" },
         { "check", "OPT_ERR_SOUND", function() return ns.db.errors end, "sound" },

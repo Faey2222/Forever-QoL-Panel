@@ -111,6 +111,20 @@ local function store()
     lastMoney = m
 end
 
+-- the whole amount in green or red
+local function signed(d)
+    if d == 0 then return "|cffa0a0a0" .. money(0) .. "|r" end
+    return (d > 0 and "|cff1eff00+" or "|cffff3030-") .. money(abs(d)) .. "|r"
+end
+
+-- this session: earned, spent, the balance (the session element's tooltip, and below the realm's gold)
+local function sessionLines(tt)
+    tt:AddDoubleLine(L.EARNED, money(S().income), 1, 0.82, 0, 0.12, 1, 0)
+    tt:AddDoubleLine(L.SPENT, money(S().spent), 1, 0.82, 0, 1, 0.19, 0.19)
+    tt:AddLine(" ")
+    line(tt, L.BALANCE, signed(GetMoney() - S().startMoney))
+end
+
 def("gold", {
     icon = "Interface\\Icons\\INV_Misc_Coin_01",
     flash = true,
@@ -134,14 +148,11 @@ def("gold", {
         end
         tt:AddLine(" ")
         line(tt, L.TOTAL, money(total))
+        tt:AddLine(" ")
+        header(tt, L.ITEM_session)
+        sessionLines(tt)
     end,
 })
-
--- the whole amount in green or red
-local function signed(d)
-    if d == 0 then return "|cffa0a0a0" .. money(0) .. "|r" end
-    return (d > 0 and "|cff1eff00+" or "|cffff3030-") .. money(abs(d)) .. "|r"
-end
 
 def("session", {
     icon = "Interface\\Icons\\Achievement_GuildPerk_CashFlow",
@@ -149,10 +160,7 @@ def("session", {
     text = function() return signed(GetMoney() - S().startMoney) end,
     tip = function(tt)
         header(tt, L.ITEM_session)
-        tt:AddDoubleLine(L.EARNED, money(S().income), 1, 0.82, 0, 0.12, 1, 0)
-        tt:AddDoubleLine(L.SPENT, money(S().spent), 1, 0.82, 0, 1, 0.19, 0.19)
-        tt:AddLine(" ")
-        line(tt, L.BALANCE, signed(GetMoney() - S().startMoney))
+        sessionLines(tt)
     end,
 })
 

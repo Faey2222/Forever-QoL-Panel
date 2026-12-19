@@ -1189,6 +1189,14 @@ local PAGES = {
         action = function() return { L.OPT_PROC_TEST_BTN, function() ns.Procs:Test() end, L.OPT_PROC_TEST_TIP } end,
         master = { procs, "enabled", tip = "OPT_PROCS_TIP" }, build = function() return O.ProcSpecs() end },
 }
+-- wealth: every character's gold and a chart of it over time
+table.insert(PAGES, { group = "NAV_GENERAL", icon = "Interface\\Icons\\INV_Misc_Coin_02", title = "SEC_WEALTH", build = function()
+    return {
+        { type = "text", label = L.WEALTH_TEXT },
+        { type = "custom", key = "wealth", make = ns.Wealth.MakeView, fill = ns.Wealth.FillView },
+    }
+end })
+
 -- a key of the loot rolls: set or cleared here, saved with the character's key bindings
 local function rollKey(label, which, needs)
     local B = ns.RollBook
@@ -1258,7 +1266,7 @@ end })
 -- The main sections and their pages, in order (a page not named here keeps its section and goes last in it)
 O.LAYOUT = {
     { "NAV_START", "SEC_START" },
-    { "NAV_GENERAL", "SEC_GENERAL", "SEC_CHARS", "SEC_ERRORS" },
+    { "NAV_GENERAL", "SEC_GENERAL", "SEC_CHARS", "SEC_WEALTH", "SEC_ERRORS" },
     { "NAV_INTERFACE", "SEC_PANEL", "SEC_ELEMENTS", "SEC_BARS", "WZ_MINIMAP", "SEC_TOOLTIP" },
     { "NAV_COMBAT", "SEC_BUTTONS", "SEC_CASTBAR", "SEC_NAMEPLATES", "SEC_DRUIDMANA", "SEC_PROCS" },
     { "NAV_LOOT", "SEC_ROLLS", "SEC_LOOTOPT", "SEC_LOOTTEXT", "SEC_PLUNDER" },

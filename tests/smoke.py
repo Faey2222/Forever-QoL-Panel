@@ -2962,7 +2962,7 @@ for i = 1, #ns.Options.PAGES do
         assert(#ns.Wizard.pages == ns.Wizard.NEWS_MAX + 1 and ns.Wizard.more > 0, "update pages: " .. #ns.Wizard.pages)
         assert(ns.Wizard.pages[2].id == "rolls" and ns.Wizard.pages[3].id == "rename" and ns.Wizard.pages[4].id == "procs", "important first: " .. ns.Wizard.pages[2].id)
         for i = 1, #ns.Wizard.pages do ns.Wizard:Jump(i) end
-        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 8 and ns.Wizard.pages[2].id == "rolls" and ns.Wizard.pages[3].id == "errors" and ns.Wizard.pages[4].id == "emotes" and ns.Wizard.pages[5].id == "lodual" and ns.Wizard.pages[6].id == "npcombo" and ns.Wizard.pages[7].id == "npthreat" and ns.Wizard.pages[8].id == "druidmana", "news pages: " .. #ns.Wizard.pages)
+        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 9 and ns.Wizard.pages[2].id == "rolls" and ns.Wizard.pages[3].id == "wealth" and ns.Wizard.pages[4].id == "errors" and ns.Wizard.pages[5].id == "emotes" and ns.Wizard.pages[6].id == "lodual" and ns.Wizard.pages[7].id == "npcombo" and ns.Wizard.pages[8].id == "npthreat" and ns.Wizard.pages[9].id == "druidmana", "news pages: " .. #ns.Wizard.pages)
         ns.Wizard:Jump(2); ns.Wizard:Jump(3); ns.Wizard:Jump(4)
         -- the pages of 1.8.7 (seen coming from 1.8.6)
         ns.Wizard.NEWS_MAX = 50
@@ -3058,6 +3058,43 @@ for i = 1, #ns.Options.PAGES do
         assert(pv[1].state.winner == "Brakka", "preview scene: winner at 7.5 s")
         assert(ns.Options.PAGES[ns.Options.index].group == "NAV_LOOT", "rolls in the loot section")
         ForeverQoLPanel_Rolls("lists"); ForeverQoLPanel_Rolls("lists")
+    """)
+    # wealth: points over time, the chart's steps, picking characters, the page; the realm's gold tooltip has the session
+    lua.execute("""
+        local Wl = ns.Wealth
+        local now = time()
+        local key = Wl.Key("Realm", "Alliance", "Alt")
+        Wl.Add(key, "Realm", "Alliance", "Alt", 10000, now - 5 * 86400)
+        Wl.Add(key, "Realm", "Alliance", "Alt", 50000, now - 2 * 86400)
+        local t0 = math.floor((now - 3600) / 600) * 600
+        Wl.Add(key, "Realm", "Alliance", "Alt", 30000, t0 + 10)
+        Wl.Add(key, "Realm", "Alliance", "Alt", 31000, t0 + 300)   -- in the same ten minutes: moves the last point
+        local pts = ForeverQoLPanelDB.wealth[key].pts
+        assert(#pts == 6 and pts[6] == 31000, "points: " .. #pts)
+        assert(Wl.At(pts, now - 3 * 86400) == 10000 and Wl.At(pts, now) == 31000 and Wl.At(pts, now - 9 * 86400) == nil, "gold at a time")
+        local days = Wl.Series({ key }, "day", now)
+        assert(#days == 30 and days[30].value == 31000 and not days[1].known, "days")
+        local sum = 0
+        for _, d in ipairs(days) do sum = sum + (d.change or 0) end
+        assert(sum == 21000, "changes add up: " .. sum)
+        for _, u in ipairs({ "hour", "week", "month" }) do assert(#Wl.Series({ key }, u, now) == Wl.UNITS[u], u) end
+        -- unpicked characters are left out
+        ForeverQoLPanelDB.wealthOff = { [key] = true }
+        for _, k in ipairs(Wl.Picked()) do assert(k ~= key, "unpicked") end
+        ForeverQoLPanelDB.wealthOff = nil
+        Wl.Thin(now + 400 * 86400)
+        assert(#ForeverQoLPanelDB.wealth[key].pts <= 6, "thinned")
+        ns.Options:OpenPage("SEC_WEALTH")
+        assert(ns.Options.PAGES[ns.Options.index].group == "NAV_GENERAL", "wealth under general")
+        for _, u in ipairs({ "hour", "day", "week", "month" }) do ForeverQoLPanelDB.wealthUnit = u; ns.Options:Render(true) end
+        -- the realm's gold tooltip: also this session
+        local lines = {}
+        local tt = { AddLine = function(_, t) lines[#lines + 1] = tostring(t) end, AddDoubleLine = function(_, a) lines[#lines + 1] = tostring(a) end }
+        ns.Elements.defs.gold.tip(tt)
+        local has
+        for _, l in ipairs(lines) do if l == ns.L.EARNED then has = true end end
+        assert(has, "session in the realm's gold tooltip")
+        ForeverQoLPanelDB.wealth[key] = nil
     """)
     dock = lua.globals().ForeverQoLPanelDock
     assert dock.width and dock.width > 300, dock.width

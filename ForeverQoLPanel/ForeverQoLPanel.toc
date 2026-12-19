@@ -46,6 +46,7 @@ LootOpt.lua
 Rolls.lua
 RollFrames.lua
 RollBook.lua
+Wealth.lua
 LootIgnore.lua
 Abandon.lua
 Disenchant.lua
