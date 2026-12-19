@@ -71,9 +71,8 @@ end
 function Th.Check()
     local name = Th.Name()
     if Th.applied == name then return end
-    local first = Th.applied == nil
+    -- (the first look sets it too: a change before any refresh was otherwise taken for the start and not shown)
     Th.applied = name
-    if first then return end
     for f in pairs(Th.frames) do
         if f.GetWidth and not f.themeOff then ns.Debug.Call("Theme:Skin", ns.UI.Skin, f, f.themeSkin) end
     end

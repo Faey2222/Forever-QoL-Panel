@@ -1142,8 +1142,15 @@ do
     -- the start section has one page: no list, the page takes the width; a class head and tiles to other pages
     f.railRows[1].scripts.OnClick(f.railRows[1])
     assert(not f.nav:IsShown() and f.navOn == false, "start page without a list")
-    local hero, tiles = f.pool.hero, f.pool.jump
-    assert(hero and hero[1] and hero[1]:IsShown() and tiles and tiles[1] and tiles[1]:IsShown(), "start page head and tiles")
+    -- the head names your class, the class's switches are tiles that switch on a click
+    assert(f.body.title:GetText():find(select(1, UnitClass("player")), 1, true), "class in the head: " .. tostring(f.body.title:GetText()))
+    local tiles = f.pool.jump
+    assert(tiles and tiles[1] and tiles[1]:IsShown(), "start page tiles")
+    local entry = O.CLASS_START[select(2, UnitClass("player"))]
+    if entry and entry.quick then
+        local tg = f.pool.toggle
+        assert(tg and tg[1] and tg[1]:IsShown(), "quick settings as tiles")
+    end
     tiles[1].scripts.OnClick(tiles[1])
     assert(O.PAGES[O.index].title == "SEC_PROCS" and f.nav:IsShown(), "start tile opens its page")
     assert(f.search:GetParent() == f, "search in the header")
@@ -1355,7 +1362,10 @@ do
     stacks = nil
     -- the start page of the options: the shaman's settings and jumps
     local labels = {}
-    for _, sp in ipairs(ns.Options.StartSpecs()) do labels[sp.label or ""] = true end
+    for _, sp in ipairs(ns.Options.StartSpecs()) do
+        labels[sp.label or ""] = true
+        for _, t in ipairs(sp.type == "toggles" and sp.items or {}) do labels[t.label] = true end
+    end
     assert(labels[ns.L.OPT_MW_FROM] and labels[ns.L.OPT_MW_GLOW], "shaman start page")
     -- a warrior: Overpower lights up while usable, for its short window
     UnitClass = function() return "Krieger", "WARRIOR" end

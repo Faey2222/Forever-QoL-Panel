@@ -988,25 +988,6 @@ end
 
 -- a tile (the "More addons" page), upright: the logo on top, name, a few lines about it, a status line at the bottom
 local TILE_H, TILE_COLS = 236, 3
-function MAKE.hero(f)
-    local w = newCard(f)
-    w.glow = w:CreateTexture(nil, "BACKGROUND", nil, 2)
-    w.glow:SetPoint("TOPLEFT", 1, -1)
-    w.glow:SetPoint("BOTTOMRIGHT", -1, 1)
-    w.glow:SetColorTexture(1, 1, 1, 1)
-    paint(w.glow, function(t) local h = th("hi"); gradient(t, "HORIZONTAL", h, 0.16, h, 0) end)
-    w.crest = w:CreateTexture(nil, "ARTWORK")
-    w.crest:SetSize(64, 64)
-    w.crest:SetPoint("LEFT", 18, 0)
-    w.name = w:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
-    w.name:SetPoint("TOPLEFT", w.crest, "TOPRIGHT", 16, -6)
-    w.text = w:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    w.text:SetPoint("TOPLEFT", w.name, "BOTTOMLEFT", 0, -8)
-    w.text:SetJustifyH("LEFT")
-    w.text:SetTextColor(0.82, 0.82, 0.82)
-    return w
-end
-
 function MAKE.jump(f)
     local ok, w = pcall(CreateFrame, "Button", nil, f.content, "BackdropTemplate")
     if not ok or not w then w = CreateFrame("Button", nil, f.content) end
@@ -1040,6 +1021,13 @@ function MAKE.jump(f)
     w.arrow:SetPoint("RIGHT", -10, 0)
     w.arrow:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow")
     w.arrow:SetAlpha(0.7)
+    return w
+end
+
+function MAKE.toggle(f)
+    local w = MAKE.jump(f)
+    w.arrow:SetSize(18, 18)
+    w.arrow:SetAlpha(1)
     return w
 end
 
@@ -1885,18 +1873,46 @@ function Window:Render(specs, onChange)
                 w:SetPoint("TOPLEFT", math.floor((width - iw - 8) / 2), -y)
                 y = y + ih + 8 + ch + 10
             end
-        elseif s.type == "hero" then
-            -- the start page's head: the class crest, the class name in its colour, a line below
+        elseif s.type == "toggles" then
+            -- switches as tiles: icon, name, on / off below it; lit when on, a click switches
             closeCard()
-            local w = take(f, "hero", function() return MAKE.hero(f) end)
-            w:SetSize(width, 92)
-            w:SetPoint("TOPLEFT", 0, -y)
-            w.crest:SetTexture(s.icon)
-            if s.coords then w.crest:SetTexCoord(unpack(s.coords)) else w.crest:SetTexCoord(0, 1, 0, 1) end
-            w.name:SetText(s.title)
-            w.text:SetWidth(width - 120)
-            w.text:SetText(s.label or "")
-            y = y + 92 + GAP
+            local cols = width >= 560 and 3 or 2
+            local tw = (width - (cols - 1) * 10) / cols
+            for i, t in ipairs(s.items) do
+                local w = take(f, "toggle", function() return MAKE.toggle(f) end)
+                local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
+                w:SetSize(tw, 54)
+                w:SetPoint("TOPLEFT", col * (tw + 10), -(y + row * 64))
+                local missing = UI.Missing(t.needs)
+                local on = t.get() and true or false
+                local lit = on and not missing
+                w.icon:SetTexture(t.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+                w.icon:SetDesaturated(not lit)
+                w.icon:SetAlpha(lit and 1 or 0.55)
+                w.title:SetWidth(tw - 84)
+                w.title:SetText(t.label)
+                w.title:SetFontObject(lit and GameFontNormal or GameFontDisable)
+                w.sub:SetWidth(tw - 84)
+                w.sub:SetText(missing or (on and L.START_ON or L.NAV_OFF))
+                if lit then w.sub:SetTextColor(0.12, 1, 0) else w.sub:SetTextColor(0.55, 0.55, 0.55) end
+                w.arrow:SetTexture(on and "Interface\\RaidFrame\\ReadyCheck-Ready" or "Interface\\RaidFrame\\ReadyCheck-NotReady")
+                w.arrow:SetAlpha(missing and 0.4 or 1)
+                if w.SetBackdropBorderColor then
+                    local h, l = th("hi"), th("line")
+                    if lit then w:SetBackdropBorderColor(h[1], h[2], h[3], 0.9)
+                    else w:SetBackdropBorderColor(l[1], l[2], l[3], math.min(1, l[4] * 1.6)) end
+                end
+                w:SetEnabled(not missing)
+                w:SetScript("OnClick", function() click(); t.set(not t.get()); changed() end)
+                w:SetScript("OnEnter", function(self)
+                    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                    GameTooltip:SetText(t.label, 1, 0.82, 0)
+                    if t.tip then GameTooltip:AddLine(t.tip, 1, 1, 1, true) end
+                    GameTooltip:Show()
+                end)
+                w:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            end
+            y = y + math.ceil(#s.items / cols) * 64 - 10 + GAP
         elseif s.type == "jumps" then
             -- tiles to other pages: icon, page, what there is for you; a click opens it
             closeCard()

@@ -189,9 +189,18 @@ function O.ProcSpecs(cls)
     local out = { { type = "text", label = L.PROCS_TEXT } }
     out[#out + 1] = header(L.SEC_PROC_LIST)
     if #list == 0 then out[#out + 1] = { type = "note", label = L.PROCS_NONE } end
-    -- one tile per proc: its picture, a click switches it on / off, the button below picks where it shows
+    local tiles = O.ProcTiles(cls)
+    if #tiles > 0 then
+        out[#out + 1] = { type = "proctiles", procs = tiles, needs = Np, hint = L.PROC_TILE_HINT, placeLabel = "",
+            onChange = function() ns.Procs:Rebuild() end }
+    end
+    return O.ProcExtras(cls, out)
+end
+-- one tile per proc: its picture, a click switches it on / off, the button below picks where it shows
+function O.ProcTiles(cls)
+    local Pr = ns.Procs
     local tiles = {}
-    for _, p in ipairs(list) do
+    for _, p in ipairs(Pr.List(cls)) do
         local art = p.stacks and p.stacks[#p.stacks] or p.art
         local _, shape = Pr.PlaceOf(p)
         local vals = shape == "side" and { { "sides", L.PROC_SIDES }, { "left", L.PROC_LEFT }, { "right", L.PROC_RIGHT } }
@@ -202,10 +211,10 @@ function O.ProcSpecs(cls)
             set = function(v) ns.db.procs.on[p.key] = v end,
             place = { values = vals, get = function() return (Pr.PlaceOf(p)) end, set = function(v) ns.db.procs.place[p.key] = v end } }
     end
-    if #tiles > 0 then
-        out[#out + 1] = { type = "proctiles", procs = tiles, needs = Np, hint = L.PROC_TILE_HINT, placeLabel = "",
-            onChange = function() ns.Procs:Rebuild() end }
-    end
+    return tiles
+end
+function O.ProcExtras(cls, out)
+    local Np = { "procs" }
     -- the shaman's Maelstrom Weapon
     if cls == "SHAMAN" then
         -- a section of "Your procs", not a tab of its own
@@ -344,34 +353,36 @@ local function jump(title, tab)
         O:Show(i)
     end
 end
+local function icon(spec, tex) spec.icon = tex; return spec end
 -- class -> { quick settings (function returning specs), pages to jump to { title, tab, label key } }
 O.CLASS_START = {
     HUNTER = { jumps = { { "SEC_BARS", 3, "SEC_PET" }, { "SEC_WARNINGS", 2, "WARN_GROUP_CONS" } },
-        quick = function() return { check(L.OPT_WARN_AMMO, L.OPT_WARN_AMMO_TIP, warnings, "ammo", { "warnings", "hunter" }) } end },
+        quick = function() return { icon(check(L.OPT_WARN_AMMO, L.OPT_WARN_AMMO_TIP, warnings, "ammo", { "warnings", "hunter" }), "Interface\\Icons\\INV_Ammo_Arrow_02") } end },
     SHAMAN = { jumps = { { "SEC_WARNINGS", 2, "WARN_GROUP_CONS" } },
         quick = function() return {
             procSet(slider(L.OPT_MW_FROM, L.OPT_MW_FROM_TIP, "mwFrom", 1, 5, 1, "", { "procs" }, procs)),
-            procSet(check(L.OPT_MW_GLOW, L.OPT_MW_GLOW_TIP, procs, "mwGlow", { "procs" })),
-            check(L.OPT_WARN_WEAPON, L.OPT_WARN_WEAPON_TIP, warnings, "weapon", { "warnings" }) } end },
+            icon(procSet(check(L.OPT_MW_GLOW, L.OPT_MW_GLOW_TIP, procs, "mwGlow", { "procs" })), "Interface\\Icons\\Spell_Shaman_MaelstromWeapon"),
+            icon(check(L.OPT_WARN_WEAPON, L.OPT_WARN_WEAPON_TIP, warnings, "weapon", { "warnings" }), "Interface\\Icons\\INV_Stone_SharpeningStone_01") } end },
     ROGUE = { jumps = { { "SEC_NAMEPLATES", 2, "SEC_NP_COMBO" }, { "SEC_WARNINGS", 2, "WARN_GROUP_CONS" } },
-        quick = function() return { check(L.OPT_NP_COMBO, L.OPT_NP_COMBO_TIP, nameplates, "combo"),
-            check(L.OPT_WARN_WEAPON, L.OPT_WARN_WEAPON_TIP, warnings, "weapon", { "warnings" }) } end },
+        quick = function() return { icon(check(L.OPT_NP_COMBO, L.OPT_NP_COMBO_TIP, nameplates, "combo"), "Interface\\Icons\\Ability_Rogue_Eviscerate"),
+            icon(check(L.OPT_WARN_WEAPON, L.OPT_WARN_WEAPON_TIP, warnings, "weapon", { "warnings" }), "Interface\\Icons\\INV_Stone_SharpeningStone_01") } end },
     WARLOCK = { jumps = { { "SEC_BARS", 3, "SEC_PET" }, { "SEC_ELEMENTS" } } },
     MAGE = { jumps = { { "SEC_WARNINGS", 1, "WARN_GROUP_BUFFS" } },
-        quick = function() return { check(L.OPT_WARN_CLASS, nil, warnings, "classBuffs", { "warnings" }) } end },
+        quick = function() return { icon(check(L.OPT_WARN_CLASS, nil, warnings, "classBuffs", { "warnings" }), "Interface\\Icons\\Spell_Holy_WordFortitude") } end },
     PRIEST = { jumps = { { "SEC_WARNINGS", 1, "WARN_GROUP_BUFFS" } },
-        quick = function() return { check(L.OPT_WARN_CLASS, nil, warnings, "classBuffs", { "warnings" }) } end },
+        quick = function() return { icon(check(L.OPT_WARN_CLASS, nil, warnings, "classBuffs", { "warnings" }), "Interface\\Icons\\Spell_Holy_WordFortitude") } end },
     DRUID = { jumps = { { "SEC_DRUIDMANA" }, { "SEC_NAMEPLATES", 2, "SEC_NP_COMBO" }, { "SEC_WARNINGS", 1, "WARN_GROUP_BUFFS" } },
-        quick = function() return { check(L.OPT_DM, L.OPT_DM_TIP, druidmana, "enabled"),
-            check(L.OPT_NP_COMBO, L.OPT_NP_COMBO_TIP, nameplates, "combo"),
-            check(L.OPT_WARN_CLASS, nil, warnings, "classBuffs", { "warnings" }) } end },
+        quick = function() return { icon(check(L.OPT_DM, L.OPT_DM_TIP, druidmana, "enabled"), "Interface\\Icons\\Ability_Druid_CatForm"),
+            icon(check(L.OPT_NP_COMBO, L.OPT_NP_COMBO_TIP, nameplates, "combo"), "Interface\\Icons\\Ability_Rogue_Eviscerate"),
+            icon(check(L.OPT_WARN_CLASS, nil, warnings, "classBuffs", { "warnings" }), "Interface\\Icons\\Spell_Holy_WordFortitude") } end },
     PALADIN = { jumps = { { "SEC_WARNINGS", 1, "WARN_GROUP_BUFFS" } },
-        quick = function() return { check(L.OPT_WARN_CLASS, nil, warnings, "classBuffs", { "warnings" }) } end },
+        quick = function() return { icon(check(L.OPT_WARN_CLASS, nil, warnings, "classBuffs", { "warnings" }), "Interface\\Icons\\Spell_Holy_WordFortitude") } end },
     WARRIOR = { jumps = { { "SEC_WARNINGS", 1, "WARN_GROUP_BUFFS" } },
-        quick = function() return { check(L.OPT_WARN_CLASS, nil, warnings, "classBuffs", { "warnings" }) } end },
+        quick = function() return { icon(check(L.OPT_WARN_CLASS, nil, warnings, "classBuffs", { "warnings" }), "Interface\\Icons\\Spell_Holy_WordFortitude") } end },
 }
 -- cls: the class to show it for (the development tools); yours when nil
-function O.StartSpecs(cls)
+-- the start page's head: your class crest, its name in the class colour, what the page is for
+function O.StartHead(cls)
     local cname, mine = UnitClass("player")
     if cls and cls ~= mine then
         cname = LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[cls] or cls
@@ -380,22 +391,35 @@ function O.StartSpecs(cls)
     end
     local col = RAID_CLASS_COLORS and RAID_CLASS_COLORS[cls or ""]
     local shown = col and col.colorStr and ("|c" .. col.colorStr .. (cname or "") .. "|r") or (cname or "")
+    local c = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[cls or ""]
+    return { icon = c and "Interface\\TargetingFrame\\UI-Classes-Circles" or "Interface\\Icons\\INV_Misc_Book_09",
+        coords = c and { c[1], c[2], c[3], c[4] }, title = shown, sub = L.START_TEXT }
+end
+-- cls: the class to show it for (the development tools); yours when nil
+function O.StartSpecs(cls)
+    cls = cls or select(2, UnitClass("player"))
     local entry = O.CLASS_START[cls or ""] or {}
-    -- the head: the class crest, the name in its colour, what the page is for
-    local coords = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[cls or ""]
-    local out = { { type = "hero", icon = coords and "Interface\\TargetingFrame\\UI-Classes-Circles" or "Interface\\Icons\\INV_Misc_Book_09",
-        coords = coords and { coords[1], coords[2], coords[3], coords[4] }, title = shown, label = L.START_TEXT:format(shown) } }
-    -- your procs: on / off at once, a test, the way to all their settings
-    out[#out + 1] = header(L.START_SEC_QUICK)
-    local m = check(L.SEC_PROCS, L.OPT_PROCS_TIP, procs, "enabled")
-    out[#out + 1] = procSet(m)
-    for _, p in ipairs(ns.Procs.List(cls)) do
-        local s = check(ns.Procs.NameOf(p), nil, procOn, p.key, { "procs" }, { indent = true })
-        s.get = function() return ns.Procs.Enabled(p) end
-        out[#out + 1] = procSet(s)
-    end
-    for _, s in ipairs(entry.quick and entry.quick() or {}) do out[#out + 1] = s end
+    local out = {}
+    -- your procs: on / off at once and a test in one row, the procs as tiles like on their page
+    out[#out + 1] = header(L.SEC_PROCS)
+    out[#out + 1] = procSet(check(L.START_PROCS_ON, L.OPT_PROCS_TIP, procs, "enabled"))
     out[#out + 1] = buttons(L.OPT_PROC_TEST, L.OPT_PROC_TEST_TIP, { { L.OPT_PROC_TEST_BTN, function() ns.Procs:Test() end } }, { "procs" })
+    local tiles = O.ProcTiles(cls)
+    if #tiles > 0 then
+        out[#out + 1] = { type = "proctiles", procs = tiles, needs = { "procs" }, hint = L.PROC_TILE_HINT, placeLabel = "",
+            onChange = function() ns.Procs:Rebuild() end }
+    end
+    -- the class's quick settings: switches as tiles (icon, name, on / off), the rest (a slider) below in a card
+    local quick = entry.quick and entry.quick() or {}
+    if #quick > 0 then
+        out[#out + 1] = header(L.START_SEC_QUICK)
+        local toggles, rest = {}, {}
+        for _, q in ipairs(quick) do
+            if q.type == "check" then toggles[#toggles + 1] = q else rest[#rest + 1] = q end
+        end
+        if #toggles > 0 then out[#out + 1] = { type = "toggles", items = toggles } end
+        for _, q in ipairs(rest) do out[#out + 1] = q end
+    end
     -- jumps
     out[#out + 1] = header(L.START_SEC_JUMP)
     local jumps = { { "SEC_PROCS" } }
@@ -422,7 +446,8 @@ end
 -- the list greys out switched-off features. build() -> specs (UI.lua).
 local PAGES = {
     -- Start: the most important settings for the class you play, and jumps to its pages
-    { group = "NAV_START", icon = "Interface\\Icons\\INV_Misc_Book_09", title = "SEC_START", build = function() return O.StartSpecs() end },
+    { group = "NAV_START", icon = "Interface\\Icons\\INV_Misc_Book_09", title = "SEC_START", head = function() return O.StartHead() end,
+        build = function() return O.StartSpecs() end },
     -- General ----------------------------------------------------------------------------------------------------
     { group = "NAV_GENERAL", icon = "Interface\\Icons\\INV_Misc_Gear_01", title = "SEC_GENERAL", build = function()
         local langs = {}
@@ -1011,7 +1036,7 @@ local PAGES = {
             sound("Flask", { "warnings", "flask" }),
             check(L.OPT_WARN_WEAPON, L.OPT_WARN_WEAPON_TIP, warnings, "weapon", Wd),
             sound("Weapon", { "warnings", "wweapon" }),
-            check(L.OPT_WARN_AMMO, L.OPT_WARN_AMMO_TIP, warnings, "ammo", { "warnings", "hunter" }),
+            icon(check(L.OPT_WARN_AMMO, L.OPT_WARN_AMMO_TIP, warnings, "ammo", { "warnings", "hunter" }), "Interface\\Icons\\INV_Ammo_Arrow_02"),
             slider(L.OPT_WARN_AMMO_MIN, L.OPT_WARN_AMMO_MIN_TIP, "ammoMin", 100, 800, 50, "", { "warnings", "ammo", "hunter" }, warnings, true),
             sound("Ammo", { "warnings", "ammo", "hunter" }),
             check(L.OPT_WARN_BAG, L.OPT_WARN_BAG_TIP, warnings, "bag", Wd),
@@ -1239,7 +1264,14 @@ function O:Render(keepScroll)
                 .. (missing and ("\n|cffff8a6a" .. missing .. "|r") or ""),
             onChange = function() O:Render(true) end }
     end
-    f:SetHead(page.icon, L[page.title], L[page.group], nil, toggle, tabs, page.action and page.action())
+    -- a page with a head of its own (the start page: your class in place of its title)
+    local head = page.head and page.head()
+    if head then
+        f:SetHead(head.icon, head.title, head.sub, nil, toggle, tabs, page.action and page.action())
+        if head.coords then f.body.icon.icon:SetTexCoord(unpack(head.coords)) end
+    else
+        f:SetHead(page.icon, L[page.title], L[page.group], nil, toggle, tabs, page.action and page.action())
+    end
     local scroll = keepScroll and f.scroll.GetVerticalScroll and f.scroll:GetVerticalScroll()
     local specs = O.Compact(page.build())
     O.MarkPage(page, specs, self.fresh or O.FreshSettings())
