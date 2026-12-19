@@ -361,6 +361,8 @@ ns.defaults = {
     gameplay = { enabled = true, questAccept = true, questTurnIn = true, gossip = true, rewardValue = true, sellGrey = true,
         repair = true, guildRepair = true, fastLoot = true, lootText = true, mailAlts = true, lootSparkle = true,
         lootShape = "panel", lootScale = 1 },   -- lootPos: own place of the loot text
+    -- fishing (Fishing.lua): saved = the game's settings changed while fishing, with their values before
+    fishing = { enabled = true, loud = true, volume = 100, loot = true, hideNames = true },
     -- nameplates (Nameplates.lua: quest marks; ComboPlates.lua: combo points of rogues and druids in Cat Form)
     nameplates = { enabled = true, position = "left", progress = true, size = 20, x = 0, y = 0,
         combo = true, comboStyle = "rogue", comboPos = "below", comboSize = 20, comboGap = 2, comboX = 0, comboY = 0,

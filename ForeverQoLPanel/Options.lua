@@ -24,6 +24,7 @@ local radar = db("radar")
 local together = db("together")
 local procs = db("procs")
 local rolls = db("rolls")
+local fishing = db("fishing")
 local druidmana = db("druidmana")
 local emotes = db("emotes")
 local errors = db("errors")
@@ -1251,6 +1252,26 @@ table.insert(PAGES, { group = "NAV_LOOT", icon = "Interface\\Buttons\\UI-GroupLo
     }
 end })
 
+-- fishing: one key casts and reels in; louder, without NPC names and looted at once while you fish
+table.insert(PAGES, { group = "NAV_AUTOMATION", icon = "Interface\\Icons\\Trade_Fishing", title = "SEC_FISHING",
+    master = { fishing, "enabled", tip = "OPT_FISH_TIP" }, build = function()
+    local Fi = { "fishing" }
+    local Fs = ns.Fishing
+    local function apply() Fs:Apply() end
+    return {
+        { type = "text", label = L.FISH_TEXT },
+        header(L.SEC_FISH_KEY),
+        buttons(L.ROLL_KEY_FMT:format(L.FISH_KEY, Fs.BindingText()), L.OPT_FISH_KEY_TIP, {
+            { L.KEY_SET, function() Fs:CaptureBinding(function() O:Render(true) end) end },
+            { L.KEY_CLEAR, function() Fs:ClearBinding(); O:Render(true) end } }, Fi),
+        header(L.SEC_FISH_WHILE),
+        check(L.OPT_FISH_LOUD, L.OPT_FISH_LOUD_TIP, fishing, "loud", Fi),
+        slider(L.OPT_FISH_VOLUME, nil, "volume", 20, 100, 5, " %", { "fishing", "fishloud" }, fishing, true),
+        check(L.OPT_FISH_NAMES, L.OPT_FISH_NAMES_TIP, fishing, "hideNames", Fi),
+        check(L.OPT_FISH_LOOT, L.OPT_FISH_LOOT_TIP, fishing, "loot", Fi),
+    }
+end })
+
 -- looting (fast loot, the sparkle): part of "Quests and gameplay" (its switch), shown under Loot
 table.insert(PAGES, { group = "NAV_LOOT", icon = "Interface\\Icons\\INV_Misc_Bag_08", title = "SEC_PLUNDER", build = function()
     local G = { "gameplay" }
@@ -1268,7 +1289,7 @@ O.LAYOUT = {
     { "NAV_INTERFACE", "SEC_PANEL", "SEC_ELEMENTS", "SEC_BARS", "WZ_MINIMAP", "SEC_TOOLTIP" },
     { "NAV_COMBAT", "SEC_BUTTONS", "SEC_CASTBAR", "SEC_NAMEPLATES", "SEC_DRUIDMANA", "SEC_PROCS" },
     { "NAV_LOOT", "SEC_ROLLS", "SEC_LOOTOPT", "SEC_LOOTTEXT", "SEC_PLUNDER" },
-    { "NAV_AUTOMATION", "SEC_ACTIONBAR", "SEC_GAMEPLAY" },
+    { "NAV_AUTOMATION", "SEC_ACTIONBAR", "SEC_GAMEPLAY", "SEC_FISHING" },
     { "NAV_GROUP", "SEC_TOGETHER", "SEC_EMOTES" },
     { "NAV_NOTICES", "SEC_WARNINGS", "SEC_RADAR" },
 }

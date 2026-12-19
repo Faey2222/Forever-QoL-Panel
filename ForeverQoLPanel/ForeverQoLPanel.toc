@@ -29,6 +29,7 @@ ThreatPlates.lua
 DruidMana.lua
 EmoteWheel.lua
 Gameplay.lua
+Fishing.lua
 Mail.lua
 Warnings.lua
 Procs.lua

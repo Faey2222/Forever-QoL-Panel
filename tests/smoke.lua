@@ -109,6 +109,8 @@ function GetMaxPlayerLevel() return 60 end
 function GetXPExhaustion() return 4620 end
 function UnitClass() return "Paladin", "PALADIN" end
 function UnitName() return "Aerilyn" end
+function ClearOverrideBindings() end
+function SetOverrideBinding() end
 function UnitFactionGroup() return "Alliance" end
 function GetRealmName() return "Realm" end
 function GetBindLocation() return "Goldshire" end

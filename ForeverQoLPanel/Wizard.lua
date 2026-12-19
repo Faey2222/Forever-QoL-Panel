@@ -308,6 +308,13 @@ local PAGES = {
     { id = "editmode", icon = "Interface\\Icons\\INV_Misc_Wrench_01", since = "2.2.0", title = "OPT_MOVE", text = "WZ_EDITMODE_TEXT", controls = {
         { "button", "OPT_MOVE", buttons = { { "OPT_WARN_MOVE_BTN", ns.Mover.OpenEdit } } },
     } },
+    { id = "fishing", icon = "Interface\\Icons\\Trade_Fishing", since = "2.2.0", title = "SEC_FISHING", text = "WZ_FISH_TEXT", controls = {
+        { "check", "SEC_FISHING", function() return ns.db.fishing end, "enabled" },
+        { "check", "OPT_FISH_LOUD", function() return ns.db.fishing end, "loud" },
+        { "check", "OPT_FISH_NAMES", function() return ns.db.fishing end, "hideNames" },
+        { "check", "OPT_FISH_LOOT", function() return ns.db.fishing end, "loot" },
+        { "button", "WZ_FISH_OPEN", buttons = { { "WZ_FISH_OPEN", function() ns.Wizard:Finish(); ns.Options:OpenPage("SEC_FISHING") end } } },
+    } },
     { id = "errors", icon = "Interface\\Icons\\Trade_Engineering", since = "2.2.0", title = "SEC_ERRORS", text = "WZ_ERR_TEXT", controls = {
         { "check", "SEC_ERRORS", function() return ns.db.errors end, "enabled" },
         { "check", "OPT_ERR_SOUND", function() return ns.db.errors end, "sound" },

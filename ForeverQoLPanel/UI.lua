@@ -90,6 +90,8 @@ UI.NEED = {
     wgammo = { function() return ns.db.warnings.groupAmmo end, "OPT_WARN_GAMMO" },
     wpanel = { function() return (ns.db.warnings.showAt or "screen") ~= "screen" end, "OPT_WARN_SHOWAT" },
     lootText = { function() return ns.db.gameplay.lootText end, "OPT_GP_LOOTTEXT" },
+    fishing = { function() return ns.db.fishing.enabled end, "SEC_FISHING" },
+    fishloud = { function() return ns.db.fishing.loud end, "OPT_FISH_LOUD" },
 }
 
 -- nil when everything needed is there, otherwise the "Requires: ..." text

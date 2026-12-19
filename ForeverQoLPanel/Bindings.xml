@@ -1,6 +1,7 @@
 <Bindings>
 	<Binding name="CLICK ForeverQoLPanelStealthTarget:LeftButton" header="FOREVERQOLPANEL" category="ADDONS"/>
 	<Binding name="CLICK ForeverQoLPanelAttackerTarget:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK ForeverQoLPanelFish:LeftButton" category="ADDONS"/>
 	<Binding name="FOREVERQOLPANEL_EMOTES" runOnUp="true" category="ADDONS">
 		ForeverQoLPanel_EmoteWheel(keystate)
 	</Binding>

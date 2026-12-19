@@ -3026,7 +3026,44 @@ for i = 1, #ns.Options.PAGES do
         assert(#ns.Wizard.pages == ns.Wizard.NEWS_MAX + 1 and ns.Wizard.more > 0, "update pages: " .. #ns.Wizard.pages)
         assert(ns.Wizard.pages[2].id == "rolls" and ns.Wizard.pages[3].id == "rename" and ns.Wizard.pages[4].id == "procs", "important first: " .. ns.Wizard.pages[2].id)
         for i = 1, #ns.Wizard.pages do ns.Wizard:Jump(i) end
-        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 10 and ns.Wizard.pages[2].id == "rolls" and ns.Wizard.pages[3].id == "wealth" and ns.Wizard.pages[4].id == "editmode" and ns.Wizard.pages[5].id == "errors" and ns.Wizard.pages[6].id == "emotes" and ns.Wizard.pages[7].id == "lodual" and ns.Wizard.pages[8].id == "npcombo" and ns.Wizard.pages[9].id == "npthreat" and ns.Wizard.pages[10].id == "druidmana", "news pages: " .. #ns.Wizard.pages)
+        -- fishing: the game's settings change while fishing and go back exactly afterwards; the catch is looted
+        do
+            local Fi = ns.Fishing
+            local cv = { Sound_SFXVolume = "0.4", Sound_MusicVolume = "0.7", Sound_AmbienceVolume = "0.5", Sound_EnableSFX = "1",
+                Sound_EnableAllSound = "1", Sound_EnableSoundWhenGameIsInBG = "0", UnitNameNPC = "1",
+                SoftTargetInteract = "1", SoftTargetInteractArc = "0", SoftTargetInteractRange = "10" }
+            local keep = { GetCVar, SetCVar, GetBindingKey, InCombatLockdown, IsFishingLoot, GetNumLootItems, LootSlot, GetCVarBool }
+            GetCVar = function(k) return cv[k] end
+            SetCVar = function(k, v) cv[k] = v end
+            GetBindingKey = function(b) if b == Fi.BINDING then return "F" end end
+            InCombatLockdown = function() return false end
+            Fi.active = false; ns.db.fishing.saved = nil
+            Fi:Begin()
+            assert(cv.Sound_MusicVolume == "0" and cv.Sound_SFXVolume == "1" and cv.UnitNameNPC == "0" and cv.SoftTargetInteract == "3",
+                "fishing: settings not changed")
+            Fi:End()
+            assert(cv.Sound_MusicVolume == "0.7" and cv.Sound_SFXVolume == "0.4" and cv.UnitNameNPC == "1" and cv.SoftTargetInteract == "1"
+                and ns.db.fishing.saved == nil, "fishing: settings not back")
+            -- in combat the protected nameplate setting waits for its end
+            cv.nameplateShowFriendlyNPCs = "1"
+            Fi:Begin()
+            InCombatLockdown = function() return true end
+            Fi:End()
+            assert(cv.nameplateShowFriendlyNPCs == "0" and ns.db.fishing.saved.nameplateShowFriendlyNPCs == "1", "fishing: protected restored in combat")
+            InCombatLockdown = function() return false end
+            Fi:Restore()
+            assert(cv.nameplateShowFriendlyNPCs == "1", "fishing: protected not back after combat")
+            -- the catch
+            local looted = 0
+            IsFishingLoot = function() return true end
+            GetNumLootItems = function() return 2 end
+            LootSlot = function() looted = looted + 1 end
+            GetCVarBool = function() return false end
+            Fi:Loot()
+            assert(looted == 2, "fishing: catch not looted")
+            GetCVar, SetCVar, GetBindingKey, InCombatLockdown, IsFishingLoot, GetNumLootItems, LootSlot, GetCVarBool = unpack(keep)
+        end
+        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 11 and ns.Wizard.pages[2].id == "rolls" and ns.Wizard.pages[3].id == "wealth" and ns.Wizard.pages[4].id == "editmode" and ns.Wizard.pages[5].id == "fishing" and ns.Wizard.pages[6].id == "errors" and ns.Wizard.pages[7].id == "emotes" and ns.Wizard.pages[8].id == "lodual" and ns.Wizard.pages[9].id == "npcombo" and ns.Wizard.pages[10].id == "npthreat" and ns.Wizard.pages[11].id == "druidmana", "news pages: " .. #ns.Wizard.pages)
         ns.Wizard:Jump(2); ns.Wizard:Jump(3); ns.Wizard:Jump(4)
         -- the pages of 1.8.7 (seen coming from 1.8.6)
         ns.Wizard.NEWS_MAX = 50
