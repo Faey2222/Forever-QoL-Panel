@@ -134,29 +134,24 @@ D.PAGES = {
     end },
 }
 
+-- The tools are a main section of the options (at the bottom of the icon bar): a change draws the page anew there
 function D:Render()
-    local f = self.frame
-    if not (f and f:IsShown()) then return end
-    local nav = { { header = "Dev-Werkzeuge" } }
-    for i, p in ipairs(D.PAGES) do nav[#nav + 1] = { icon = p.icon, title = p.title } end
-    self.index = self.index or 1
-    f:SetNav(nav, self.index + 1, function(n) if n > 1 then D.index = n - 1; D:Render(); f:FadeContent() end end)
-    local page = D.PAGES[self.index]
-    f:SetHead(page.icon, page.title, "Dev " .. ns.VERSION)
-    f:Render(page.build(), function() D:Render() end)
+    local O = ns.Options
+    if O and O.frame and O.frame:IsShown() then O:Render(true) end
 end
 
 function D:Open()
     if not D.Available() then return end
-    if not self.frame then
-        self.frame = ns.UI.Window("ForeverQoLPanelDevTools", { width = 820, height = 620 })
-        -- resized: the page laid out again for the new width
-        self.frame.onLayout = function() D:Render() end
-    end
-    self.frame:Show()
-    self:Render()
+    D.index = D.index or 1
+    ns.Options:OpenPage(D.PAGES[D.index].title)
+end
+
+function D:IsOpen()
+    local O = ns.Options
+    local p = O and O.frame and O.frame:IsShown() and O.PAGES[O.index]
+    return p and p.dev or false
 end
 
 function D:Toggle()
-    if self.frame and self.frame:IsShown() then self.frame:Hide() else self:Open() end
+    if self:IsOpen() then ns.Options.frame:Hide() else self:Open() end
 end

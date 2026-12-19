@@ -1176,6 +1176,7 @@ local T = {
     NAV_INTERFACE = { "Interface", "Oberfläche", "Interface", "Interfaz", "Интерфейс", "界面" },
     NAV_AUTOMATION = { "Automation", "Automatik", "Automatisation", "Automatización", "Автоматизация", "自动化" },
     NAV_COMBAT = { "Combat", "Kampf", "Combat", "Combate", "Бой", "战斗" },
+    NAV_DEV = { "Dev tools", "Dev-Werkzeuge", "Outils de dév.", "Herramientas dev", "Инструменты", "开发工具" },
     NAV_GROUP = { "Group", "Gruppe", "Groupe", "Grupo", "Группа", "队伍" },
     NAV_NOTICES = { "Notices", "Hinweise", "Indications", "Avisos", "Подсказки", "提示" },
     NAV_OFF = { "Off", "Aus", "Désactivé", "Desactivado", "Выкл.", "关闭" },

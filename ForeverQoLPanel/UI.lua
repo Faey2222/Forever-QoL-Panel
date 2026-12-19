@@ -535,7 +535,8 @@ function Window:SetRail(items, active, onClick)
             self.railRows[i] = r
         end
         r:ClearAllPoints()
-        r:SetPoint("TOPLEFT", 4, -y)
+        -- a section marked bottom (the development tools) sits at the foot of the bar
+        if item.bottom then r:SetPoint("BOTTOMLEFT", 4, 6) else r:SetPoint("TOPLEFT", 4, -y) end
         r:SetSize(RW - 8, 58)
         r.title = item.title
         r.icon:SetTexture(item.icon)

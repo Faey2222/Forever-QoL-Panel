@@ -1665,7 +1665,7 @@ do
     ns.name = "ForeverQoLPanel_Dev"
     local D = ns.DevTools
     D:Open()
-    assert(D.frame and D.frame:IsShown(), "dev tools open")
+    assert(D:IsOpen() and ns.Options.PAGES[ns.Options.index].group == "NAV_DEV", "dev tools open in the options")
     ns.Procs:Simulate("MAGE")
     assert(ns.Procs.Class() == "MAGE" and ns.Procs.List()[1].key == "clearcasting", "mage simulated")
     local keys = {}
@@ -1675,16 +1675,15 @@ do
     ForeverQoLPanelDB.procs.textOutline = "none"; ForeverQoLPanelDB.procs.textFont = "morpheus"
     ns.Procs:Rebuild(); ns.Procs:Test(); ns.Procs:Tick()
     ForeverQoLPanelDB.procs.textOutline = "THICKOUTLINE"; ForeverQoLPanelDB.procs.textFont = "friz"
-    for i = 1, #D.PAGES do D.index = i; D:Render() end
-    for _, c in ipairs({ "WARRIOR", "HUNTER", "MAGE", "DRUID" }) do D.startClass = c; D.index = 2; D:Render() end
+    for i = 1, #D.PAGES do D.index = i; D:Open() end
+    for _, c in ipairs({ "WARRIOR", "HUNTER", "MAGE", "DRUID" }) do D.startClass = c; D.index = 2; D:Open() end
     D.startClass = nil
-    assert(D.frame.onLayout, "dev tools follow the window's size")
-    D.frame.onLayout()
     ns.Procs:Test(); ns.Procs:Tick()
     assert(ns.Procs.holders.barrage and ns.Procs.holders.barrage.own[1]:IsShown(), "simulated mage proc shown")
     ns.Procs.testUntil = nil
     ns.Procs:Simulate(nil)
-    D.frame:Hide()
+    D:Toggle()
+    assert(not ns.Options.frame:IsShown(), "dev tools closed")
     ns.name = realName
 end
 for i = 1, #ns.Options.PAGES do

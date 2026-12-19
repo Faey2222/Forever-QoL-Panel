@@ -1208,6 +1208,7 @@ O.GROUP_ICON = {
     NAV_GENERAL = "Interface\\Icons\\INV_Misc_Gear_01",
     NAV_INTERFACE = "Interface\\Icons\\INV_Misc_Spyglass_02",
     NAV_COMBAT = "Interface\\Icons\\Ability_DualWield",
+    NAV_DEV = "Interface\\Icons\\INV_Misc_Wrench_01",
 }
 
 function O:Render(keepScroll)
@@ -1235,7 +1236,7 @@ function O:Render(keepScroll)
     for n, g in ipairs(groups) do
         local first
         for _, p in ipairs(PAGES) do if p.group == g then first = first or p end end
-        rail[n] = { icon = O.GROUP_ICON[g] or first.icon, title = L[g], fresh = gfresh[g] }
+        rail[n] = { icon = O.GROUP_ICON[g] or first.icon, title = L[g], fresh = gfresh[g], bottom = g == "NAV_DEV" }
     end
     f:SetRail(rail, gindex[current], function(n)
         local g = groups[n]
@@ -1446,7 +1447,17 @@ function O:Show(i)
     self.frame:FadeContent()
 end
 
+-- the development copy: its tools as a main section of their own, at the bottom of the icon bar
+function O.AddDevPages()
+    if O.devAdded or not (ns.DevTools and ns.DevTools.Available()) then return end
+    O.devAdded = true
+    for _, p in ipairs(ns.DevTools.PAGES) do
+        O.PAGES[#O.PAGES + 1] = { group = "NAV_DEV", icon = p.icon, title = p.title, build = p.build, dev = true }
+    end
+end
+
 function O:Open(i)
+    O.AddDevPages()
     if not self.frame then
         local f = ns.UI.Window("ForeverQoLPanelOptions", { width = 880, height = 600, rail = 78, minWidth = 720 })
         local close = ns.UI.Button(f, 120, 24, nil, true)
@@ -1480,13 +1491,6 @@ function O:Open(i)
         -- bottom left: the move mode (the setup wizard is on the General page)
         wizard:SetPoint("BOTTOMLEFT", 14, 14)
         wizard:SetScript("OnClick", function() ns.Mover:Toggle(true) end)
-        -- development copy: the tools window
-        if ns.DevTools and ns.DevTools.Available() then
-            local dev = ns.UI.Button(f, 110, 24)
-            dev:SetText("Dev-Tools")
-            dev:SetPoint("LEFT", wizard, "RIGHT", 8, 0)
-            dev:SetScript("OnClick", function() ns.DevTools:Open() end)
-        end
         f.onLayout = function() O:Render(true) end
         f:HookScript("OnHide", function() O:AskReload() end)
         f:EnableSearch(function(text)
