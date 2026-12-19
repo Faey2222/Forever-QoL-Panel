@@ -1193,13 +1193,9 @@ do
     assert(E.IconOf("ForeverQoLPanel") == ns.Tex("logo") and E.IconOf(nil):find("QuestionMark"), "addon pictures")
     local pretty = E.Pretty(list[2])
     assert(pretty:find("|cffffd200:12:|r", 1, true) and pretty:find("XPBar.lua", 1, true) and not E.Report(list[2]):find("|cff", 1, true), "coloured text, plain copy")
-    assert(E.ToClipboard("x") == false, "no clipboard function")
-    local got
-    CopyToClipboard = function(t) got = t end
-    assert(E.ToClipboard("abc") == true and got == "abc", "into the clipboard")
-    CopyToClipboard = function() E.copyBlocked = true end
-    assert(E.ToClipboard("abc") == false, "clipboard refused")
-    CopyToClipboard = nil
+    -- copy: the plain text selected in a box (the game refuses its clipboard to addons)
+    v[1].copy.scripts.OnClick(v[1].copy)
+    assert(v[1].edit:IsShown() and v[1].edit:GetText() == v[1].report, "text selected to copy")
     -- switched off: nothing caught
     ns.db.errors.enabled = false
     pcall(E.handler, "Interface/AddOns/OtherThing/Main.lua:9: again")

@@ -255,18 +255,8 @@ function E.Pretty(e)
     return table.concat(lines, "\n")
 end
 
--- Straight into the clipboard where the game lets an addon do it; false otherwise (then the text is selected to
--- copy with Ctrl+C). A refusal comes as a forbidden action: not an error to keep.
-function E.ToClipboard(text)
-    local fn = _G.CopyToClipboard
-    if type(fn) ~= "function" then ns.Debug.Set("clipboard", { exists = false }) return false end
-    E.copying, E.copyBlocked = true, false
-    local ok = pcall(fn, text)
-    E.copying = false
-    ns.Debug.Set("clipboard", { exists = true, ok = ok, blocked = E.copyBlocked })
-    return ok and not E.copyBlocked
-end
-
+-- The game keeps the clipboard to itself (an addon calling it gets the "blocked" dialog): the text is selected for
+-- Ctrl+C instead.
 -- The list in the options: one row per error (when, how often, the addon's picture and name, the first line), the
 -- chosen one's full text below, coloured; a button copies it.
 local ROW_H, ROWS, BOX_H = 26, 8, 230
@@ -335,19 +325,15 @@ function E.MakeView(parent)
     edit:SetScript("OnTextChanged", function(b, user) if user and v.report then b:SetText(v.report); b:HighlightText() end end)
     edit:Hide()
     v.edit = edit
-    v.copy = ns.UI.Button(v, 130, 24)
+    v.copy = ns.UI.Button(v, 220, 24)
     v.copy:SetScript("OnClick", function()
         if not v.report then return end
-        if E.ToClipboard(v.report) then
-            v.hint:SetText(L.ERR_COPIED)
-        else
-            scroll:Hide()
-            edit:SetText(v.report)
-            edit:Show()
-            edit:SetFocus()
-            edit:HighlightText()
-            v.hint:SetText(L.ERR_COPY_HINT)
-        end
+        scroll:Hide()
+        edit:SetText(v.report)
+        edit:Show()
+        edit:SetFocus()
+        edit:HighlightText()
+        v.hint:SetText(L.ERR_COPY_HINT)
     end)
     v.hint = v:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     v.hint:SetPoint("LEFT", v.copy, "RIGHT", 12, 0)
@@ -404,7 +390,7 @@ function E.FillView(v, width)
         v.child:SetHeight((v.code:GetStringHeight() or 10) + 4)
         if v.scroll.SetVerticalScroll then v.scroll:SetVerticalScroll(0) end
         y = y + BOX_H + 8
-        v.copy:SetText(L.ERR_COPY2)
+        v.copy:SetText(L.ERR_COPY)
         v.copy:ClearAllPoints()
         v.copy:SetPoint("TOPLEFT", 0, -y)
         y = y + 24
@@ -424,8 +410,6 @@ ns.OnLogin(function()
     -- actions the game blocked for an addon (protected functions in combat and the like)
     for _, ev in ipairs({ "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN" }) do
         pcall(ns.On, ev, function(event, addon, fn)
-            -- our own try at the clipboard, refused: not an error, the text is selected instead
-            if E.copying then E.copyBlocked = true return end
             E.Catch(string.format("%s: %s (%s)", event == "ADDON_ACTION_FORBIDDEN" and L.ERR_FORBIDDEN or L.ERR_BLOCKED,
                 tostring(fn or "?"), tostring(addon or "?")), "Interface/AddOns/" .. tostring(addon or "?") .. "/", "blocked")
         end)
