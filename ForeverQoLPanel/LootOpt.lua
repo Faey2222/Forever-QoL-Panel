@@ -592,9 +592,17 @@ function LO.CompareFor(link, cls, role, gear)
     local best
     for _, slot in ipairs(SLOTS[i.equipLoc]) do
         local old = gear and gear[slot]
-        local oldScore = score(LO.Stats(old), w)
         local pct
-        if oldScore > 0 then pct = (new - oldScore) / oldScore * 100 elseif new > 0 then pct = math.huge end
+        if old then
+            -- a worn piece: its stats may still be loading (nothing yet, asked again), and a piece without a counted
+            -- stat (only armour) gives no fair percentage, so none rather than a wrong "empty slot"
+            local oldStats = LO.Stats(old)
+            if not oldStats then return nil end
+            local oldScore = score(oldStats, w)
+            if oldScore > 0 then pct = (new - oldScore) / oldScore * 100 end
+        elseif new > 0 then
+            pct = math.huge   -- really nothing worn there
+        end
         if pct and (not best or pct > best) then best = pct end
     end
     return best

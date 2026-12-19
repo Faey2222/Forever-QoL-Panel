@@ -2092,6 +2092,10 @@ for i = 1, #ns.Options.PAGES do
             local r = LO:Compare("new")
             assert(r and r.slot == 5 and r.pct and r.pct > 100, "loot compare: " .. tostring(r and r.pct))
             assert(LO:Compare("plate") == nil, "plate before level 40")
+            -- another player: a worn piece with no counted stat (armour only) is no "empty slot"; really empty is
+            assert(LO.CompareFor("new", "WARRIOR", "DAMAGER", { [5] = "plain" }) == nil, "armour-only piece read as an empty slot")
+            assert(LO.CompareFor("new", "WARRIOR", "DAMAGER", {}) == math.huge, "empty slot")
+            assert(LO.CompareFor("new", "WARRIOR", "DAMAGER", { [5] = "old" }) > 0, "another player's upgrade")
             assert(LO:Compare("robe"), "cloth for a warrior")
             -- weapon skills: an axe only once one-handed axes are learned; nothing readable leaves nothing out
             do

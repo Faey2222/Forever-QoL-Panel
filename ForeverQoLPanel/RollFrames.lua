@@ -191,9 +191,16 @@ function F.KnownGear()
 end
 function F:InspectReady(guid)
     if not inspecting or inspecting.guid ~= guid then return end
-    local gear = {}
-    for slot = 1, 18 do gear[slot] = GetInventoryItemLink(inspecting.unit, slot) end
+    -- an item the game has not sent in full yet has an ID but no link: kept by its ID, the player asked again later
+    local gear, partial = {}, false
+    for slot = 1, 18 do
+        local link = GetInventoryItemLink(inspecting.unit, slot)
+        local id = not link and GetInventoryItemID and GetInventoryItemID(inspecting.unit, slot)
+        if id then partial = true end
+        gear[slot] = link or (id and ("item:" .. id)) or nil
+    end
     F.gear[guid] = gear
+    if partial then inspectQueue[guid] = inspecting.unit end
     local have = 0
     for _, l in pairs(gear) do if l then have = have + 1 end end
     ns.Debug.Set("rollInspect", { got = UnitName(inspecting.unit), items = have, known = F.KnownGear() })
