@@ -107,6 +107,7 @@ end
 -- Yours from the loot optimizer; the others' from their gear, seen by inspecting them (one at a time, out of combat),
 -- rated with our weights for the spec their group role suggests.
 F.gear = {}
+F.gearAt = {}    -- when each was read
 F.talents = {}   -- the points per talent tree, by GUID: the spec rated for (else the group role)
 local inspectQueue, inspecting = {}, nil
 -- the group unit of a player in a roll: by the GUID the roll history gives, else by name (Forever's display names
@@ -185,6 +186,16 @@ function F:InspectNext()
     end
     if skipped > 0 then ns.Debug.Set("rollInspect", { waiting = skipped, why = "out of range or not inspectable", known = F.KnownGear() }) end
 end
+-- a group member put something on (or took it off): their gear and talents are read again on the next inspect
+function F:Forget(unit)
+    if type(unit) ~= "string" or unit == "player" or not UnitGUID then return end
+    local guid = UnitGUID(unit)
+    if not guid or not F.gear[guid] then return end
+    -- the game may report the change right after an inspect: those few seconds are no change
+    if (F.gearAt[guid] or 0) > GetTime() - 3 then return end
+    F.gear[guid], F.talents[guid] = nil, nil
+    for _, d in ipairs(R.drops) do d.upg = nil end
+end
 function F.KnownGear()
     local n = 0
     for _ in pairs(F.gear) do n = n + 1 end
@@ -201,6 +212,7 @@ function F:InspectReady(guid)
         gear[slot] = link or (id and ("item:" .. id)) or nil
     end
     F.gear[guid] = gear
+    F.gearAt[guid] = GetTime()
     local okT, talents = pcall(ns.LootOpt.InspectedTalents)
     F.talents[guid] = okT and talents or F.talents[guid]
     if partial then inspectQueue[guid] = inspecting.unit end
@@ -1220,8 +1232,11 @@ ns.OnLogin(function()
     local ev = CreateFrame("Frame")
     pcall(ev.RegisterEvent, ev, "INSPECT_READY")
     pcall(ev.RegisterEvent, ev, "PLAYER_REGEN_ENABLED")
-    ev:SetScript("OnEvent", function(_, e, guid)
-        if e == "INSPECT_READY" then F:InspectReady(guid) else F:Changed() end
+    pcall(ev.RegisterEvent, ev, "UNIT_INVENTORY_CHANGED")
+    ev:SetScript("OnEvent", function(_, e, arg)
+        if e == "INSPECT_READY" then F:InspectReady(arg)
+        elseif e == "UNIT_INVENTORY_CHANGED" then F:Forget(arg)
+        else F:Changed() end
     end)
     F:Apply()
 end)

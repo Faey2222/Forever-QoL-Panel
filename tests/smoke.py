@@ -3082,6 +3082,10 @@ for i = 1, #ns.Options.PAGES do
             now = now + 10                      -- no answer: the next one is asked
             F:InspectNext()
             assert(#asked == 2 and asked[1] ~= asked[2], "inspect queue stalled after no answer")
+            -- a member puts something on: their gear is read again
+            F.gear.G1, F.talents.G1 = { [5] = "x" }, { 1, 0, 0 }
+            F:Forget("party1")
+            assert(F.gear.G1 == nil and F.talents.G1 == nil, "gear kept after a member changed it")
             UnitName, UnitGUID, GetNumGroupMembers, CanInspect, NotifyInspect, GetTime, UnitClass = unpack(keep)
             ForeverQoLPanelDB.rolls.upgrades = false
             now = 100
