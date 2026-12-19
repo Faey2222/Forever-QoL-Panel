@@ -28,6 +28,11 @@ UI.NEED = {
     actionbar = { function() return ns.db.actionbar.enabled end, "OPT_AB" },
     gameplay = { function() return ns.db.gameplay.enabled end, "OPT_GAMEPLAY" },
     nameplates = { function() return ns.db.nameplates.enabled end, "OPT_NP" },
+    npcombo = { function() return ns.db.nameplates.combo end, "OPT_NP_COMBO" },
+    combo = { function() local c = select(2, UnitClass("player")); return c == "ROGUE" or c == "DRUID" end, "NEED_COMBO" },
+    druid = { function() return select(2, UnitClass("player")) == "DRUID" end, "NEED_DRUID" },
+    dmana = { function() return ns.db.druidmana.enabled end, "OPT_DM" },
+    dmlow = { function() return ns.db.druidmana.low end, "OPT_DM_LOW" },
     warnings = { function() return ns.db.warnings.enabled end, "OPT_WARNINGS" },
     tooltip = { function() return ns.db.tooltip.enabled end, "OPT_TOOLTIP" },
     zone = { function() return ns.db.panel.items.zone end, "ITEM_zone" },
@@ -1234,6 +1239,70 @@ function MAKE.buttonpreview(f)
     return w
 end
 
+-- a preview of the nameplate extras (the Nameplates page): a sample enemy plate with the quest mark and the combo
+-- points, drawn with the current settings
+function MAKE.nppreview(f)
+    local w = newCard(f)
+    w.plate = CreateFrame("Frame", nil, w)
+    w.plate:SetSize(150, 10)
+    w.plate:SetFrameLevel(w:GetFrameLevel() + 1)
+    w.bar = CreateFrame("StatusBar", nil, w.plate)
+    w.bar:SetAllPoints()
+    w.bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
+    w.bar:SetStatusBarColor(0.8, 0.1, 0.08)
+    w.bar:SetMinMaxValues(0, 1)
+    w.bar:SetValue(0.72)
+    w.bg = w.bar:CreateTexture(nil, "BACKGROUND")
+    w.bg:SetPoint("TOPLEFT", -1, 1)
+    w.bg:SetPoint("BOTTOMRIGHT", 1, -1)
+    w.bg:SetColorTexture(0, 0, 0, 0.85)
+    w.name = w.plate:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    w.name:SetPoint("BOTTOM", w.bar, "TOP", 0, 4)
+    w.name:SetTextColor(1, 0.2, 0.15)
+    w.label = w:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    w.label:SetPoint("BOTTOMLEFT", 8, 6)
+    return w
+end
+
+-- a preview of the druid mana bar (its page): the player frame's art with the third slot and a sample bar below
+-- the shift cost
+function MAKE.manapreview(f)
+    local w = newCard(f)
+    w.art = w:CreateTexture(nil, "ARTWORK")
+    w.art:SetSize(198, 74)
+    if not pcall(w.art.SetAtlas, w.art, "ui-hud-unitframe-player-portraiton-classresource", false) then w.art:Hide() end
+    -- your portrait in the ring
+    w.portrait = w:CreateTexture(nil, "BACKGROUND")
+    w.portrait:SetSize(56, 56)
+    w.portrait:SetPoint("TOPLEFT", w.art, "TOPLEFT", 9, -6)
+    if SetPortraitTexture then pcall(SetPortraitTexture, w.portrait, "player") end
+    if w.CreateMaskTexture then
+        local m = w:CreateMaskTexture()
+        m:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        m:SetAllPoints(w.portrait)
+        w.portrait:AddMaskTexture(m)
+    end
+    w.bars = {}
+    local fills = { { "UI-HUD-UnitFrame-Player-PortraitOn-Bar-Health", 124, 20, -26 },
+        { "UI-HUD-UnitFrame-Player-PortraitOn-Bar-Energy", 124, 10, -47 } }
+    for i, def in ipairs(fills) do
+        local b = CreateFrame("StatusBar", nil, w)
+        b:SetSize(def[2], def[3])
+        b:SetPoint("TOPLEFT", w.art, "TOPLEFT", 69, def[4])
+        if not pcall(b.SetStatusBarTexture, b, def[1]) then b:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8") end
+        b:SetMinMaxValues(0, 1)
+        b:SetValue(i == 1 and 0.85 or 0.6)
+        w.bars[i] = b
+    end
+    w.mana = ns.DruidMana.MakeBar(w)
+    w.mana:SetPoint("TOPLEFT", w.art, "TOPLEFT", 69, -58)
+    ns.DruidMana.Layout(w.mana, 124, 10)
+    w.label = w:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    w.label:SetPoint("LEFT", w.art, "RIGHT", 18, 0)
+    w.label:SetJustifyH("LEFT")
+    return w
+end
+
 -- a colour: a swatch on the right, a click opens the game's colour picker
 function MAKE.color(f)
     local w = newRow(f)
@@ -1418,6 +1487,35 @@ function Window:Render(specs, onChange)
                 end
             end
             y = y + math.ceil(#s.procs / cols) * (th_ + gap) + 4
+        elseif s.type == "nppreview" then
+            closeCard()
+            local w = take(f, "nppreview", function() return MAKE.nppreview(f) end)
+            w:SetSize(width, 110)
+            w:SetPoint("TOPLEFT", 0, -y)
+            w.plate:ClearAllPoints()
+            w.plate:SetPoint("CENTER", w, "CENTER", 0, 4)
+            w.name:SetText(L.NP_PREVIEW_NAME)
+            w.label:SetText(L.NP_PREVIEW)
+            local NP, CP = ns.Nameplates, ns.ComboPlates
+            w.mark = w.mark or NP.MakeMark(w.plate)
+            NP.PlaceOn(w.mark, w.bar, nil)
+            NP.SetIcon(w.mark, "kill")
+            w.mark.text:SetText(ns.db.nameplates.progress and "3/8" or "")
+            w.mark:SetShown(ns.db.nameplates.enabled and true or false)
+            w.combo = w.combo or CP.MakeRow(w.plate)
+            CP.Preview(w.combo, w.bar)
+            y = y + 110 + GAP
+        elseif s.type == "manapreview" then
+            closeCard()
+            local w = take(f, "manapreview", function() return MAKE.manapreview(f) end)
+            w:SetSize(width, 96)
+            w:SetPoint("TOPLEFT", 0, -y)
+            w.art:ClearAllPoints()
+            w.art:SetPoint("LEFT", w, "LEFT", 24, 0)
+            -- a sample: 900 of 3000 mana, a shift costs 1000
+            ns.DruidMana.Fill(w.mana, 900, 3000, 1000)
+            w.label:SetText(L.DM_PREVIEW)
+            y = y + 96 + GAP
         elseif s.type == "buttonpreview" then
             closeCard()
             local w = take(f, "buttonpreview", function() return MAKE.buttonpreview(f) end)

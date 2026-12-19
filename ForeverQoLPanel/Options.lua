@@ -23,6 +23,7 @@ local castbar = db("castbar")
 local radar = db("radar")
 local together = db("together")
 local procs = db("procs")
+local druidmana = db("druidmana")
 local procOn = function() return ns.db.procs.on end
 local procPlace = function() return ns.db.procs.place end
 -- a colour setting: tbl()[key] = { r, g, b }
@@ -318,6 +319,18 @@ function O:OpenIgnore()
     end
 end
 
+-- opens the options on a page (its title key), on one of its tabs (number) if given
+function O:OpenPage(title, tab)
+    self:Open()
+    for i, p in ipairs(O.PAGES) do
+        if p.title == title then
+            if tab then O.tabOf = O.tabOf or {}; O.tabOf[i] = tab end
+            self:Show(i)
+            return
+        end
+    end
+end
+
 -- the start page: per class the settings that matter most, then buttons to the pages that belong to it
 local function pageIndex(title)
     for i, p in ipairs(O.PAGES) do if p.title == title then return i end end
@@ -339,15 +352,18 @@ O.CLASS_START = {
             procSet(slider(L.OPT_MW_FROM, L.OPT_MW_FROM_TIP, "mwFrom", 1, 5, 1, "", { "procs" }, procs)),
             procSet(check(L.OPT_MW_GLOW, L.OPT_MW_GLOW_TIP, procs, "mwGlow", { "procs" })),
             check(L.OPT_WARN_WEAPON, L.OPT_WARN_WEAPON_TIP, warnings, "weapon", { "warnings" }) } end },
-    ROGUE = { jumps = { { "SEC_WARNINGS", 2, "WARN_GROUP_CONS" } },
-        quick = function() return { check(L.OPT_WARN_WEAPON, L.OPT_WARN_WEAPON_TIP, warnings, "weapon", { "warnings" }) } end },
+    ROGUE = { jumps = { { "SEC_NAMEPLATES", 2, "SEC_NP_COMBO" }, { "SEC_WARNINGS", 2, "WARN_GROUP_CONS" } },
+        quick = function() return { check(L.OPT_NP_COMBO, L.OPT_NP_COMBO_TIP, nameplates, "combo"),
+            check(L.OPT_WARN_WEAPON, L.OPT_WARN_WEAPON_TIP, warnings, "weapon", { "warnings" }) } end },
     WARLOCK = { jumps = { { "SEC_BARS", 3, "SEC_PET" }, { "SEC_ELEMENTS" } } },
     MAGE = { jumps = { { "SEC_WARNINGS", 1, "WARN_GROUP_BUFFS" } },
         quick = function() return { check(L.OPT_WARN_CLASS, nil, warnings, "classBuffs", { "warnings" }) } end },
     PRIEST = { jumps = { { "SEC_WARNINGS", 1, "WARN_GROUP_BUFFS" } },
         quick = function() return { check(L.OPT_WARN_CLASS, nil, warnings, "classBuffs", { "warnings" }) } end },
-    DRUID = { jumps = { { "SEC_WARNINGS", 1, "WARN_GROUP_BUFFS" } },
-        quick = function() return { check(L.OPT_WARN_CLASS, nil, warnings, "classBuffs", { "warnings" }) } end },
+    DRUID = { jumps = { { "SEC_DRUIDMANA" }, { "SEC_NAMEPLATES", 2, "SEC_NP_COMBO" }, { "SEC_WARNINGS", 1, "WARN_GROUP_BUFFS" } },
+        quick = function() return { check(L.OPT_DM, L.OPT_DM_TIP, druidmana, "enabled"),
+            check(L.OPT_NP_COMBO, L.OPT_NP_COMBO_TIP, nameplates, "combo"),
+            check(L.OPT_WARN_CLASS, nil, warnings, "classBuffs", { "warnings" }) } end },
     PALADIN = { jumps = { { "SEC_WARNINGS", 1, "WARN_GROUP_BUFFS" } },
         quick = function() return { check(L.OPT_WARN_CLASS, nil, warnings, "classBuffs", { "warnings" }) } end },
     WARRIOR = { jumps = { { "SEC_WARNINGS", 1, "WARN_GROUP_BUFFS" } },
@@ -691,10 +707,12 @@ local PAGES = {
             check(L.OPT_MM_BUTTON, L.OPT_MM_BUTTON_TIP, minimap, "show", { "noCollect" }),
         }
     end },
-    { group = "NAV_INTERFACE", icon = "Interface\\Icons\\Ability_Hunter_SniperShot", title = "SEC_NAMEPLATES",
-        master = { nameplates, "enabled", tip = "OPT_NP_TIP" }, build = function()
+    -- nameplates: quest marks and combo points, a tab each, both with the sample plate on top
+    { group = "NAV_INTERFACE", icon = "Interface\\Icons\\Ability_Hunter_SniperShot", title = "SEC_NAMEPLATES", tabs = {
+    { title = "SEC_NP_QUEST", master = { nameplates, "enabled", tip = "OPT_NP_TIP" }, build = function()
         local N = { "nameplates" }
         return {
+            { type = "nppreview" },
             { type = "text", label = L.WZ_NP_TEXT },
             check(L.OPT_NP_PROGRESS, nil, nameplates, "progress", N),
             header(L.SEC_LOOK),
@@ -703,6 +721,36 @@ local PAGES = {
             slider(L.OPT_NP_SIZE, nil, "size", 12, 36, 1, " px", N, nameplates),
             slider(L.OPT_NP_X, L.OPT_NP_OFFSET_TIP, "x", -40, 40, 1, " px", N, nameplates),
             slider(L.OPT_NP_Y, L.OPT_NP_OFFSET_TIP, "y", -40, 40, 1, " px", N, nameplates),
+        }
+    end },
+    { title = "SEC_NP_COMBO", master = { nameplates, "combo", tip = "OPT_NP_COMBO_TIP", needs = { "combo" } }, build = function()
+        local Cb = { "combo", "npcombo" }
+        return {
+            { type = "nppreview" },
+            { type = "text", label = L.WZ_NPCOMBO_TEXT },
+            check(L.OPT_NP_COMBO_OTHERS, L.OPT_NP_COMBO_OTHERS_TIP, nameplates, "comboOthers", Cb),
+            header(L.SEC_LOOK),
+            choice(L.OPT_NP_COMBO_STYLE, nil, nameplates, "comboStyle", { { "rogue", L.NP_COMBO_ROGUE },
+                { "classic", L.NP_COMBO_CLASSIC } }, Cb),
+            choice(L.OPT_NP_POS, nil, nameplates, "comboPos", { { "below", L.NP_BELOW }, { "above", L.NP_ABOVE } }, Cb),
+            slider(L.OPT_NP_SIZE, nil, "comboSize", 8, 30, 1, " px", Cb, nameplates),
+            slider(L.OPT_NP_COMBO_GAP, nil, "comboGap", 0, 12, 1, " px", Cb, nameplates),
+            slider(L.OPT_NP_X, L.OPT_NP_OFFSET_TIP, "comboX", -60, 60, 1, " px", Cb, nameplates),
+            slider(L.OPT_NP_Y, L.OPT_NP_OFFSET_TIP, "comboY", -40, 40, 1, " px", Cb, nameplates),
+        }
+    end },
+    } },
+    -- druid mana in Cat and Bear Form, in the player frame's third slot
+    { group = "NAV_INTERFACE", icon = "Interface\\Icons\\Ability_Druid_CatForm", title = "SEC_DRUIDMANA",
+        master = { druidmana, "enabled", tip = "OPT_DM_TIP", needs = { "druid" } }, build = function()
+        local Dm = { "druid", "dmana" }
+        return {
+            { type = "manapreview" },
+            { type = "text", label = L.WZ_DM_TEXT },
+            check(L.OPT_DM_TEXT, nil, druidmana, "text", Dm),
+            check(L.OPT_DM_MARKER, L.OPT_DM_MARKER_TIP, druidmana, "marker", Dm),
+            check(L.OPT_DM_LOW, L.OPT_DM_LOW_TIP, druidmana, "low", Dm),
+            color(L.OPT_DM_COLOR, nil, druidmana, "lowColor", { "druid", "dmana", "dmlow" }),
         }
     end },
     { group = "NAV_INTERFACE", icon = "Interface\\Icons\\INV_Misc_Spyglass_03", title = "SEC_TOOLTIP",

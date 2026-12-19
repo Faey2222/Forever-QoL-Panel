@@ -63,7 +63,7 @@ local PAGES = {
         { "check", "OPT_GP_FASTLOOT", gp, "fastLoot" },
         { "check", "OPT_GP_LOOTTEXT", gp, "lootText" },
     } },
-    { id = "nameplates", icon = "Interface\\Icons\\Ability_Hunter_SniperShot", since = "0.2.0", title = "SEC_NAMEPLATES", text = "WZ_NP_TEXT", controls = {
+    { id = "nameplates", icon = "Interface\\Icons\\Ability_Hunter_SniperShot", since = "0.2.0", title = "SEC_NP_QUEST", text = "WZ_NP_TEXT", controls = {
         { "check", "OPT_NP", np, "enabled" },
         { "check", "OPT_NP_PROGRESS", np, "progress" },
     } },
@@ -290,6 +290,19 @@ local PAGES = {
     } },
     { id = "togitems", icon = "Interface\\Icons\\INV_Misc_Bag_10", since = "2.0.0", title = "WZ_TOGITEMS", text = "WZ_TOGITEMS_TEXT", controls = {
         { "check", "OPT_TOG_ITEMS", function() return ns.db.together end, "questItems" },
+    } },
+    { id = "npcombo", icon = "Interface\\Icons\\Ability_Rogue_Eviscerate", since = "2.2.0", title = "SEC_NP_COMBO", text = "WZ_NPCOMBO_TEXT", controls = {
+        { "check", "OPT_NP_COMBO", np, "combo", class = { ROGUE = true, DRUID = true } },
+        { "check", "OPT_NP_COMBO_OTHERS", np, "comboOthers", class = { ROGUE = true, DRUID = true } },
+        { "choice", "OPT_NP_COMBO_STYLE", np, "comboStyle", { { "rogue", "NP_COMBO_ROGUE" }, { "classic", "NP_COMBO_CLASSIC" } }, class = { ROGUE = true, DRUID = true } },
+        { "choice", "OPT_NP_POS", np, "comboPos", { { "below", "NP_BELOW" }, { "above", "NP_ABOVE" } }, class = { ROGUE = true, DRUID = true } },
+        { "button", "WZ_NP_OPEN", buttons = { { "WZ_NP_OPEN", function() ns.Wizard:Finish(); ns.Options:OpenPage("SEC_NAMEPLATES", 2) end } } },
+    } },
+    { id = "druidmana", icon = "Interface\\Icons\\Ability_Druid_CatForm", since = "2.2.0", title = "SEC_DRUIDMANA", text = "WZ_DM_TEXT", controls = {
+        { "check", "OPT_DM", function() return ns.db.druidmana end, "enabled", class = "DRUID" },
+        { "check", "OPT_DM_TEXT", function() return ns.db.druidmana end, "text", class = "DRUID" },
+        { "check", "OPT_DM_MARKER", function() return ns.db.druidmana end, "marker", class = "DRUID" },
+        { "check", "OPT_DM_LOW", function() return ns.db.druidmana end, "low", class = "DRUID" },
     } },
     { id = "togabandon", icon = "Interface\\Icons\\Ability_Rogue_FeignDeath", since = "2.1.0", title = "WZ_TOGABANDON", text = "WZ_TOGABANDON_TEXT", controls = {
         { "check", "OPT_TOG_ABANDON", function() return ns.db.together end, "abandonSend" },
@@ -524,7 +537,8 @@ local function specs(page)
     local _, myClass = UnitClass("player")
     for _, c in ipairs(page.controls) do
         local kind, key, tbl, field = c[1], c[2], c[3], c[4]
-        if c.class and c.class ~= myClass then kind = nil end
+        if type(c.class) == "table" and not c.class[myClass] then kind = nil
+        elseif type(c.class) == "string" and c.class ~= myClass then kind = nil end
         local s = {
             label = L[key], tip = tipOf(key), reload = c.reload,
             get = function() return tbl()[field] end,

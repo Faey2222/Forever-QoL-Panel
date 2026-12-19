@@ -5,7 +5,7 @@ ns.title = "Readycheck"                              -- short, in chat lines and
 ns.fullTitle = "Readycheck – Quality of Life Tools"
 ns.subtitle = "Quality of Life Tools"   -- formerly "Forever QoL Panel" (folder and saved data keep that name)
 ns.WEBSITE = "www.readycheck.org"
-ns.VERSION = "2.1.2"   -- the setup wizard shows the pages of features newer than the last version seen
+ns.VERSION = "2.2.0"   -- the setup wizard shows the pages of features newer than the last version seen
 ns.MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\media\\"
 
 function ns.Tex(name)
@@ -340,7 +340,12 @@ ns.defaults = {
     gameplay = { enabled = true, questAccept = true, questTurnIn = true, gossip = true, rewardValue = true, sellGrey = true,
         repair = true, guildRepair = true, fastLoot = true, lootText = true, mailAlts = true, lootSparkle = true,
         lootShape = "panel", lootScale = 1 },   -- lootPos: own place of the loot text
-    nameplates = { enabled = true, position = "left", progress = true, size = 20, x = 0, y = 0 },
+    -- nameplates (Nameplates.lua: quest marks; ComboPlates.lua: combo points of rogues and druids in Cat Form)
+    nameplates = { enabled = true, position = "left", progress = true, size = 20, x = 0, y = 0,
+        combo = true, comboStyle = "rogue", comboPos = "below", comboSize = 14, comboGap = 2, comboX = 0, comboY = 0,
+        comboOthers = true },
+    -- druid mana in Cat and Bear Form (DruidMana.lua): number, cost line, low colour below the shift cost
+    druidmana = { enabled = true, text = true, marker = true, low = true, lowColor = { 0.55, 0.6, 0.75 } },
     warnings = { enabled = true, classBuffs = true, food = true, weapon = true, expiring = true, sound = false,
         combat = false, scale = 1, foodWhere = "instance", flask = true, flaskWhere = "raid",
         iconShape = "panel", anim = "pulse", animRepeat = "once",
@@ -511,6 +516,10 @@ function ns.Refresh()
     if ns.Gameplay and ns.Gameplay.ApplyLootLook then ns.Gameplay:ApplyLootLook() end
     if ns.ButtonState then ns.ButtonState:Refresh() end
     if ns.CastBar then ns.CastBar:Refresh() end
+    -- nameplate extras and the druid mana bar follow the options at once
+    if ns.Nameplates and ns.Nameplates.UpdateAll then ns.Nameplates:UpdateAll() end
+    if ns.ComboPlates and ns.ComboPlates.ForClass() then ns.Debug.Call("ComboPlates", ns.ComboPlates.Update, ns.ComboPlates) end
+    if ns.DruidMana and ns.DruidMana.IsDruid() then ns.Debug.Call("DruidMana", ns.DruidMana.Update, ns.DruidMana) end
     if ns.MinimapShape then ns.MinimapShape:Apply() end
     if ns.Ring then ns.Ring.RefreshAll() end
     -- questing together: its window and the group's XP (on / off, in a window of its own) follow at once

@@ -121,18 +121,24 @@ local function edgeOf(plate)
     return ok and shown == true and lvl or nil
 end
 
-local function markFor(plate)
-    local m = N.marks[plate]
-    if m then return m end
-    m = CreateFrame("Frame", nil, plate)
+-- a mark: the icon and the progress text (also the options' preview)
+function N.MakeMark(parent)
+    local m = CreateFrame("Frame", nil, parent)
     m:SetSize(20, 20)
-    m:SetFrameLevel(plate:GetFrameLevel() + 10)
+    m:SetFrameLevel(parent:GetFrameLevel() + 10)
     m.icon = m:CreateTexture(nil, "OVERLAY")
     m.icon:SetAllPoints()
     m.text = m:CreateFontString(nil, "OVERLAY")
     m.text:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
     m.text:SetTextColor(1, 0.82, 0)
     m:Hide()
+    return m
+end
+
+local function markFor(plate)
+    local m = N.marks[plate]
+    if m then return m end
+    m = N.MakeMark(plate)
     N.marks[plate] = m
     return m
 end
@@ -146,12 +152,15 @@ local SPOTS = {
     topright = { "BOTTOMRIGHT", "TOPRIGHT", 0, 14, "LEFT" },
 }
 
-local function place(m, plate)
+N.BarOf = barOf
+
+-- a mark at its spot next to a health bar (edge: what ends the plate on the right, when not the bar); the options'
+-- preview places its sample the same way
+function N.PlaceOn(m, bar, edge)
     local d = db()
     local spot = SPOTS[d.position] or SPOTS.left
-    local bar = barOf(plate)
     -- on the right, the level badge is the plate's end
-    local anchor = (d.position == "right" or d.position == "topright") and edgeOf(plate) or bar
+    local anchor = (d.position == "right" or d.position == "topright") and edge or bar
     local size = d.size or 20
     m:SetSize(size, size)
     m:ClearAllPoints()
@@ -161,7 +170,9 @@ local function place(m, plate)
     if spot[5] == "LEFT" then m.text:SetPoint("RIGHT", m, "LEFT", -1, 0) else m.text:SetPoint("LEFT", m, "RIGHT", 1, 0) end
 end
 
-local function setIcon(m, kind)
+local function place(m, plate) N.PlaceOn(m, barOf(plate), edgeOf(plate)) end
+
+function N.SetIcon(m, kind)
     local atlas = kind == "kill" and KILL or LOOT
     if not (m.icon.SetAtlas and pcall(m.icon.SetAtlas, m.icon, atlas)) or not m.icon:GetAtlas() then
         m.icon:SetTexture(FALLBACK)
@@ -177,7 +188,7 @@ function N:Update(unit)
     local ok, kind, progress, hidden = pcall(questInfo, unit)
     if ok and not hidden then
         if kind then
-            setIcon(m, kind)
+            N.SetIcon(m, kind)
             m.text:SetText(db().progress and progress or "")
             m:Show()
         else
@@ -188,7 +199,7 @@ function N:Update(unit)
     end
     -- lines hidden: a plain yes/no from the quest log, no kind or progress
     local related = C_QuestLog and C_QuestLog.UnitIsRelatedToActiveQuest and C_QuestLog.UnitIsRelatedToActiveQuest(unit)
-    setIcon(m, "loot")
+    N.SetIcon(m, "loot")
     m.text:SetText("")
     if secret(related) then
         -- a secret boolean can't be branched on, but SetShown may take it

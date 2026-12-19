@@ -23,6 +23,8 @@ Minimap.lua
 ActionBar.lua
 ButtonState.lua
 Nameplates.lua
+ComboPlates.lua
+DruidMana.lua
 Gameplay.lua
 Mail.lua
 Warnings.lua

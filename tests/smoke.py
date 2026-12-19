@@ -1084,6 +1084,91 @@ do
     end
     ns.Options.tabOf = nil
 end
+-- nameplates: quest marks and combo points share a page, a tab each, with the sample plate on top
+do
+    local idx
+    for i, p in ipairs(ns.Options.PAGES) do if p.title == "SEC_NAMEPLATES" then idx = i end end
+    assert(idx and #ns.Options.PAGES[idx].tabs == 2, "nameplates page with tabs")
+    for tab = 1, 2 do
+        ns.Options.tabOf = { [idx] = tab }
+        ns.Options:Show(idx)
+        local pv = ns.Options.frame.pool and ns.Options.frame.pool.nppreview
+        assert(pv and pv[1] and pv[1].mark and pv[1].combo, "nameplate preview on tab " .. tab)
+    end
+    ns.Options:OpenPage("SEC_NAMEPLATES", 2)
+    local di
+    for i, p in ipairs(ns.Options.PAGES) do if p.title == "SEC_DRUIDMANA" then di = i end end
+    assert(di, "druid mana page")
+    ns.Options:Show(di)
+    local mp = ns.Options.frame.pool and ns.Options.frame.pool.manapreview
+    assert(mp and mp[1] and mp[1].mana, "druid mana preview")
+    ns.Options.tabOf = nil
+end
+-- combo points: a row at the target's plate, each point a bar over i-1..i fed with the plain value
+do
+    local C, realClass, realGCP, realUIU, realUCA = ns.ComboPlates, UnitClass, GetComboPoints, UnitIsUnit, UnitCanAttack
+    local realPT, realPM = UnitPowerType, UnitPowerMax
+    MOCK_SetValue = function(self, v) self._value = v end
+    UnitClass = function() return "Rogue", "ROGUE" end
+    UnitPowerType = function() return 3 end
+    UnitPowerMax = function() return 5 end
+    local pts = { target = 3, nameplate2 = 0 }
+    GetComboPoints = function(_, u) return pts[u] or 0 end
+    UnitIsUnit = function(a, b) return a == "nameplate1" and b == "target" end
+    UnitCanAttack = function() return true end
+    local plates = { nameplate1 = obj("Frame"), nameplate2 = obj("Frame") }
+    local realNP = C_NamePlate.GetNamePlateForUnit
+    C_NamePlate.GetNamePlateForUnit = function(u) return plates[u] end
+    local realShown = ns.Nameplates.shown
+    ns.Nameplates.shown = { nameplate1 = true, nameplate2 = true }
+    C:Update()
+    local row = C.rows[plates.nameplate1]
+    assert(row and row:IsShown() and row.count == 5 and row.dots[3]._value == 3, "combo row on the target")
+    assert(not (C.others[plates.nameplate2] and C.others[plates.nameplate2]:IsShown()), "no row without points")
+    -- your points left on another enemy: a quieter row without sockets
+    pts.nameplate2 = 2
+    C:Update()
+    local other = C.others[plates.nameplate2]
+    assert(other and other:IsShown() and other.sockets == false, "row on the enemy holding the points")
+    -- a druid outside Cat Form: nothing
+    UnitClass = function() return "Druid", "DRUID" end
+    UnitPowerType = function() return 0 end
+    C:Update()
+    assert(not row:IsShown() and not other:IsShown(), "druid without energy shows no points")
+    ns.Nameplates.shown, C_NamePlate.GetNamePlateForUnit = realShown, realNP
+    UnitClass, GetComboPoints, UnitIsUnit, UnitCanAttack, UnitPowerType, UnitPowerMax = realClass, realGCP, realUIU, realUCA, realPT, realPM
+    MOCK_SetValue = nil
+end
+-- druid mana: in Cat Form the frame art swaps to the one with a third slot, the bar fills it; grey below the cost
+do
+    local D, realClass, realPT = ns.DruidMana, UnitClass, UnitPowerType
+    local realUP, realUPM, realSpell, realIPS = UnitPower, UnitPowerMax, C_Spell, IsPlayerSpell
+    UnitClass = function() return "Druid", "DRUID" end
+    UnitPowerType = function() return 3 end
+    UnitPower = function() return 400 end
+    UnitPowerMax = function() return 2000 end
+    IsPlayerSpell = function(id) return id == 768 end
+    C_Spell = setmetatable({ GetSpellPowerCost = function(id) return id == 768 and { { type = 0, cost = 500 } } or {} end }, { __index = realSpell })
+    local art = obj("Texture")
+    PlayerFrame = obj("Frame")
+    PlayerFrame.PlayerFrameContainer = obj("Frame")
+    PlayerFrame.PlayerFrameContainer.FrameTexture = art
+    PlayerFrameManaBar = obj("StatusBar")
+    MOCK_SetAlpha = function(self, a) self._alpha = a end
+    assert(D.ShiftCost() == 500, "shift cost: " .. tostring(D.ShiftCost()))
+    D:Update()
+    assert(D.shown and art._alpha == 0 and D.art:IsShown() and D.holder:IsShown(), "mana bar in Cat Form")
+    assert(D.state == "low" and D.bar.low:IsShown() and D.bar.mark:IsShown(), "grey below the cost: " .. tostring(D.state))
+    UnitPower = function() return 1500 end
+    D:Power()
+    assert(D.state == "enough" and not D.bar.low:IsShown(), "enough for a shift")
+    -- back in caster form: the game's art again
+    UnitPowerType = function() return 0 end
+    D:Update()
+    assert(not D.shown and art._alpha == 1 and not D.holder:IsShown(), "mana bar gone in caster form")
+    UnitClass, UnitPowerType, UnitPower, UnitPowerMax, C_Spell, IsPlayerSpell = realClass, realPT, realUP, realUPM, realSpell, realIPS
+    PlayerFrame, PlayerFrameManaBar, MOCK_SetAlpha = nil, nil, nil
+end
 -- proc alerts: without the game's aura container the addon draws them itself
 do
     local P = ns.Procs
@@ -2555,8 +2640,8 @@ for i = 1, #ns.Options.PAGES do
         assert(#ns.Wizard.pages == ns.Wizard.NEWS_MAX + 1 and ns.Wizard.more > 0, "update pages: " .. #ns.Wizard.pages)
         assert(ns.Wizard.pages[2].id == "rename" and ns.Wizard.pages[3].id == "procs", "important first: " .. ns.Wizard.pages[2].id)
         for i = 1, #ns.Wizard.pages do ns.Wizard:Jump(i) end
-        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 2 and ns.Wizard.pages[2].id == "togabandon", "news pages: " .. #ns.Wizard.pages)
-        ns.Wizard:Jump(2)
+        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 3 and ns.Wizard.pages[2].id == "npcombo" and ns.Wizard.pages[3].id == "druidmana", "news pages: " .. #ns.Wizard.pages)
+        ns.Wizard:Jump(2); ns.Wizard:Jump(3)
         -- the pages of 1.8.7 (seen coming from 1.8.6)
         ns.Wizard.NEWS_MAX = 50
         ForeverQoLPanelDB.wizard = "1.8.6"; ns.Wizard:Open(false)
