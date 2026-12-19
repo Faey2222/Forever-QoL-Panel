@@ -793,7 +793,8 @@ local PAGES = {
         local Cb = { "combo", "npcombo" }
         return {
             { type = "nppreview" },
-            { type = "text", label = L.WZ_NPCOMBO_TEXT },
+            -- the news text without its last point (about the shared page: news, not a setting)
+            { type = "text", label = (L.WZ_NPCOMBO_TEXT:gsub("\n%*[^\n]*$", "")) },
             check(L.OPT_NP_COMBO_OTHERS, L.OPT_NP_COMBO_OTHERS_TIP, nameplates, "comboOthers", Cb),
             header(L.SEC_LOOK),
             choice(L.OPT_NP_COMBO_STYLE, nil, nameplates, "comboStyle", (function()
