@@ -13,7 +13,7 @@ ns.Fishing = F
 F.BUTTON = "ForeverQoLPanelFish"
 F.BINDING = "CLICK " .. F.BUTTON .. ":LeftButton"
 F.SPELL = 7620     -- Fishing (every rank carries its name)
-F.IDLE = 25        -- seconds after the last cast: the fishing time is over
+F.IDLE = 20        -- seconds after the last cast without a new one: the fishing time is over (also: walking off)
 
 local function db() return ns.db.fishing end
 local function on(key)
@@ -115,9 +115,14 @@ function F:Change(name, value)
 end
 
 -- everything back as it was (what may not change in combat waits for its end)
-function F:Restore()
+function F:Restore(why)
     local d = db()
     if not d.saved then return end
+    -- what went back and to which value, for the debug data
+    local trail = {}
+    for name, value in pairs(d.saved) do trail[name] = tostring(cvar(name)) .. " -> " .. tostring(value) end
+    trail.why, trail.at = why or "?", date("%H:%M:%S")
+    ns.Debug.Set("fishingRestore", trail)
     local left
     for name, value in pairs(d.saved) do
         if PROTECTED[name] and InCombatLockdown() then
@@ -153,13 +158,16 @@ function F:Begin()
     if on("hideNames") then
         for _, name in ipairs(F.NAMES) do self:Change(name, 0) end
     end
-    ns.Debug.Set("fishing", { began = date("%H:%M:%S"), key = tostring(GetBindingKey and GetBindingKey(F.BINDING)) })
+    local was = {}
+    for name, value in pairs(db().saved or {}) do was[name] = tostring(value) end
+    was.began, was.key = date("%H:%M:%S"), tostring(GetBindingKey and GetBindingKey(F.BINDING))
+    ns.Debug.Set("fishing", was)
 end
-function F:End()
+function F:End(why)
     if not self.active then return end
     self.active = false
     self:Reel(false)
-    self:Restore()
+    self:Restore(why)
 end
 
 -- the catch: looted at once (unless the game loots it already, or our loot filter does)
@@ -186,20 +194,22 @@ ns.On("UNIT_SPELLCAST_CHANNEL_STOP", function(_, unit)
     F:Reel(false)
 end)
 ns.On("LOOT_READY", function() ns.Debug.Call("Fishing", F.Loot, F) end)
-ns.On("PLAYER_REGEN_DISABLED", function() F:End() end)
+ns.On("PLAYER_REGEN_DISABLED", function() F:End("combat") end)
+-- walking off with the line in: done fishing
+ns.On("PLAYER_STARTED_MOVING", function() if F.active and not F.IsFishing() then F:End("moved") end end)
 ns.On("PLAYER_REGEN_ENABLED", function()
     F:UpdateButton()
-    if not F.active then F:Restore() end   -- what waited for the end of the fight
+    if not F.active then F:Restore("after combat") end   -- what waited for the end of the fight
 end)
 ns.On("CVAR_UPDATE", function() F:UpdateButton() end)
 ns.On("SPELLS_CHANGED", function() F:UpdateButton() end)
-ns.On("PLAYER_LOGOUT", function() F:End() end)
+ns.On("PLAYER_LOGOUT", function() F:End("logout") end)
 
 ns.OnLogin(function()
     _G["BINDING_NAME_" .. F.BINDING] = L().FISH_KEY
     F:Button()
     -- left over from a session that ended without us (a crash): back as it was
-    F:Restore()
+    F:Restore("login")
     -- the fishing time ends a while after the last cast
     local t = CreateFrame("Frame")
     local acc = 0
@@ -207,6 +217,6 @@ ns.OnLogin(function()
         acc = acc + el
         if acc < 1 then return end
         acc = 0
-        if F.active and not F.IsFishing() and GetTime() - (F.lastCast or 0) > F.IDLE then F:End() end
+        if F.active and not F.IsFishing() and GetTime() - (F.lastCast or 0) > F.IDLE then F:End("idle") end
     end)
 end)
