@@ -13,6 +13,7 @@
 - Notices (consumables, buffs and the like) now also show while you are mounted
 - The settings window is easier to find your way in: a bar of icons on the left holds the main sections (Start, General, Interface, Combat, Automation, Group, Notices), the list beside it only the chosen section's pages. A section remembers the page you last had open. The search sits in the window's header. The start page "For your class" takes the full width: your class crest and name in its head, your procs and the class's switches as tiles, and tiles to the pages that matter for it. Nameplates and druid mana moved to the new Combat section
 - Previews (nameplates, druid mana, action buttons, quick emotes, notices, questing together, radar) now sit in their own window beside the settings, so they stay in sight while you scroll and change things. Notices, proc alerts and loot text show animated examples in their set look; the radar and questing together play a short made-up scene in a loop, questing together drawn like its window in the look you chose (own window or Blizzard's objectives)
+- The loot optimizer's stat weights are up to date with WoW Forever's latest patches (newer simulations, tuned for raids). Armor penetration and spell penetration on items now count too
 - The loot optimizer's tooltip is slimmer: the spec and the percentage ("Fire: +12 %"), green when better, red when worse, without the sentence after it
 
 #### Fixed

@@ -46,10 +46,13 @@ local STAT_KEYS = {
     FireSpellDamage = { "ITEM_MOD_FIRE_DAMAGE_DONE_SHORT" }, FrostSpellDamage = { "ITEM_MOD_FROST_DAMAGE_DONE_SHORT" },
     NatureSpellDamage = { "ITEM_MOD_NATURE_DAMAGE_DONE_SHORT" }, ShadowSpellDamage = { "ITEM_MOD_SHADOW_DAMAGE_DONE_SHORT" },
     ArcaneSpellDamage = { "ITEM_MOD_ARCANE_DAMAGE_DONE_SHORT" }, HolySpellDamage = { "ITEM_MOD_HOLY_DAMAGE_DONE_SHORT" },
+    -- weighted by the source since its raid update (December 2026)
+    ArmorPenetration = { "ITEM_MOD_ARMOR_PENETRATION_RATING_SHORT", "ITEM_MOD_ARMOR_PENETRATION_SHORT" },
+    SpellPenetration = { "ITEM_MOD_SPELL_PENETRATION_SHORT" },
 }
 local ORDER = { "Strength", "Agility", "Stamina", "Intellect", "Spirit", "Ap", "Rap", "FeralAp", "SpellDamage", "Healing",
     "FireSpellDamage", "FrostSpellDamage", "NatureSpellDamage", "ShadowSpellDamage", "ArcaneSpellDamage", "HolySpellDamage",
-    "Mp5", "Hp5", "CritRating", "HitRating", "HasteRating", "ExpertiseRating", "DefenseRating", "DodgeRating",
+    "Mp5", "Hp5", "CritRating", "HitRating", "HasteRating", "ExpertiseRating", "ArmorPenetration", "SpellPenetration", "DefenseRating", "DodgeRating",
     "ParryRating", "BlockRating", "BlockValue", "Armor", "MeleeDps", "RangedDps", "Health", "Mana", "FireResist",
     "FrostResist", "NatureResist", "ShadowResist", "ArcaneResist" }
 LO.ORDER = ORDER
@@ -60,7 +63,8 @@ local PERCENT = { CritRating = true, HitRating = true, HasteRating = true, Exper
     ParryRating = true, BlockRating = true }
 -- names where the client has none of its own
 local OWN_NAME = { RangedDps = "STAT_RANGEDDPS", FeralAp = "STAT_FERALAP", Hp5 = "STAT_HPFIVE", HasteRating = "STAT_HASTE",
-    ExpertiseRating = "STAT_EXPERTISE", MeleeDps = "STAT_MELEEDPS" }
+    ExpertiseRating = "STAT_EXPERTISE", MeleeDps = "STAT_MELEEDPS", ArmorPenetration = "STAT_ARMORPEN",
+    SpellPenetration = "STAT_SPELLPEN" }
 
 function LO.StatName(key)
     if OWN_NAME[key] and L()[OWN_NAME[key]] then return L()[OWN_NAME[key]] end
@@ -557,6 +561,43 @@ function LO:Rate(link)
     local best = list[1]
     if gain(list[2]) > gain(best) then best = list[2] end
     return best, list
+end
+
+-- Another player's gain from an item (loot rolls: Upgrade %): their class, the profile their group role suggests, and
+-- the gear we saw when inspecting them (slot -> link). Our weights only; no hit cap (we do not know their hit). The
+-- percentage, or nil when it cannot be told (not gear for that class, nothing seen).
+local ROLE_PROFILE = {
+    TANK = { "protection", "bear", "enhancement_tank" },
+    HEALER = { "restoration", "holy", "discipline" },
+}
+function LO.ProfileForRole(cls, role)
+    local d = data(cls)
+    if not d then return nil end
+    for _, key in ipairs(ROLE_PROFILE[role] or {}) do if d.profiles[key] then return key end end
+    -- a damage dealer: the first tree that is neither a tank's nor a healer's
+    local avoid = {}
+    for _, list in pairs(ROLE_PROFILE) do for _, k in ipairs(list) do avoid[k] = true end end
+    for _, key in ipairs(d.tabs) do if not avoid[key] or (cls == "PALADIN" and key == "retribution") then return key end end
+    return d.tabs[1]
+end
+function LO.CompareFor(link, cls, role, gear)
+    local i = info(link)
+    if not (i and i.equipLoc and SLOTS[i.equipLoc] and cls and data(cls)) then return nil end
+    if not canWear(i.classID, i.subID, cls) then return nil end
+    local newStats = LO.Stats(link)
+    if not newStats then return nil end
+    local profile = LO.ProfileForRole(cls, role)
+    local w = LO.Weights(cls, profile)
+    local new = score(newStats, w)
+    local best
+    for _, slot in ipairs(SLOTS[i.equipLoc]) do
+        local old = gear and gear[slot]
+        local oldScore = score(LO.Stats(old), w)
+        local pct
+        if oldScore > 0 then pct = (new - oldScore) / oldScore * 100 elseif new > 0 then pct = math.huge end
+        if pct and (not best or pct > best) then best = pct end
+    end
+    return best
 end
 
 -- Tooltip ------------------------------------------------------------------------------

@@ -15,7 +15,7 @@ def get(i, path):
     req = urllib.request.Request(BASE + path, headers={"User-Agent": "Mozilla/5.0"})
     return urllib.request.urlopen(req, timeout=30).read().decode("utf-8")
 
-src = get(1, "PawnForever/Weights.lua")
+src = get(1, "Pawn_Forever/Weights.lua")
 lic = get(2, "LICENSE").strip()
 
 entry = re.compile(r'\{ class = "(\w+)", classID = \d+, key = "(\w+)", specID = (\w+), label = "([^"]+)",\s*'
