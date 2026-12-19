@@ -83,6 +83,12 @@ local function handler(msg, ...)
 end
 if seterrorhandler then seterrorhandler(handler) end
 E.handler = handler
+-- our handler is the game's: false when another addon keeps the error handler to itself (then errors go only there)
+function E.Active()
+    if not geterrorhandler then return true end
+    local h = geterrorhandler()
+    return h == handler or (E.wrapper ~= nil and h == E.wrapper)
+end
 
 -- sound and the mark; a page in the options showing the list is drawn anew
 -- The sound for every error, also the same one again (not over each other: at least E.SOUND_GAP apart). Only a
@@ -543,10 +549,12 @@ ns.OnLogin(function()
     C_Timer.After(2, function()
         if geterrorhandler and seterrorhandler and geterrorhandler() ~= handler then
             local other = geterrorhandler()
-            seterrorhandler(function(msg, ...)
+            E.wrapper = function(msg, ...)
                 E.Catch(msg, debugstack and debugstack(3) or nil)
                 return other(msg, ...)
-            end)
+            end
+            seterrorhandler(E.wrapper)
         end
+        ns.Debug.Set("errorHandler", E.Active() and "ours" or "taken by another addon")
     end)
 end)

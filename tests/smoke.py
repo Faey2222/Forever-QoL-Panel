@@ -3026,6 +3026,15 @@ for i = 1, #ns.Options.PAGES do
         assert(#ns.Wizard.pages == ns.Wizard.NEWS_MAX + 1 and ns.Wizard.more > 0, "update pages: " .. #ns.Wizard.pages)
         assert(ns.Wizard.pages[2].id == "rolls" and ns.Wizard.pages[3].id == "rename" and ns.Wizard.pages[4].id == "procs", "important first: " .. ns.Wizard.pages[2].id)
         for i = 1, #ns.Wizard.pages do ns.Wizard:Jump(i) end
+        -- Lua errors: another addon keeping the error handler to itself is noticed (the options say so in red)
+        do
+            local keepGet = geterrorhandler
+            geterrorhandler = function() return ns.Errors.handler end
+            assert(ns.Errors.Active(), "our error handler not seen as ours")
+            geterrorhandler = function() return function() end end
+            assert(not ns.Errors.Active(), "another addon's error handler not noticed")
+            geterrorhandler = keepGet
+        end
         -- fishing: the game's settings change while fishing and go back exactly afterwards; the catch is looted
         do
             local Fi = ns.Fishing
