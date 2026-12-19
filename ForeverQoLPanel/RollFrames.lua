@@ -820,6 +820,10 @@ function F.Animate(c, dt, now)
     end
     F.PlayFx(c, dt)
     F.PlayDice(c, dt)
+    -- an open list above or below takes room in the stack: the cards next to it make way (see Tick)
+    local open = a.unfold > 0.01 and fullH * ease(a.unfold) * listScale or 0
+    c.roomAbove = way == "above" and open or 0
+    c.roomBelow = way == "below" and open or 0
     return winH + F.LINE * listScale
 end
 
@@ -1034,11 +1038,14 @@ function F:Tick(dt)
     for _, c in ipairs(order) do
         local h = F.Animate(c, dt, now)
         c:SetSize(math.max(F.W * (o.scale or 1), F.LIST_W * (o.listScale or 1)), math.max(1, h))
-        c.y = c.y and toward(c.y, y, dt, 10) or y
+        -- room for an open list on the side the stack grows to (before the card) and on the other side (after it)
+        local before = self.up and (c.roomBelow or 0) or (c.roomAbove or 0)
+        local after = self.up and (c.roomAbove or 0) or (c.roomBelow or 0)
+        c.y = c.y and toward(c.y, y + before, dt, 10) or (y + before)
         c:ClearAllPoints()
         if self.up then c:SetPoint("BOTTOMLEFT", self.stack, "BOTTOMLEFT", 0, c.y)
         else c:SetPoint("TOPLEFT", self.stack, "TOPLEFT", 0, -c.y) end
-        y = y + h * c.anim.fade + F.GAP
+        y = y + (before + h + after) * c.anim.fade + F.GAP
     end
     if self.inspectAt == nil or now - self.inspectAt > 1.5 then
         self.inspectAt = now
@@ -1087,6 +1094,15 @@ function F:TakeOver(on)
     if self.took == on then return end
     self.took = on
     local up = UIParent
+    -- Older clients hand the event to UIParent: switched off there. Newer ones (Forever too) route it through the
+    -- game's own event dispatcher, which addon code must not touch: there each game window closes again the moment it
+    -- opens (its close hands the slot to the next waiting roll, which closes the same way).
+    for _, f in ipairs(gameFrames()) do
+        if not f.fqpHooked and f.HookScript then
+            f.fqpHooked = true
+            f:HookScript("OnShow", function(self) if F.took then self:Hide() end end)
+        end
+    end
     if on then
         if up.IsEventRegistered and up:IsEventRegistered("START_LOOT_ROLL") then
             up:UnregisterEvent("START_LOOT_ROLL")
@@ -1095,10 +1111,12 @@ function F:TakeOver(on)
         for _, f in ipairs(gameFrames()) do if f:IsShown() then f:Hide() end end
     else
         if self.unhooked then up:RegisterEvent("START_LOOT_ROLL"); self.unhooked = nil end
-        if GroupLootFrame_OpenNewFrame and GetActiveLootRollIDs then
+        -- the rolls still open come back in the game's windows
+        local open = rawget(_G, "GroupLootContainer_AddRoll") or rawget(_G, "GroupLootFrame_OpenNewFrame")
+        if open and GetActiveLootRollIDs then
             local ok, ids = pcall(GetActiveLootRollIDs)
             for _, id in ipairs(ok and type(ids) == "table" and ids or {}) do
-                pcall(GroupLootFrame_OpenNewFrame, id, GetLootRollTimeLeft(id))
+                pcall(open, id, GetLootRollTimeLeft(id))
             end
         end
     end

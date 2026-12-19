@@ -3044,6 +3044,15 @@ for i = 1, #ns.Options.PAGES do
     # loot rolls: chat lines, a made-up roll from start to finish, the card, the preview, the book
     lua.execute("""
         local R, F, B = ns.Rolls, ns.RollFrames, ns.RollBook
+        -- the game's own roll window (routed by its event dispatcher, not UIParent) closes again at once while ours are on
+        GroupLootFrame1 = CreateFrame("Frame", "GroupLootFrame1", UIParent)
+        GroupLootFrame1.HookScript = function(self, ev, fn) self.scripts[ev] = fn end
+        F.took = nil; F:TakeOver(true)
+        GroupLootFrame1:Show(); GroupLootFrame1.scripts.OnShow(GroupLootFrame1)
+        assert(not GroupLootFrame1:IsShown(), "the game's roll window shows beside ours")
+        F:TakeOver(false); GroupLootFrame1:Show(); GroupLootFrame1.scripts.OnShow(GroupLootFrame1)
+        assert(GroupLootFrame1:IsShown(), "the game's roll window stays hidden with ours off")
+        F:TakeOver(true); GroupLootFrame1 = nil
         local link = "|cff0070dd|Hitem:6448::::::::|h[Tunic]|h|r"
         local said = R.ReadChat("Need Roll - 54 for " .. link .. " by Brakka")
         assert(said and said.kind == "need" and said.who == "Brakka" and said.roll == 54, "need roll line")
@@ -3087,6 +3096,20 @@ for i = 1, #ns.Options.PAGES do
         -- several items, forty players
         R:Test(40, 4)
         assert(#R.drops >= 4, "four at once")
+        -- an open list below makes the next card move down instead of covering it (stack growing downward)
+        do
+            local o = ForeverQoLPanelDB.rolls
+            local keepD, keepO, keepUp = o.details, o.opens, F.up
+            o.details, o.opens, F.up = "always", "below", false
+            for _ = 1, 120 do F:Tick(0.05) end
+            local order = {}
+            for _, c in pairs(F.byDrop) do order[#order + 1] = c end
+            table.sort(order, function(x, y) return x.y < y.y end)
+            local a, b = order[1], order[2]
+            assert(a and b and (a.roomBelow or 0) > 0, "no open list in the test")
+            assert(b.y >= a.y + (a.roomBelow or 0), "the next card sits under an open list")
+            o.details, o.opens, F.up = keepD, keepO, keepUp
+        end
         R:EndTest()
         GetTime = realGT
         -- the book: groups by boss, a click opens an item, the search filters
