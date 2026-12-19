@@ -196,7 +196,7 @@ function F:Forget(unit)
     -- the game may report the change right after an inspect: those few seconds are no change
     if (F.gearAt[guid] or 0) > GetTime() - 3 then return end
     F.gear[guid], F.talents[guid] = nil, nil
-    for _, d in ipairs(R.drops) do d.upg = nil end
+    for _, d in ipairs(R.drops) do if not d.demo then d.upg = nil end end
 end
 function F.KnownGear()
     local n = 0
@@ -223,7 +223,7 @@ function F:InspectReady(guid)
     ns.Debug.Set("rollInspect", { got = UnitName(inspecting.unit), items = have, talents = F.talents[guid] and table.concat(F.talents[guid], "/") or "none", known = F.KnownGear() })
     inspecting = nil
     if ClearInspectPlayer and not (InspectFrame and InspectFrame:IsShown()) then ClearInspectPlayer() end
-    for _, d in ipairs(R.drops) do d.upg = nil end
+    for _, d in ipairs(R.drops) do if not d.demo then d.upg = nil end end
     self:Changed()
 end
 

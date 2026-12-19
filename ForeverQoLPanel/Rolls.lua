@@ -575,6 +575,22 @@ function R:Test(n, items)
                 spec = kind == R.NEED and (math.random() < 0.7 and "main" or "off") or nil }
         end
         d.script, d.scriptT = script, 0
+        -- made-up upgrades for the list: better, worse, an empty slot, one who cannot wear it, one still unknown
+        local SAMPLE = { 12, -27, math.huge, "no", false, -75, 117 }
+        d.upg = {}
+        for i, p in ipairs(d.players) do d.upg[p.name] = SAMPLE[(i + k - 2) % #SAMPLE + 1] end
+    end
+    self:Changed()
+end
+
+-- made-up rolls: everyone picks now (you Greed), so the dice fall and the windows fold at once
+function R:TestHurry()
+    for _, d in ipairs(self.drops) do
+        if d.demo and not d.done then
+            for _, sc in ipairs(d.script or {}) do sc.at = math.min(sc.at, d.scriptT or 0) end
+            for _, p in ipairs(d.players) do if R.IsMe(p) and p.kind == R.WAITING then p.kind = R.GREED end end
+            d.open = false
+        end
     end
     self:Changed()
 end

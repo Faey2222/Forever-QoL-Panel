@@ -95,6 +95,17 @@ D.PAGES = {
                 { "Visiert an", function() R:Test("target") end }, { "Gemischt", function() R:Test("mixed") end } }),
         }
     end },
+    { icon = "Interface\\Icons\\INV_Misc_Dice_01", title = "Würfeln", build = function()
+        local R = ns.Rolls
+        return {
+            text("Ausgedachte Würfe im echten Fenster. Die Verbesserungs-% sind Beispielwerte (besser, schlechter, leerer Platz, „–“ = kann nicht tragen, leer = noch unbekannt)."),
+            head("Würfe"),
+            btn("Neu", { { "1 Gegenstand", function() R:Test(5, 1) end }, { "3 Gegenstände", function() R:Test(5, 3) end },
+                { "4 + 40 Spieler", function() R:Test(40, 4) end } }),
+            btn("Ablauf", { { "Alle wählen sofort", function() R:TestHurry() end }, { "Beenden", function() R:EndTest() end } }),
+            text("„Alle wählen sofort“: die Würfel fallen, die Fenster klappen zu einer Zeile zu – mit offener Liste prüfen, dass nichts überlappt."),
+        }
+    end },
     { icon = "Interface\\Icons\\INV_Misc_Bag_10_Blue", title = "Beute & Panel", build = function()
         return {
             head("Beute-Optimierer"),

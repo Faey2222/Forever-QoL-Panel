@@ -3143,6 +3143,7 @@ for i = 1, #ns.Options.PAGES do
         -- several items, forty players
         R:Test(40, 4)
         assert(#R.drops >= 4, "four at once")
+        assert(R.drops[1].upg and next(R.drops[1].upg), "demo rolls carry sample upgrades")
         -- an open list below makes the next card move down instead of covering it (stack growing downward)
         do
             local o = ForeverQoLPanelDB.rolls
@@ -3164,6 +3165,11 @@ for i = 1, #ns.Options.PAGES do
             end
             o.details, o.opens, F.up = keepD, keepO, keepUp
         end
+        R:TestHurry()
+        for _ = 1, 80 do F:Tick(0.05) end
+        local anyDone = false
+        for _, d in ipairs(R.drops) do if d.demo and d.done then anyDone = true end end
+        assert(anyDone, "hurry: the demo rolls finish")
         R:EndTest()
         GetTime = realGT
         -- the book: groups by boss, a click opens an item, the search filters
