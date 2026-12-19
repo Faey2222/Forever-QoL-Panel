@@ -1533,8 +1533,9 @@ function Window:Render(specs, onChange)
             for _, fs in ipairs({ w.name, w.pct }) do if fs.SetTextHeight then fs:SetTextHeight(fh) end end
             if w.level.text.SetTextHeight then w.level.text:SetTextHeight(math.max(6, lh * 0.45)) end
             w.frameArt:ClearAllPoints()
-            w.frameArt:SetPoint("TOPLEFT", w.bar, "TOPLEFT", -2 * ph / 13, 3 * ph / 13)
-            w.frameArt:SetPoint("BOTTOMRIGHT", w.bar, "BOTTOMRIGHT", 6 * ph / 13, -6 * ph / 13)
+            -- the game's frame art around its bar: 8 wider, 9 taller (166x20 in a 174x29 frame)
+            w.frameArt:SetPoint("TOPLEFT", w.bar, "TOPLEFT", -2, 3)
+            w.frameArt:SetPoint("BOTTOMRIGHT", w.bar, "BOTTOMRIGHT", 6, -6)
             w.plate:ClearAllPoints()
             w.plate:SetPoint("CENTER", w, "CENTER", -(lw + 6) / 2, 4 / k)
             w.name:SetText(L.NP_PREVIEW_NAME)

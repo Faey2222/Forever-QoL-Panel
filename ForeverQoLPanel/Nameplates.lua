@@ -212,30 +212,31 @@ end
 -- the size of a real enemy plate (health bar, level box, the scale they are drawn at), kept for the options' preview
 local function noteSize(plate)
     local bar, lvl = barOf(plate), edgeOf(plate)
-    if bar == plate or not lvl then return end
+    if bar == plate or not lvl then ns.Debug.Set("plateSize", "no bar or level frame") return end
+    -- the health bar itself (its container may be larger)
+    local hb = type(bar.healthBar) == "table" and bar.healthBar or bar
     local ok, w, h, lw, lh, sc = pcall(function()
-        return bar:GetWidth(), bar:GetHeight(), lvl:GetWidth(), lvl:GetHeight(), bar:GetEffectiveScale()
+        return hb:GetWidth(), hb:GetHeight(), lvl:GetWidth(), lvl:GetHeight(), hb:GetEffectiveScale()
     end)
-    if not ok then return end
-    for _, v in ipairs({ w, h, lw, lh, sc }) do if type(v) ~= "number" or ns.Secret(v) or v <= 0 then return end end
+    if not ok then ns.Debug.Set("plateSize", "error: " .. tostring(w)) return end
+    for i, v in ipairs({ w, h, lw, lh, sc }) do
+        if type(v) ~= "number" or ns.Secret(v) or v <= 0 then ns.Debug.Set("plateSize", "value " .. i .. " unreadable") return end
+    end
     db().seen = { w = w, h = h, lw = lw, lh = lh, scale = sc }
+    ns.Debug.Set("plateSize", string.format("%.0fx%.0f level %.0fx%.0f scale %.2f", w, h, lw, lh, sc))
     N.sizeNoted = true
 end
 
 -- the preview's plate: its size in the plate's own units and the scale it is drawn at, relative to the options
--- (scale: theirs). As last seen on a real plate, else the game's plate layout at the options' scale. Everything on
--- the preview plate (quest mark, combo points, threat box) then has the proportions it has on a real plate.
+-- (scale: theirs). As last seen on a real plate, else the game's own plate (health bar 166x20, level box 28x25)
+-- drawn at the options' scale. Everything on the preview plate (quest mark, combo points, threat box) is sized in
+-- the same units as on a real plate, so it keeps the real proportions.
 function N.PreviewSize(scale)
     local s = db().seen
     if type(s) == "table" and s.w and s.scale and scale and scale > 0 then
         return s.w, s.h, s.lw, s.lh, s.scale / scale
     end
-    local o = type(NamePlateSetupOptions) == "table" and NamePlateSetupOptions or {}
-    local hs = type(o.horizontalScale) == "number" and o.horizontalScale or 1
-    local vs = type(o.verticalScale) == "number" and o.verticalScale or 1
-    local h = type(o.healthBarHeight) == "number" and o.healthBarHeight or 13 * vs
-    local lw = type(o.playerLevelDiffWidth) == "number" and o.playerLevelDiffWidth or 28 * hs
-    return 130 * hs, h, lw, h + 5, 1
+    return 166, 20, 28, 25, 1
 end
 
 function N:Update(unit)
