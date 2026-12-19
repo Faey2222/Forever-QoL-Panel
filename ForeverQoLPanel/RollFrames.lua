@@ -142,7 +142,9 @@ function F.UpgradeOf(d, p)
         local gear = guid and F.gear[guid]
         if not gear then
             if unit and guid and not inspectQueue[guid] then inspectQueue[guid] = unit end
-            return nil
+            -- still being read: a small wait in the row, for items that are worn (none for a pattern)
+            local okE, worn = pcall(ns.LootOpt.Equippable, d.link)
+            return (unit and guid and okE and worn) and "wait" or nil
         end
         local role = UnitGroupRolesAssigned and UnitGroupRolesAssigned(unit) or "DAMAGER"
         local ok, pct = pcall(ns.LootOpt.CompareFor, d.link, p.class or select(2, UnitClass(unit)), role, gear, F.talents[guid])
@@ -154,8 +156,15 @@ function F.UpgradeOf(d, p)
     d.upg[p.name] = v or false
     return v
 end
+-- three dots that fill one after another while a player's percentage is still being read
+local WAIT = { "|cff888888.|r|cff333333..|r", "|cff888888..|r|cff333333.|r", "|cff888888...|r" }
+local function waitDots(r, el)
+    r.waitT = (r.waitT or 0) + el
+    r.up:SetText(WAIT[math.floor(r.waitT / 0.3) % 3 + 1])
+end
 local function upgradeText(v)
     if not v then return "" end
+    if v == "wait" then return WAIT[1] end
     if v == "no" then return "|cff777777–|r" end
     if v == math.huge then return "|cff33ff66" .. L().ROLL_UP_EMPTY .. "|r" end
     local s = string.format("%+.0f%%", v)
@@ -607,7 +616,9 @@ local function fillRow(r, d, p)
     r.name:SetTextColor(cr, cg, cb)
     r.name:SetAlpha(p.kind == R.PASS and 0.55 or 1)
     r.spec:SetText((db().spec and p.kind == R.NEED) and (p.spec == "off" and L().ROLL_OFFSPEC or L().ROLL_MAINSPEC) or "")
-    r.up:SetText(p.kind ~= R.PASS and upgradeText(F.UpgradeOf(d, p)) or "")
+    local upg = p.kind ~= R.PASS and F.UpgradeOf(d, p) or nil
+    r.up:SetText(upgradeText(upg))
+    r:SetScript("OnUpdate", upg == "wait" and waitDots or nil)
     r.name:SetPoint("RIGHT", r, "RIGHT", -(r.up:GetText() ~= "" and 84 or 44), 0)
     r.hl:SetShown(p.winner and true or false)
     r.isWinner = p.winner

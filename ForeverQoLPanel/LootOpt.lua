@@ -582,6 +582,11 @@ function LO.ProfileForRole(cls, role)
 end
 -- another player's profile from the points in their talent trees (seen by inspecting): the tree with the most;
 -- nil without points (below level 10, or the client did not tell)
+-- an item worn in a slot (so a percentage can come): not a pattern, a bag or a quest item
+function LO.Equippable(link)
+    local i = info(link)
+    return i and i.equipLoc and SLOTS[i.equipLoc] and true or false
+end
 function LO.ProfileForTalents(cls, points)
     local d = data(cls)
     if not (d and type(points) == "table") then return nil end

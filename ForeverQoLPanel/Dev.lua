@@ -98,7 +98,7 @@ D.PAGES = {
     { icon = "Interface\\Icons\\INV_Misc_Dice_01", title = "Würfeln", build = function()
         local R = ns.Rolls
         return {
-            text("Ausgedachte Würfe im echten Fenster. Die Verbesserungs-% sind Beispielwerte (besser, schlechter, leerer Platz, „–“ = kann nicht tragen, leer = noch unbekannt)."),
+            text("Ausgedachte Würfe im echten Fenster. Die Verbesserungs-% sind Beispielwerte (besser, schlechter, leerer Platz, „–“ = kann nicht tragen, Punkte = wird noch gelesen)."),
             head("Würfe"),
             btn("Neu", { { "1 Gegenstand", function() R:Test(5, 1) end }, { "3 Gegenstände", function() R:Test(5, 3) end },
                 { "4 + 40 Spieler", function() R:Test(40, 4) end } }),

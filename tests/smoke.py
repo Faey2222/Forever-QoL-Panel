@@ -3067,6 +3067,12 @@ for i = 1, #ns.Options.PAGES do
             NotifyInspect = function(u) asked[#asked + 1] = u end
             ForeverQoLPanelDB.rolls.upgrades = true
             local d = { link = "|cff0070dd|Hitem:6448::::::::|h[Tunic]|h|r", players = {} }
+            local keepEq = ns.LootOpt.Equippable
+            ns.LootOpt.Equippable = function() return true end
+            assert(F.UpgradeOf(d, { name = "Mira-Realm", class = "MAGE" }) == "wait", "no wait shown while gear is read")
+            ns.LootOpt.Equippable = function() return false end
+            assert(F.UpgradeOf(d, { name = "Mira-Realm", class = "MAGE" }) == nil, "wait shown for a pattern")
+            ns.LootOpt.Equippable = keepEq
             F.UpgradeOf(d, { name = "Mira-Realm", class = "MAGE" })
             F.UpgradeOf(d, { name = "Brakka Steinfaust", guid = "G2", class = "WARRIOR" })   -- surname: found by GUID
             -- the preview window is as wide as the roll window with its list beside it
