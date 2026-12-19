@@ -20,7 +20,14 @@ local MAX = 10
 C.STYLES = {
     rogue = { bg = "ComboPoints-PointBg", fill = "ComboPoints-ComboPoint", ratio = 21 / 20 },
     classic = { bg = "ClassOverlay-ComboPoint-Off", fill = "ClassOverlay-ComboPoint", ratio = 1 },
+    -- other looks of the game's art: a blue gem in gold, jade orbs, arcane orbs, golden runes, a shimmering prism
+    sapphire = { bg = "ComboPoints-PointBg-Kyrian", fill = "ComboPoints-ComboPoint-Kyrian", ratio = 21 / 20 },
+    jade = { bg = "MonkUI-OrbOff", fill = "MonkUI-LightOrb", ratio = 1 },
+    arcane = { bg = "uf-essence-bg", fill = "Mage-ArcaneCharge", ratio = 1 },
+    rune = { bg = "nameplates-holypower1-off", fill = "nameplates-holypower1-on", ratio = 19 / 25 },
+    prism = { bg = "uf-essence-bg", fill = "uf-essence-icon", ratio = 1 },
 }
+C.STYLE_ORDER = { "rogue", "classic", "sapphire", "jade", "arcane", "rune", "prism" }
 
 function C.ForClass()
     local cls = select(2, UnitClass("player"))

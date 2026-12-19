@@ -794,8 +794,11 @@ local PAGES = {
             { type = "text", label = L.WZ_NPCOMBO_TEXT },
             check(L.OPT_NP_COMBO_OTHERS, L.OPT_NP_COMBO_OTHERS_TIP, nameplates, "comboOthers", Cb),
             header(L.SEC_LOOK),
-            choice(L.OPT_NP_COMBO_STYLE, nil, nameplates, "comboStyle", { { "rogue", L.NP_COMBO_ROGUE },
-                { "classic", L.NP_COMBO_CLASSIC } }, Cb),
+            choice(L.OPT_NP_COMBO_STYLE, nil, nameplates, "comboStyle", (function()
+                local out = {}
+                for _, k in ipairs(ns.ComboPlates.STYLE_ORDER) do out[#out + 1] = { k, L["NP_COMBO_" .. k:upper()] } end
+                return out
+            end)(), Cb),
             choice(L.OPT_NP_POS, nil, nameplates, "comboPos", { { "below", L.NP_BELOW }, { "above", L.NP_ABOVE } }, Cb),
             slider(L.OPT_NP_SIZE, nil, "comboSize", 8, 30, 1, " px", Cb, nameplates),
             slider(L.OPT_NP_COMBO_GAP, nil, "comboGap", 0, 12, 1, " px", Cb, nameplates),

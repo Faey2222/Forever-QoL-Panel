@@ -84,13 +84,19 @@ end
 if seterrorhandler then seterrorhandler(handler) end
 E.handler = handler
 
--- sound (at most every few seconds) and the mark; a page in the options showing the list is drawn anew
+-- sound and the mark; a page in the options showing the list is drawn anew
+-- The sound for every error, one after the other (not over each other: at least E.SOUND_GAP apart); the same error
+-- again and again (one in an OnUpdate fires every frame) only every E.SOUND_SAME seconds.
+E.SOUND_GAP, E.SOUND_SAME = 1, 10
+E.soundOf = {}
 function E.Notify(e, new)
     local d = db()
     if not d or not d.enabled then return end
     local now = GetTime()
-    if d.sound and now - (E.soundAt or 0) > 5 then
+    local key = e and e.msg or ""
+    if d.sound and now - (E.soundAt or -99) >= E.SOUND_GAP and now - (E.soundOf[key] or -99) >= E.SOUND_SAME then
         E.soundAt = now
+        E.soundOf[key] = now
         if ns.Warnings and ns.Warnings.PlaySound then ns.Warnings.PlaySound(d.soundChoice or "fsError") end
     end
     if d.mark then E:ShowMark() end

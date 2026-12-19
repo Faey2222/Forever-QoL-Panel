@@ -1211,6 +1211,19 @@ do
     local list = ns.db.errors.list
     assert(#list == 2 and list[2].count == 2 and E.IsOurs(list[2].addon) and list[1].addon == "OtherThing", "errors caught")
     assert(#played == 1 and played[1] == "fsError", "error sound once: " .. #played)
+    -- a second later: another error sounds again, the same one not yet
+    local realGT = GetTime
+    GetTime = function() return 102 end
+    local saved = {}
+    for i, x in ipairs(ns.db.errors.list) do saved[i] = { x, x.count } end
+    pcall(E.handler, "Interface/AddOns/ForeverQoLPanel/XPBar.lua:12: attempt to index a nil value")
+    assert(#played == 1, "same error again: no sound yet")
+    pcall(E.handler, "Interface/AddOns/OtherThing/Main.lua:9: bang")
+    assert(#played == 2, "next error: its sound")
+    GetTime = realGT
+    for i = #ns.db.errors.list, 1, -1 do ns.db.errors.list[i] = nil end
+    for i, x in ipairs(saved) do x[1].count = x[2]; ns.db.errors.list[i] = x[1] end
+    table.remove(played)
     -- the mark in the panel left of the pin (the panel opens for it), gone after a few seconds
     local El = ns.Elements
     local w0 = El.errShare
