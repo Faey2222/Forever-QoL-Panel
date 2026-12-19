@@ -99,19 +99,10 @@ local function masked(tex, parent)
     return m
 end
 
-function E:Frame()
-    if self.catcher then return self.catcher end
-    -- a see-through layer over the whole screen: takes the clicks while the wheel is open; Esc closes it
-    local c = CreateFrame("Frame", "ForeverQoLPanelEmoteWheel", UIParent)
-    c:SetAllPoints(UIParent)
-    c:SetFrameStrata("FULLSCREEN_DIALOG")
-    c:EnableMouse(true)
-    c:Hide()
-    if UISpecialFrames then table.insert(UISpecialFrames, "ForeverQoLPanelEmoteWheel") end
-    local w = CreateFrame("Frame", nil, c)
+-- one wheel (the real one, the options' preview): background, frame, dividers, wedge, pointer, cancel mark, slots
+function E.BuildWheel(parent)
+    local w = CreateFrame("Frame", nil, parent)
     w:SetSize(SIZE, SIZE)
-    w:SetClampedToScreen(true)
-    c.wheel = w
     w.bg = w:CreateTexture(nil, "BACKGROUND")
     w.bg:SetPoint("CENTER")
     w.hasBg = atlas(w.bg, ATLAS.bg, SIZE, SIZE, function(t)
@@ -141,6 +132,7 @@ function E:Frame()
     w.close = w:CreateTexture(nil, "OVERLAY", nil, 3)
     w.close:SetPoint("CENTER")
     atlas(w.close, ATLAS.close, 24, 24, function(t) t:SetTexture("Interface\\Buttons\\UI-GroupLoot-Pass-Up"); t:SetSize(22, 22) end)
+    w.slots = {}
     for n = 1, E.MAX do
         local s = CreateFrame("Frame", nil, w)
         s:SetSize(10, 10)
@@ -162,8 +154,23 @@ function E:Frame()
         s.label:SetTextColor(1, 1, 1)
         s.label:SetShadowOffset(1, -1)
         s.sel = 0
-        self.slots[n] = s
+        w.slots[n] = s
     end
+    return w
+end
+
+function E:Frame()
+    if self.catcher then return self.catcher end
+    -- a see-through layer over the whole screen: takes the clicks while the wheel is open; Esc closes it
+    local c = CreateFrame("Frame", "ForeverQoLPanelEmoteWheel", UIParent)
+    c:SetAllPoints(UIParent)
+    c:SetFrameStrata("FULLSCREEN_DIALOG")
+    c:EnableMouse(true)
+    c:Hide()
+    if UISpecialFrames then table.insert(UISpecialFrames, "ForeverQoLPanelEmoteWheel") end
+    c.wheel = E.BuildWheel(c)
+    c.wheel:SetClampedToScreen(true)
+    self.slots = c.wheel.slots
     c:SetScript("OnUpdate", function(_, elapsed) E:Tick(elapsed) end)
     c:SetScript("OnMouseDown", function(_, button)
         if button == "RightButton" then E:Close() else E:Commit() end
@@ -179,25 +186,26 @@ end
 
 local function angleOf(n, count) return math.rad(90 - (n - 1) * 360 / count) end   -- clockwise from the top
 
-function E:Layout()
-    local c = self:Frame()
-    local w = c.wheel
+-- a wheel laid out with the emotes set: count, ring, icons, names, dividers
+function E.LayoutWheel(w, scale)
     local count = E.Count()
     local d = db()
-    self.count = count
-    self.ring = count <= 4 and RING or RING_WIDE
-    local k = self.ring / RING
-    w:SetScale(d.scale or 1)
+    w.count = count
+    w.ring = count <= 4 and RING or RING_WIDE
+    local k = w.ring / RING
+    w:SetScale(scale or 1)
     local bs = SIZE * k * (w.hasBg and 1 or 0.8)
     w.bg:SetSize(bs, bs)
     local useFrame = w.hasFrame and count == 4
     w.frame:SetShown(useFrame)
-    -- the wedge is made for a quarter: narrower or wider along the arc for other counts
-    w.wedge:SetSize(172 * k, 288 * k * math.sin(math.pi / count) / math.sin(math.pi / 4))
+    -- the wedge is made for a quarter (a fan of 90 degrees from its tip): for other counts its height is set so
+    -- that the fan opens by exactly one sector (tan of the half angle), else it reaches over the dividers
+    local fan = math.min(2, math.tan(math.pi / count) / math.tan(math.pi / 4))
+    w.wedge:SetSize(172 * k, 288 * k * fan)
     local step = 2 * math.pi / count
     local iconScale = count <= 4 and 1 or 0.85
     for n = 1, E.MAX do
-        local s, l = self.slots[n], w.lines[n]
+        local s, l = w.slots[n], w.lines[n]
         if n > count then
             s:Hide(); l:Hide()
         else
@@ -207,7 +215,7 @@ function E:Layout()
             s.angle = angleOf(n, count)
             local ca, sa = math.cos(s.angle), math.sin(s.angle)
             s:ClearAllPoints()
-            s:SetPoint("CENTER", w, "CENTER", ca * self.ring, sa * self.ring)
+            s:SetPoint("CENTER", w, "CENTER", ca * w.ring, sa * w.ring)
             -- the ping wheel's own icons as they are; spell icons round in a dark ring
             local size = ICON * iconScale
             if e.atlas and hasAtlas(e.atlas) and pcall(s.icon.SetAtlas, s.icon, e.atlas, false) then
@@ -243,6 +251,12 @@ function E:Layout()
     end
 end
 
+function E:Layout()
+    local w = self:Frame().wheel
+    E.LayoutWheel(w, db().scale)
+    self.count, self.ring = w.count, w.ring
+end
+
 -- the cursor's direction from the middle (nil inside the dead zone) and the emote it points at (0: cancel)
 function E:Pointed()
     local w = self.catcher and self.catcher.wheel
@@ -259,14 +273,12 @@ function E:Pointed()
     return a, math.floor((rel + step / 2) / step) % self.count + 1
 end
 
-function E:Hover(n)
-    if n == self.hovered then return end
-    self.hovered = n
-    local w = self.catcher.wheel
+-- the wedge behind emote n (0: the cancel mark lit)
+function E.Highlight(w, n)
     w.closeSel:SetShown(n == 0)
-    local s = n > 0 and self.slots[n]
+    local s = n > 0 and w.slots[n]
     if s then
-        local dist = self.ring + WEDGE_OUT * self.ring / RING
+        local dist = w.ring + WEDGE_OUT * w.ring / RING
         w.wedge:ClearAllPoints()
         w.wedge:SetPoint("CENTER", w, "CENTER", math.cos(s.angle) * dist, math.sin(s.angle) * dist)
         if w.wedge.SetRotation then w.wedge:SetRotation(s.angle) end
@@ -276,22 +288,26 @@ function E:Hover(n)
     end
 end
 
--- each frame: the pointer follows the cursor, the pointed emote grows a little; the icons slide out on opening
-function E:Tick(elapsed)
-    local a, n = self:Pointed()
-    self:Hover(n)
-    local w = self.catcher.wheel
+function E:Hover(n)
+    if n == self.hovered then return end
+    self.hovered = n
+    E.Highlight(self.catcher.wheel, n)
+end
+
+-- a frame of the wheel's motion: the pointer at angle a (nil: none), emote n grows a little, the icons slide out
+-- after opening
+function E.Animate(w, n, a, elapsed, openedAt)
     if a then
         if w.pointer.SetRotation then w.pointer:SetRotation(a) end
         w.pointer:Show()
     else
         w.pointer:Hide()
     end
-    local t = math.min(1, (GetTime() - (self.openedAt or 0)) / 0.2)
+    local t = math.min(1, (GetTime() - (openedAt or 0)) / 0.2)
     local ease = t < 0.5 and 4 * t * t * t or 1 - ((-2 * t + 2) ^ 3) / 2
     local f = math.min(1, (elapsed or 0) * 20)
-    for i = 1, self.count do
-        local s = self.slots[i]
+    for i = 1, w.count or 0 do
+        local s = w.slots[i]
         s.sel = s.sel + (((i == n) and 1 or 0) - s.sel) * f
         local slide = (1 - ease) * -20
         s.holder:ClearAllPoints()
@@ -301,6 +317,41 @@ function E:Tick(elapsed)
         local lit = 0.8 + 0.2 * s.sel
         s.label:SetTextColor(lit, lit, lit)
     end
+end
+
+function E:Tick(elapsed)
+    local a, n = self:Pointed()
+    self:Hover(n)
+    E.Animate(self.catcher.wheel, n, a, elapsed, self.openedAt)
+end
+
+-- The options' preview: the wheel as set (count, emotes, size), its pointer going round from emote to emote.
+E.PREVIEW_H = 330
+function E.MakePreview(parent)
+    local p = CreateFrame("Frame", nil, parent)
+    p.wheel = E.BuildWheel(p)
+    p.wheel:SetPoint("CENTER")
+    p.at, p.n = 0, 1
+    p:SetScript("OnUpdate", function(self, elapsed)
+        local w = self.wheel
+        if not w.count then return end
+        self.at = self.at + (elapsed or 0)
+        if self.at > 1.2 then self.at = 0; self.n = self.n % w.count + 1; E.Highlight(w, self.n) end
+        E.Animate(w, self.n, w.slots[self.n] and w.slots[self.n].angle, elapsed, 0)
+    end)
+    return p
+end
+
+-- laid out for the space it has: the set size, made smaller where the wheel and its names would not fit
+function E.FillPreview(p, width, height)
+    local w = p.wheel
+    local count = E.Count()
+    local need = (count <= 4 and SIZE or SIZE * RING_WIDE / RING) + 80
+    local fit = math.min(width / need, height / need)
+    E.LayoutWheel(w, math.min(db().scale or 1, fit))
+    p.n = math.min(p.n or 1, w.count)
+    E.Highlight(w, p.n)
+    E.Animate(w, p.n, w.slots[p.n].angle, 1, 0)
 end
 
 -- the mouse buttons the wheel's key is bound to (frame names: "MiddleButton", "Button4", ...)
@@ -386,8 +437,12 @@ end
 function E:CaptureBinding(done)
     ns.Radar:CaptureKey(function(combo)
         E:ClearBinding()
-        SetBinding(combo, E.BINDING)
+        local ok = SetBinding(combo, E.BINDING)
         if SaveBindings and GetCurrentBindingSet then pcall(SaveBindings, GetCurrentBindingSet()) end
+        -- what the game made of it, for the debug data
+        ns.Debug.Set("emoteBinding", { key = combo, set = tostring(ok), now = tostring(GetBindingKey and GetBindingKey(E.BINDING)),
+            action = tostring(GetBindingAction and GetBindingAction(combo)), set_ = tostring(GetCurrentBindingSet and GetCurrentBindingSet()) })
+        if not ok then print("|cffffd100" .. ns.title .. "|r: " .. ns.L.EM_KEY_FAIL:format(combo)) end
         if done then done() end
     end)
 end

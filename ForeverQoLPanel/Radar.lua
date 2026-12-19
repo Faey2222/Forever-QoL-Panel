@@ -921,32 +921,42 @@ function R:CaptureKey(onKey)
     if InCombatLockdown() then return end
     local c = self.capture
     if not c then
-        c = CreateFrame("Frame", "ForeverQoLPanelKeyCapture", UIParent, "BackdropTemplate")
-        c:SetSize(340, 80)
-        c:SetPoint("CENTER")
+        -- over the whole screen (a mouse button counts wherever the pointer is), the message in a box in the middle
+        c = CreateFrame("Frame", "ForeverQoLPanelKeyCapture", UIParent)
+        c:SetAllPoints(UIParent)
         c:SetFrameStrata("FULLSCREEN_DIALOG")
         c:EnableMouse(true)
         c:EnableKeyboard(true)
-        c:SetScript("OnSizeChanged", function(s) ns.UI.Skin(s) end)
-        c.text = c:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        if c.SetPropagateKeyboardInput then c:SetPropagateKeyboardInput(false) end
+        c.box = CreateFrame("Frame", nil, c, "BackdropTemplate")
+        c.box:SetSize(340, 80)
+        c.box:SetPoint("CENTER")
+        c.box:SetScript("OnSizeChanged", function(s) ns.UI.Skin(s) end)
+        c.text = c.box:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
         c.text:SetPoint("CENTER")
         c.text:SetWidth(310)
         self.capture = c
     end
     c.text:SetText(ns.L.KEY_PRESS)
-    ns.UI.Skin(c)
+    ns.UI.Skin(c.box)
     c:SetScript("OnKeyDown", function(frame, key)
         if key == "LSHIFT" or key == "RSHIFT" or key == "LCTRL" or key == "RCTRL" or key == "LALT" or key == "RALT" then return end
         frame:Hide()
         if key == "ESCAPE" then return end
         local combo = (IsAltKeyDown() and "ALT-" or "") .. (IsControlKeyDown() and "CTRL-" or "") .. (IsShiftKeyDown() and "SHIFT-" or "") .. key
+        ns.Debug.Set("keyCapture", { got = combo, at = date and date("%H:%M:%S") })
         onKey(combo)
     end)
     local function mods() return (IsAltKeyDown() and "ALT-" or "") .. (IsControlKeyDown() and "CTRL-" or "") .. (IsShiftKeyDown() and "SHIFT-" or "") end
     c:SetScript("OnMouseDown", function(frame, button)
         local key = R.MOUSE_KEYS[button]
-        if not key then return end
+        if not key then
+            -- a left or right click outside the box cancels
+            if not (frame.box:IsMouseOver()) then frame:Hide() end
+            return
+        end
         frame:Hide()
+        ns.Debug.Set("keyCapture", { got = mods() .. key, at = date and date("%H:%M:%S") })
         onKey(mods() .. key)
     end)
     if c.EnableMouseWheel then c:EnableMouseWheel(true) end

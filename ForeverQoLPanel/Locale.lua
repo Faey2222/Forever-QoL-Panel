@@ -1271,6 +1271,7 @@ local T = {
     SEC_EM_SLOTS = { "Emotes", "Emotes", "Emotes", "Emotes", "Эмоции", "表情" },
     OPT_EM_COUNT = { "Number of emotes", "Anzahl Emotes", "Nombre d'emotes", "Número de emotes", "Количество эмоций", "表情数量" },
     OPT_EM_SLOT = { "Emote %d", "Emote %d", "Emote %d", "Emote %d", "Эмоция %d", "表情 %d" },
+    EM_KEY_FAIL = { "The game did not take %s as the key for the wheel. Please /reload once (the key binding is new) and try again.", "Das Spiel hat %s nicht als Taste für das Rad angenommen. Bitte einmal /reload (die Tastenbelegung ist neu) und erneut versuchen.", "Le jeu n'a pas accepté %s comme touche de la roue. Faites /reload une fois (le raccourci est nouveau) puis réessayez.", "El juego no aceptó %s como tecla de la rueda. Haz /reload una vez (el atajo es nuevo) e inténtalo de nuevo.", "Игра не приняла %s как клавишу колеса. Сделайте /reload (назначение новое) и попробуйте снова.", "游戏未接受 %s 作为轮盘按键。请执行一次 /reload（按键绑定是新的）后再试。" },
     EM_BIND = { "Quick emotes wheel", "Quick-Emotes-Rad", "Roue d'emotes rapides", "Rueda de emotes rápidos", "Колесо быстрых эмоций", "快捷表情轮盘" },
     EM_HELLO = { "Hello", "Hallo", "Bonjour", "Hola", "Привет", "你好" },
     EM_THANK = { "Thank", "Danken", "Remercier", "Agradecer", "Спасибо", "感谢" },
