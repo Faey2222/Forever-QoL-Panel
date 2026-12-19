@@ -1054,21 +1054,11 @@ end
 function W:Update()
     if self.moving or self.previewing then return end
     local d = db()
-    local why = not d.enabled and "off" or (InCombatLockdown() and not d.combat) and "combat"
-        or UnitIsDeadOrGhost("player") and "dead" or UnitOnTaxi("player") and "taxi"
-        or (d.hideWithWindows and windowOpen()) and "window" or nil
-    -- debug data: why the warnings are quiet or what they hold (mounted or not), to find what hides them
-    local function note(list)
-        local keys = {}
-        for _, w in ipairs(list or {}) do keys[#keys + 1] = tostring(w[4] or w[2]) end
-        local mounted = IsMounted and IsMounted()
-        ns.Debug.Set("warnings", { at = date("%H:%M:%S"), quiet = why or "no", mounted = mounted and true or false,
-            locked = self.locked and true or false, screen = W.ToScreen() and true or false,
-            list = table.concat(keys, ","), panel = W.PanelCell() and true or false })
-    end
-    if why then note(); return self:Show({}) end
+    local quiet = not d.enabled or (InCombatLockdown() and not d.combat) or UnitIsDeadOrGhost("player")
+        or UnitOnTaxi("player")
+        or (d.hideWithWindows and windowOpen())
+    if quiet then return self:Show({}) end
     local list = self:Check()
-    note(list)
     -- hidden in rested areas: all but the sleeping bag (unless that is switched off there too)
     if d.hideResting and IsResting and IsResting() then
         local keep = {}
