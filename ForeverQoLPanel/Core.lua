@@ -343,7 +343,7 @@ ns.defaults = {
         lootShape = "panel", lootScale = 1 },   -- lootPos: own place of the loot text
     -- nameplates (Nameplates.lua: quest marks; ComboPlates.lua: combo points of rogues and druids in Cat Form)
     nameplates = { enabled = true, position = "left", progress = true, size = 20, x = 0, y = 0,
-        combo = true, comboStyle = "rogue", comboPos = "below", comboSize = 14, comboGap = 2, comboX = 0, comboY = 0,
+        combo = true, comboStyle = "rogue", comboPos = "below", comboSize = 20, comboGap = 2, comboX = 0, comboY = 0,
         comboOthers = true,
         -- threat (ThreatPlates.lua): pos below / above / right of the level box, left of the bar; number pull / raw;
         -- colors normal / tank (reversed while your role is tank) / reversed

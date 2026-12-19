@@ -77,7 +77,7 @@ end
 function C.Style(row, count, sockets)
     local d = db()
     local st = C.STYLES[d.comboStyle] or C.STYLES.rogue
-    local size = d.comboSize or 14
+    local size = d.comboSize or 20
     local gap = d.comboGap or 2
     local h = size * st.ratio
     if row.styled ~= st or row.count ~= count or row.size ~= size or row.gap ~= gap or row.sockets ~= sockets then
