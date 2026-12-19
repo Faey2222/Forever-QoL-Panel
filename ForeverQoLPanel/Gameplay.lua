@@ -412,7 +412,7 @@ end
 function G:SetLootMoving(on)
     if on and InCombatLockdown() then return end
     self.moving = on and true or false
-    lootAnchor()
+    local a = lootAnchor()
     for _, f in ipairs(pool) do f:SetScript("OnUpdate", nil); f:Hide() end
     if self.moving then
         local samples = {
