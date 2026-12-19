@@ -3044,6 +3044,30 @@ for i = 1, #ns.Options.PAGES do
     # loot rolls: chat lines, a made-up roll from start to finish, the card, the preview, the book
     lua.execute("""
         local R, F, B = ns.Rolls, ns.RollFrames, ns.RollBook
+        -- upgrades of others: their gear by inspecting, one at a time; an unanswered inspect does not stall the queue
+        do
+            local keep = { UnitName, UnitGUID, GetNumGroupMembers, CanInspect, NotifyInspect, GetTime, UnitClass }
+            local now = 100
+            GetTime = function() return now end
+            UnitName = function(u) return ({ player = "Aerilyn", party1 = "Mira", party2 = "Brakka" })[u] end
+            UnitGUID = function(u) return ({ party1 = "G1", party2 = "G2" })[u] end
+            GetNumGroupMembers = function() return 3 end
+            CanInspect = function() return true end
+            local asked = {}
+            NotifyInspect = function(u) asked[#asked + 1] = u end
+            ForeverQoLPanelDB.rolls.upgrades = true
+            local d = { link = "|cff0070dd|Hitem:6448::::::::|h[Tunic]|h|r", players = {} }
+            F.UpgradeOf(d, { name = "Mira-Realm", class = "MAGE" })
+            F.UpgradeOf(d, { name = "Brakka", class = "WARRIOR" })
+            F:InspectNext()
+            assert(#asked == 1, "no inspect asked (realm in the name?)")
+            now = now + 10                      -- no answer: the next one is asked
+            F:InspectNext()
+            assert(#asked == 2 and asked[1] ~= asked[2], "inspect queue stalled after no answer")
+            UnitName, UnitGUID, GetNumGroupMembers, CanInspect, NotifyInspect, GetTime, UnitClass = unpack(keep)
+            ForeverQoLPanelDB.rolls.upgrades = false
+            now = 100
+        end
         -- the game's own roll window (routed by its event dispatcher, not UIParent) closes again at once while ours are on
         GroupLootFrame1 = CreateFrame("Frame", "GroupLootFrame1", UIParent)
         GroupLootFrame1.HookScript = function(self, ev, fn) self.scripts[ev] = fn end

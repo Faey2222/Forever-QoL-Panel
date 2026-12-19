@@ -109,6 +109,8 @@ end
 F.gear = {}
 local inspectQueue, inspecting = {}, nil
 local function unitOf(name)
+    name = R.Plain(name)   -- names from the roll history may carry the realm
+    if not name then return end
     if name == R.MyName() then return "player" end
     local n = (GetNumGroupMembers and GetNumGroupMembers()) or 0
     local raid = IsInRaid and IsInRaid()
@@ -147,22 +149,45 @@ local function upgradeText(v)
     if v >= 0.5 then return "|cff33ff66" .. s .. "|r" elseif v <= -0.5 then return "|cffff5544" .. s .. "|r" end
     return "|cffaaaaaa±0%|r"
 end
+-- One at a time. The game answers only within inspect range; an answer that does not come (out of range, gone) ends
+-- after a few seconds, so the queue never stalls; the player is asked again on the next refresh.
+F.INSPECT_WAIT = 4
 function F:InspectNext()
-    if inspecting or (InCombatLockdown and InCombatLockdown()) then return end
+    if InCombatLockdown and InCombatLockdown() then return end
+    if inspecting then
+        if GetTime() - inspecting.at < F.INSPECT_WAIT then return end
+        inspecting = nil
+    end
+    local skipped = 0
     for guid, unit in pairs(inspectQueue) do
-        inspectQueue[guid] = nil
-        if UnitGUID(unit) == guid and CanInspect and CanInspect(unit) and NotifyInspect then
+        local near = not CheckInteractDistance or CheckInteractDistance(unit, 1)
+        if UnitGUID(unit) ~= guid then
+            inspectQueue[guid] = nil
+        elseif near and CanInspect and CanInspect(unit) and NotifyInspect then
+            inspectQueue[guid] = nil
             inspecting = { guid = guid, unit = unit, at = GetTime() }
             NotifyInspect(unit)
+            ns.Debug.Set("rollInspect", { asked = UnitName(unit), at = date("%H:%M:%S"), known = F.KnownGear() })
             return
+        else
+            skipped = skipped + 1
         end
     end
+    if skipped > 0 then ns.Debug.Set("rollInspect", { waiting = skipped, why = "out of range or not inspectable", known = F.KnownGear() }) end
+end
+function F.KnownGear()
+    local n = 0
+    for _ in pairs(F.gear) do n = n + 1 end
+    return n
 end
 function F:InspectReady(guid)
     if not inspecting or inspecting.guid ~= guid then return end
     local gear = {}
     for slot = 1, 18 do gear[slot] = GetInventoryItemLink(inspecting.unit, slot) end
     F.gear[guid] = gear
+    local have = 0
+    for _, l in pairs(gear) do if l then have = have + 1 end end
+    ns.Debug.Set("rollInspect", { got = UnitName(inspecting.unit), items = have, known = F.KnownGear() })
     inspecting = nil
     if ClearInspectPlayer and not (InspectFrame and InspectFrame:IsShown()) then ClearInspectPlayer() end
     for _, d in ipairs(R.drops) do d.upg = nil end
