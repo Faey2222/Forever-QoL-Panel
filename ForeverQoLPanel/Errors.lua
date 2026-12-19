@@ -253,6 +253,7 @@ end
 function E.Clear()
     if db() then db().list = {} end
     if E.mark then E.mark:Hide() end
+    if ns.Elements and ns.Elements.HideErrorMark then ns.Elements:HideErrorMark() end
 end
 
 function E.Counts()
@@ -331,13 +332,14 @@ end
 
 -- The game keeps the clipboard to itself (an addon calling it gets the "blocked" dialog): the text is selected for
 -- Ctrl+C instead.
--- The list in the options: one row per error (when, how often, the addon's picture and name, the first line), the
--- chosen one's full text below, coloured; a button copies it.
-local ROW_H, ROWS, BOX_H = 26, 8, 230
+-- The list in the options: one row per error (when, how often, the addon's picture and name, the first line), ten
+-- to a page with arrows to turn; a click picks one, its full text shows in the window beside the options.
+local ROW_H, PER_PAGE = 26, 10
+E.sel, E.page = 1, 1
 function E.MakeView(parent)
     local v = CreateFrame("Frame", nil, parent)
     v.rows = {}
-    for i = 1, ROWS do
+    for i = 1, PER_PAGE do
         local r = CreateFrame("Button", nil, v)
         r:SetHeight(ROW_H)
         ns.UI.ListTextures(r)
@@ -366,7 +368,78 @@ function E.MakeView(parent)
     end
     v.empty = v:CreateFontString(nil, "OVERLAY", "GameFontDisable")
     v.empty:SetPoint("TOPLEFT", 8, -8)
-    -- the full text: coloured, scrollable
+    -- turning the pages: arrows left and right of "page 2 / 4"
+    v.prev = ns.UI.Button(v, 28, 22)
+    v.prev:SetText("<")
+    v.next = ns.UI.Button(v, 28, 22)
+    v.next:SetText(">")
+    v.pageText = v:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.pageText:SetPoint("LEFT", v.prev, "RIGHT", 10, 0)
+    v.next:SetPoint("LEFT", v.pageText, "RIGHT", 10, 0)
+    local function turn(d)
+        local list = db() and db().list or {}
+        local pages = math.max(1, math.ceil(#list / PER_PAGE))
+        E.page = math.max(1, math.min(pages, E.page + d))
+        E.sel = (E.page - 1) * PER_PAGE + 1
+        if ns.Options and ns.Options.Render then ns.Options:Render(true) end
+    end
+    v.prev:SetScript("OnClick", function() turn(-1) end)
+    v.next:SetScript("OnClick", function() turn(1) end)
+    return v
+end
+
+function E.FillView(v, width)
+    local list = db() and db().list or {}
+    local pages = math.max(1, math.ceil(#list / PER_PAGE))
+    E.page = math.max(1, math.min(pages, E.page or 1))
+    if not list[E.sel or 0] then E.sel = #list > 0 and 1 or nil end
+    local y = 0
+    v.empty:SetShown(#list == 0)
+    v.empty:SetText(L.ERR_NONE)
+    if #list == 0 then y = 30 end
+    local first = (E.page - 1) * PER_PAGE
+    for i, r in ipairs(v.rows) do
+        local n = first + i
+        local e = list[n]
+        r:SetShown(e ~= nil)
+        if e then
+            r:ClearAllPoints()
+            r:SetPoint("TOPLEFT", 0, -y)
+            r:SetWidth(width)
+            r.when:SetText(date("%d.%m. %H:%M", e.last or e.first or 0))
+            r.count:SetText((e.count or 1) > 1 and ((e.count) .. "x") or "")
+            local tex, atlas = E.IconOf(e.addon)
+            if atlas and r.icon.SetAtlas then r.icon:SetAtlas(atlas) else r.icon:SetTexture(tex or QUESTION) end
+            r.src:SetText(E.SourceLabel(e.addon))
+            if E.IsOurs(e.addon) then r.src:SetTextColor(1, 0.82, 0) else r.src:SetTextColor(0.7, 0.85, 1) end
+            r.text:SetText((e.msg or ""):gsub("^.-[/\\]([^/\\]+%.lua:%d+:)", "%1"):match("^[^\n]*"))
+            r.sel:SetShown(n == E.sel)
+            r:SetScript("OnClick", function()
+                E.sel = n
+                if ns.Options and ns.Options.Render then ns.Options:Render(true) end
+            end)
+            y = y + ROW_H + 1
+        end
+    end
+    local paged = pages > 1
+    v.prev:SetShown(paged); v.next:SetShown(paged); v.pageText:SetShown(paged)
+    if paged then
+        y = y + 8
+        v.prev:ClearAllPoints()
+        v.prev:SetPoint("TOPLEFT", 0, -y)
+        v.pageText:SetText(L.ERR_PAGE:format(E.page, pages))
+        v.prev:SetEnabled(E.page > 1)
+        v.next:SetEnabled(E.page < pages)
+        y = y + 22
+    end
+    return y + 4
+end
+
+-- The chosen error's full text in the window beside the options: coloured, scrollable, a button selects the plain
+-- text to copy (the game keeps its clipboard to itself: Ctrl+C).
+E.CODE_H = 420
+function E.MakeCode(parent)
+    local v = CreateFrame("Frame", nil, parent)
     local ok, box = pcall(CreateFrame, "Frame", nil, v, "BackdropTemplate")
     if not ok or not box then box = CreateFrame("Frame", nil, v) end
     if box.SetBackdrop then
@@ -374,6 +447,8 @@ function E.MakeView(parent)
         box:SetBackdropColor(0.03, 0.03, 0.04, 0.85)
         box:SetBackdropBorderColor(0.4, 0.4, 0.4, 0.8)
     end
+    box:SetPoint("TOPLEFT")
+    box:SetPoint("BOTTOMRIGHT", 0, 34)
     v.box = box
     local sok, scroll = pcall(CreateFrame, "ScrollFrame", nil, box, "UIPanelScrollFrameTemplate")
     if not sok or not scroll then scroll = CreateFrame("ScrollFrame", nil, box) end
@@ -388,7 +463,6 @@ function E.MakeView(parent)
     v.code:SetJustifyV("TOP")
     v.code:SetSpacing(3)
     v.scroll, v.child = scroll, child
-    -- the plain text to copy by hand where the game keeps the clipboard to itself: over the coloured one, selected
     local edit = CreateFrame("EditBox", nil, box)
     edit:SetMultiLine(true)
     edit:SetAutoFocus(false)
@@ -400,6 +474,7 @@ function E.MakeView(parent)
     edit:Hide()
     v.edit = edit
     v.copy = ns.UI.Button(v, 220, 24)
+    v.copy:SetPoint("BOTTOMLEFT", 0, 2)
     v.copy:SetScript("OnClick", function()
         if not v.report then return end
         scroll:Hide()
@@ -415,61 +490,20 @@ function E.MakeView(parent)
     return v
 end
 
-function E.FillView(v, width)
+function E.FillCode(v, width)
     local list = db() and db().list or {}
-    if v.sel and not list[v.sel] then v.sel = nil end
-    v.sel = v.sel or (#list > 0 and 1 or nil)
-    local y = 0
-    v.empty:SetShown(#list == 0)
-    v.empty:SetText(L.ERR_NONE)
-    if #list == 0 then y = 30 end
-    for i, r in ipairs(v.rows) do
-        local e = list[i]
-        r:SetShown(e ~= nil)
-        if e then
-            r:ClearAllPoints()
-            r:SetPoint("TOPLEFT", 0, -y)
-            r:SetWidth(width)
-            r.when:SetText(date("%d.%m. %H:%M", e.last or e.first or 0))
-            r.count:SetText((e.count or 1) > 1 and ((e.count) .. "x") or "")
-            local tex, atlas = E.IconOf(e.addon)
-            if atlas and r.icon.SetAtlas then r.icon:SetAtlas(atlas) else r.icon:SetTexture(tex or QUESTION) end
-            r.src:SetText(E.SourceLabel(e.addon))
-            if E.IsOurs(e.addon) then r.src:SetTextColor(1, 0.82, 0) else r.src:SetTextColor(0.7, 0.85, 1) end
-            r.text:SetText((e.msg or ""):gsub("^.-[/\\]([^/\\]+%.lua:%d+:)", "%1"):match("^[^\n]*"))
-            r.sel:SetShown(i == v.sel)
-            r:SetScript("OnClick", function()
-                v.sel = i
-                v.hint:SetText("")
-                E.FillView(v, width)
-            end)
-            y = y + ROW_H + 1
-        end
-    end
-    local e = v.sel and list[v.sel]
+    local e = list[E.sel or 0]
     v.report = e and E.Report(e) or nil
-    v.box:SetShown(e ~= nil)
-    v.copy:SetShown(e ~= nil)
-    v.hint:SetShown(e ~= nil)
     v.edit:Hide()
     v.scroll:Show()
-    if e then
-        y = y + 8
-        v.box:ClearAllPoints()
-        v.box:SetPoint("TOPLEFT", 0, -y)
-        v.box:SetSize(width, BOX_H)
-        v.child:SetWidth(width - 44)
-        v.code:SetWidth(width - 44)
-        v.code:SetText(E.Pretty(e))
-        v.child:SetHeight((v.code:GetStringHeight() or 10) + 4)
-        if v.scroll.SetVerticalScroll then v.scroll:SetVerticalScroll(0) end
-        y = y + BOX_H + 8
-        v.copy:SetText(L.ERR_COPY)
-        v.copy:ClearAllPoints()
-        v.copy:SetPoint("TOPLEFT", 0, -y)
-        y = y + 24
-    end
-    return y + 4
+    v.hint:SetText("")
+    v.copy:SetText(L.ERR_COPY)
+    v.copy:SetShown(e ~= nil)
+    v.child:SetWidth(width - 44)
+    v.code:SetWidth(width - 44)
+    v.code:SetText(e and E.Pretty(e) or "")
+    v.child:SetHeight((v.code:GetStringHeight() or 10) + 4)
+    if v.scroll.SetVerticalScroll then v.scroll:SetVerticalScroll(0) end
 end
 
 ns.OnLogin(function()

@@ -1190,19 +1190,40 @@ do
     -- settings and the list: a tab each; the list with the addons' pictures, the text coloured, the copy plain
     ns.Options:OpenPage("SEC_ERRORS", 2)
     local v = ns.Options.frame.pool.custom_errors
-    assert(v and v[1] and v[1].rows[1]:IsShown() and v[1].rows[2]:IsShown() and v[1].report, "error list in the options")
+    assert(v and v[1] and v[1].rows[1]:IsShown() and v[1].rows[2]:IsShown(), "error list in the options")
+    -- the chosen error's text in the window beside the options
+    local panel = ns.Options.frame.previewPanel
+    local code = panel.pool.errorcode and panel.pool.errorcode[1]
+    assert(panel:IsShown() and code and code:IsShown() and code.report and code.report:find("boom", 1, true), "error text beside the options")
+    v[1].rows[2].scripts.OnClick(v[1].rows[2])
+    code = panel.pool.errorcode[1]
+    assert(code.report:find("attempt to index", 1, true), "picked error's text")
+    -- more than ten: pages to turn
+    for i = 1, 12 do pcall(E.handler, "Interface/AddOns/Many/A.lua:" .. i .. ": number " .. i) end
+    ns.Options:Render(true)
+    v = ns.Options.frame.pool.custom_errors
+    assert(v[1].next:IsShown() and v[1].rows[10]:IsShown(), "pages")
+    v[1].next.scripts.OnClick(v[1].next)
+    v = ns.Options.frame.pool.custom_errors
+    assert(E.page == 2 and v[1].rows[4]:IsShown() and not v[1].rows[5]:IsShown(), "second page: " .. E.page)
+    E.page, E.sel = 1, 2
     assert(E.IconOf("ForeverQoLPanel") == ns.Tex("logo") and E.IconOf(nil):find("QuestionMark"), "addon pictures")
-    local pretty = E.Pretty(list[2])
-    assert(pretty:find("|cffffd200:12:|r", 1, true) and pretty:find("XPBar.lua", 1, true) and not E.Report(list[2]):find("|cff", 1, true), "coloured text, plain copy")
+    local xp
+    for _, e in ipairs(ns.db.errors.list) do if e.msg:find("XPBar", 1, true) then xp = e end end
+    local pretty = E.Pretty(xp)
+    assert(pretty:find("|cffffd200:12:|r", 1, true) and pretty:find("XPBar.lua", 1, true) and not E.Report(xp):find("|cff", 1, true), "coloured text, plain copy")
     -- copy: the plain text selected in a box (the game refuses its clipboard to addons)
-    v[1].copy.scripts.OnClick(v[1].copy)
-    assert(v[1].edit:IsShown() and v[1].edit:GetText() == v[1].report, "text selected to copy")
+    code = panel.pool.errorcode[1]
+    code.copy.scripts.OnClick(code.copy)
+    assert(code.edit:IsShown() and code.edit:GetText() == code.report, "text selected to copy")
     -- switched off: nothing caught
     ns.db.errors.enabled = false
+    local before = #ns.db.errors.list
     pcall(E.handler, "Interface/AddOns/OtherThing/Main.lua:9: again")
-    assert(#ns.db.errors.list == 2 and #played == 1, "off: nothing caught")
+    assert(#ns.db.errors.list == before and #played == 1, "off: nothing caught")
     ns.db.errors.enabled = true
     E.Clear()
+    ns.Elements:HideErrorMark()
     ns.Warnings.PlaySound = realPS
 end
 -- combo points: a row at the target's plate, each point a bar over i-1..i fed with the plain value

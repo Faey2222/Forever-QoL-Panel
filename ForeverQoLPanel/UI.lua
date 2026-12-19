@@ -1534,7 +1534,10 @@ end
 -- The previews (nameplates, druid mana, action buttons, the emote wheel): made once, filled for a width. Shown in
 -- the preview window beside the options (see UI.PreviewPanel), in a page only where there is none.
 UI.PREVIEW_H = { nppreview = 120, manapreview = 96, buttonpreview = 96, emotepreview = 330, warnpreview = 130,
-    shotpreview = 0 }   -- a screenshot: as high as it comes out
+    shotpreview = 0, errorcode = 440 }
+-- a window wider than the previews' (the error text) and its own title
+UI.PREVIEW_W = { errorcode = 560 }
+UI.PREVIEW_TITLE = { errorcode = "ERR_CODE_TITLE" }   -- a screenshot: as high as it comes out
 local FILL = {}
 function FILL.nppreview(w, width)
     -- the plate at the size the game draws it now (as last seen, else its layout numbers)
@@ -1583,6 +1586,8 @@ function FILL.buttonpreview(w, width)
     if ns.ButtonState then ns.ButtonState:Preview(w) end
 end
 function MAKE.emotepreview(f) return ns.EmoteWheel.MakePreview(f.content) end
+function MAKE.errorcode(f) return ns.Errors.MakeCode(f.content) end
+function FILL.errorcode(w, width) ns.Errors.FillCode(w, width) end
 function MAKE.warnpreview(f) return ns.Warnings.MakePreview(f.content) end
 function FILL.warnpreview(w, width) ns.Warnings.FillPreview(w, width) end
 -- a screenshot of a window that only shows with a group (questing together, the radar): the picture as wide as the
@@ -1642,8 +1647,15 @@ function UI.ShowPreviews(owner, specs)
         pool.n = 0
     end
     if not specs or #specs == 0 then p:Hide() return end
-    p.title:SetText(L.NP_PREVIEW)
-    local width, y = PREVIEW_W - 28, 0
+    local pw, title = PREVIEW_W, "NP_PREVIEW"
+    for _, s in ipairs(specs) do
+        pw = math.max(pw, UI.PREVIEW_W[s.type] or 0)
+        title = UI.PREVIEW_TITLE[s.type] or title
+    end
+    p.title:SetText(L[title])
+    p:SetWidth(pw)
+    p.content:SetWidth(pw - 28)
+    local width, y = pw - 28, 0
     for _, s in ipairs(specs) do
         local h = UI.PREVIEW_H[s.type]
         local w = take(p, s.type, function() return MAKE[s.type](p) end)
@@ -1659,7 +1671,7 @@ function UI.ShowPreviews(owner, specs)
     p:ClearAllPoints()
     local sc, us = owner:GetEffectiveScale() or 1, UIParent:GetEffectiveScale() or 1
     local right, screen = (owner:GetRight() or 0) * sc, (UIParent:GetRight() or 0) * us
-    if right + (PREVIEW_W + 8) * sc <= screen or screen == 0 then
+    if right + (pw + 8) * sc <= screen or screen == 0 then
         p:SetPoint("TOPLEFT", owner, "TOPRIGHT", 8, 0)
     else
         p:SetPoint("TOPRIGHT", owner, "TOPLEFT", -8, 0)

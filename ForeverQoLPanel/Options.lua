@@ -545,6 +545,7 @@ local PAGES = {
             header(L.ERR_SEC_LIST2),
             { type = "note", label = all == 0 and L.ERR_COUNT_NONE or L.ERR_COUNT:format(all, ours) },
             { type = "custom", key = "errors", make = ns.Errors.MakeView, fill = ns.Errors.FillView },
+            all > 0 and { type = "errorcode" } or nil,
             buttons(L.ERR_CLEAR, nil, { { L.ERR_CLEAR_BTN, function() ns.Errors.Clear(); O:Render(true) end } }),
         }
     end },
