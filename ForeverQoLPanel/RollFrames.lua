@@ -18,7 +18,7 @@ F.COMBAT_LEFT = 15            -- hidden in combat: back with this many seconds l
 
 local NUM = { need = 1, greed = 2, pass = 0 }
 local SMALL = { need = "lootroll-icon-need", greed = "lootroll-icon-greed", transmog = "lootroll-icon-transmog",
-    pass = "lootroll-icon-pass", check = "lootroll-icon-checkmark", waiting = "lootroll-pendingdot" }
+    pass = "lootroll-icon-pass", check = "lootroll-icon-checkmark" }
 local BIG = { need = "lootroll-toast-icon-need", greed = "lootroll-toast-icon-greed", pass = "lootroll-toast-icon-pass",
     transmog = "lootroll-toast-icon-transmog" }
 local FILE = { need = "Interface\\Buttons\\UI-GroupLoot-Dice-Up", greed = "Interface\\Buttons\\UI-GroupLoot-Coin-Up",
@@ -510,7 +510,9 @@ F.Summary = summary
 
 local function fillRow(r, d, p)
     if p.kind == R.WAITING then
-        art(r.kind, SMALL.waiting, FILE.waiting)
+        -- still choosing: the game's question mark of a ready check
+        r.kind:SetTexture(FILE.waiting)
+        r.kind:SetTexCoord(0, 1, 0, 1)
         r.roll:SetText("")
     else
         art(r.kind, SMALL[p.kind] or SMALL.greed, FILE[p.kind] or FILE.greed)
@@ -518,7 +520,7 @@ local function fillRow(r, d, p)
         if p.roll == 100 then roll = "|cffffd100100|r" elseif p.roll == 1 then roll = "|cffff4433 1|r" end
         r.roll:SetText(roll)
     end
-    r.kind:SetDesaturated(p.kind == R.WAITING)
+    r.kind:SetDesaturated(false)
     classIcon(r.cls, p.class)
     local cr, cg, cb = ccolor(p.class)
     local name = p.name or "?"
