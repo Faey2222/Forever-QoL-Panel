@@ -2546,6 +2546,16 @@ for i = 1, #ns.Options.PAGES do
         ns.Mover:Toggle(false); assert(ns.Options.frame:IsShown(), "options not back after moving")
         -- our buttons cannot open Edit Mode: the options close and the way is told
         ns.Mover:Open(); assert(not ns.Options.frame:IsShown() and not ns.Mover.active, "Open did more than point the way")
+        -- our "Edit Mode" buttons: a secure button over them shows Edit Mode in the game's secure code
+        EditModeManagerFrame = CreateFrame("Frame", "EditModeManagerFrame", UIParent)
+        local eb = CreateFrame("Button", nil, UIParent)
+        eb.opensEditMode = true; eb.IsVisible = function() return true end; eb.GetTop = function() return 100 end; ns.Mover:CoverButton(eb)
+        ns.Mover:Cover(eb)
+        local op = ForeverQoLPanelEditModeOpener
+        assert(op and op:IsShown(), "no secure opener over the button")
+        assert(tostring(op:GetAttribute("_onclick")):find("em:Show()", 1, true), "opener does not show Edit Mode")
+        op.scripts.OnLeave(op); assert(not op:IsShown(), "opener stays after the mouse left")
+        EditModeManagerFrame = nil
         ns.Mail:Alts(); ns.FullName()
         -- removing a character that no longer exists
         local before = #ns.Characters()

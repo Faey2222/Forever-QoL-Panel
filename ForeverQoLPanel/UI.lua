@@ -2136,6 +2136,9 @@ function Window:Render(specs, onChange)
                     b:SetPoint("RIGHT", -bx, 0)
                     b:SetEnabled(on)
                     b:SetScript("OnClick", function() click(); def[2](); if onChange then onChange() end end)
+                    -- the buttons that open the game's Edit Mode get its secure button laid over them (Mover.lua)
+                    b.opensEditMode = def[2] == ns.Mover.OpenEdit
+                    if b.opensEditMode then ns.Mover:CoverButton(b) end
                     b:Show()
                     bx = bx + bw + 6
                 end

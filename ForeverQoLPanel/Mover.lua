@@ -5,8 +5,8 @@ local _, ns = ...
 -- it, onto the game's grid when that is shown and snapping is on. A picked box opens a small window of ours in the look
 -- of the game's settings window: reset the position, open our settings.
 -- Nothing of the game's Edit Mode is changed: our boxes only follow its opening and closing (script hooks, which run
--- after the game's code), so its own frames stay untouched. Our code cannot open Edit Mode itself (that would taint it,
--- and Forever has no command for it): the buttons in our options point the way instead.
+-- after the game's code), so its own frames stay untouched. Our buttons open Edit Mode through a secure button laid over
+-- them (M:Cover): the game's code then shows it, untainted. Opened by our code it would be tainted.
 local M = {}
 ns.Mover = M
 M.items = {}
@@ -335,8 +335,65 @@ function M:Toggle(on)
     end
 end
 
--- The buttons in our options: Edit Mode opens from the game menu only (our code opening it would taint it). The options
--- close and a line says the way.
+-- Opening Edit Mode from our buttons. Shown by our code, Edit Mode would be tainted (and the game's code in it would
+-- break on Forever's hidden values), so a secure button lies over each of our "Edit Mode" buttons while the mouse is on
+-- it (out of combat): its click shows Edit Mode in the game's secure code. The button below is only reached in combat.
+local opener, target
+local function makeOpener()
+    if opener then return opener end
+    local em = editMode()
+    if not em then return end
+    local ok, b = pcall(CreateFrame, "Button", "ForeverQoLPanelEditModeOpener", UIParent, "SecureHandlerClickTemplate")
+    if not ok or not b or not b.SetFrameRef then return end
+    b:SetFrameStrata("FULLSCREEN_DIALOG")
+    b:SetFrameLevel(100)
+    b:RegisterForClicks("LeftButtonUp")
+    b:SetFrameRef("em", em)
+    b:SetAttribute("_onclick", [=[
+        local em = self:GetFrameRef("em")
+        if em and not em:IsShown() then em:Show() end
+    ]=])
+    -- after the secure part: the wizard steps aside (the options do so when Edit Mode opens, see Toggle)
+    b:HookScript("OnClick", function()
+        if target then target:UnlockHighlight() end
+        if ns.Wizard and ns.Wizard.frame and ns.Wizard.frame:IsShown() and ns.Wizard.Finish then ns.Wizard:Finish() end
+        if not InCombatLockdown() then b:Hide() end
+    end)
+    b:SetScript("OnEnter", function() if target then target:LockHighlight() end end)
+    b:SetScript("OnLeave", function()
+        if target then target:UnlockHighlight() end
+        if not InCombatLockdown() then b:Hide() end
+    end)
+    b:Hide()
+    opener = b
+    return b
+end
+
+-- lay the secure button over one of ours (in UIParent's coordinates: it must not hang on a frame of ours)
+function M:Cover(btn)
+    if InCombatLockdown() or self.active or not btn:IsVisible() then return end
+    local b = makeOpener()
+    if not b then return end
+    local l, t = btn:GetLeft(), btn:GetTop()
+    if not (l and t) then return end
+    local s = btn:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    target = btn
+    b:ClearAllPoints()
+    b:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l * s, t * s)
+    b:SetSize(btn:GetWidth() * s, btn:GetHeight() * s)
+    b:Show()
+end
+
+-- a button of ours opens Edit Mode: it gets the secure button while pointed at (once per button)
+function M:CoverButton(btn)
+    if btn.editModeHooked then return end
+    btn.editModeHooked = true
+    btn:HookScript("OnEnter", function(self) if self.opensEditMode then M:Cover(self) end end)
+end
+
+-- what our "Edit Mode" buttons call: only reached without the secure button (in combat, or without Edit Mode)
+function M.OpenEdit() M:Open() end
+
 function M:Open()
     if self.active then return end
     if InCombatLockdown() then
@@ -360,5 +417,8 @@ ns.OnLogin(function()
     if em and type(em.SelectSystem) == "function" then
         hooksecurefunc(em, "SelectSystem", function() if M.selected then M:Select(nil, true) end end)
     end
-    ns.On("PLAYER_REGEN_DISABLED", function() if M.active then M:Toggle(false) end end)
+    ns.On("PLAYER_REGEN_DISABLED", function()
+        if M.active then M:Toggle(false) end
+        if opener then opener:Hide() end
+    end)
 end)
