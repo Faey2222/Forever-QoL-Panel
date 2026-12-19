@@ -92,21 +92,47 @@ end
 
 -- The boxes ----------------------------------------------------------------------------------------------------------
 
--- Edit Mode's art on a box of ours: its nine-slice layout with the highlight (blue) or selected (yellow) texture kit;
--- without it a flat box in those colours
+-- Edit Mode's art on a box of ours: the frame of its boxes (a nine-slice of the game's atlases, laid out as the game
+-- lays out its own; the game keeps that layout to itself), in orange so ours stand apart from the game's blue ones;
+-- picked, in the game's gold. Without the atlases a flat box in those colours.
+local LAYOUT = {
+    TopRightCorner = { atlas = "%s-NineSlice-Corner", mirrorLayout = true, x = 8, y = 8 },
+    TopLeftCorner = { atlas = "%s-NineSlice-Corner", mirrorLayout = true, x = -8, y = 8 },
+    BottomLeftCorner = { atlas = "%s-NineSlice-Corner", mirrorLayout = true, x = -8, y = -8 },
+    BottomRightCorner = { atlas = "%s-NineSlice-Corner", mirrorLayout = true, x = 8, y = -8 },
+    TopEdge = { atlas = "_%s-NineSlice-EdgeTop" },
+    BottomEdge = { atlas = "_%s-NineSlice-EdgeBottom" },
+    LeftEdge = { atlas = "!%s-NineSlice-EdgeLeft" },
+    RightEdge = { atlas = "!%s-NineSlice-EdgeRight" },
+    Center = { atlas = "%s-NineSlice-Center", x = -8, y = 8, x1 = 8, y1 = -8 },
+}
+M.LAYOUT = LAYOUT
+local ORANGE = { 1, 0.55, 0.1 }
+local HIGHLIGHT, SELECTED = "editmode-actionbar-highlight", "editmode-actionbar-selected"
+
 local function look(f, kit)
     if f.kit == kit then return end
     f.kit = kit
     local ok = false
-    if NineSliceUtil and NineSliceUtil.ApplyLayout and EditModeSystemSelectionLayout then
-        ok = pcall(NineSliceUtil.ApplyLayout, f, EditModeSystemSelectionLayout, kit)
+    if NineSliceUtil and NineSliceUtil.ApplyLayout then
+        ok = pcall(NineSliceUtil.ApplyLayout, f, LAYOUT, kit)
+    end
+    if ok then
+        -- the blue art tinted orange; the gold of a picked box stays as it is
+        local tint = kit == HIGHLIGHT
+        for name in pairs(LAYOUT) do
+            local piece = rawget(f, name)
+            if piece and piece.SetDesaturated then
+                piece:SetDesaturated(tint)
+                if tint then piece:SetVertexColor(ORANGE[1], ORANGE[2], ORANGE[3]) else piece:SetVertexColor(1, 1, 1) end
+            end
+        end
     end
     f.flat:SetShown(not ok)
     if not ok then
-        if kit:find("selected", 1, true) then f.flat:SetColorTexture(1, 0.82, 0, 0.3) else f.flat:SetColorTexture(0.25, 0.55, 1, 0.3) end
+        if kit == SELECTED then f.flat:SetColorTexture(1, 0.82, 0, 0.3) else f.flat:SetColorTexture(ORANGE[1], ORANGE[2], ORANGE[3], 0.3) end
     end
 end
-local HIGHLIGHT, SELECTED = "editmode-actionbar-highlight", "editmode-actionbar-selected"
 
 local function newFrame(parent)
     local ok, f = pcall(CreateFrame, "Frame", nil, parent, "NineSliceCodeTemplate")
