@@ -2525,6 +2525,7 @@ for i = 1, #ns.Options.PAGES do
         local function ovOf(f) for _, it in ipairs(ns.Mover.items) do if it.frame == f then return it.ov, it end end end
         local wov, wit = ovOf(ns.Warnings.frames.buffs)
         assert(wov and wov:IsShown(), "no Edit Mode box on the warnings")
+        assert(ns.Warnings.frames.buffs.strata == "MEDIUM", "warnings above the Edit Mode window")
         wov.scripts.OnMouseDown(wov)
         assert(ns.Mover.selected == wit and ForeverQoLPanelEditDialog:IsShown(), "picked box without its window")
         assert(ForeverQoLPanelEditDialog.buttons[1]:IsShown() and ForeverQoLPanelEditDialog.buttons[2]:IsShown(), "reset / settings missing")
@@ -2542,6 +2543,7 @@ for i = 1, #ns.Options.PAGES do
         local sx, sy = ns.Mover.SnapCenter(ns.Dock.xpHolder)
         ns.Mover:Toggle(false); assert(not ns.Mover.active and not ns.Warnings.moving, "move mode stuck")
         assert(not ForeverQoLPanelEditDialog:IsShown(), "window stays after Edit Mode")
+        assert(ns.Warnings.frames.buffs.strata == "DIALOG", "warnings not back on their level")
         ns.Options:Open(); ns.Mover:Toggle(true); assert(not ns.Options.frame:IsShown(), "options not hidden for moving")
         ns.Mover:Toggle(false); assert(ns.Options.frame:IsShown(), "options not back after moving")
         -- our buttons cannot open Edit Mode: the options close and the way is told

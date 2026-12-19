@@ -354,6 +354,17 @@ function M:Toggle(on)
         ns.Gameplay:SetLootMoving(self.active)
     end
     if ns.Radar and ns.Radar.SetMoving and (not self.active or ns.db.radar.enabled) then ns.Radar:SetMoving(self.active) end
+    -- below the game's Edit Mode window (DIALOG) meanwhile, on the level of the game's own boxes; back afterwards
+    for _, it in ipairs(self.items) do
+        local f = it.frame
+        if self.active then
+            it.strata = it.strata or f:GetFrameStrata()
+            f:SetFrameStrata("MEDIUM")
+        elseif it.strata then
+            f:SetFrameStrata(it.strata)
+            it.strata = nil
+        end
+    end
     self:ShowItems()
     if not self.active and self.reopenOptions then
         self.reopenOptions = false

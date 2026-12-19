@@ -11,6 +11,8 @@ function obj(kind)
     end })
 end
 MOCK_GetFrameLevel = function() return 1 end
+MOCK_SetFrameStrata = function(self, s) self.strata = s end
+MOCK_GetFrameStrata = function(self) return self.strata or "MEDIUM" end
 MOCK_CreateTexture = function() return obj("Texture") end
 -- like the game: a font string needs a font (template, font object or SetFont) before it takes text
 MOCK_CreateFontString = function(_, _, _, template) local o = obj("FontString"); o._font = template ~= nil; return o end
