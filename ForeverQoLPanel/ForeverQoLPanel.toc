@@ -24,6 +24,7 @@ ActionBar.lua
 ButtonState.lua
 Nameplates.lua
 ComboPlates.lua
+ThreatPlates.lua
 DruidMana.lua
 Gameplay.lua
 Mail.lua

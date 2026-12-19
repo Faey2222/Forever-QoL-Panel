@@ -707,7 +707,7 @@ local PAGES = {
             check(L.OPT_MM_BUTTON, L.OPT_MM_BUTTON_TIP, minimap, "show", { "noCollect" }),
         }
     end },
-    -- nameplates: quest marks and combo points, a tab each, both with the sample plate on top
+    -- nameplates: quest marks, combo points and threat, a tab each, both with the sample plate on top
     { group = "NAV_INTERFACE", icon = "Interface\\Icons\\Ability_Hunter_SniperShot", title = "SEC_NAMEPLATES", tabs = {
     { title = "SEC_NP_QUEST", master = { nameplates, "enabled", tip = "OPT_NP_TIP" }, build = function()
         local N = { "nameplates" }
@@ -737,6 +737,27 @@ local PAGES = {
             slider(L.OPT_NP_COMBO_GAP, nil, "comboGap", 0, 12, 1, " px", Cb, nameplates),
             slider(L.OPT_NP_X, L.OPT_NP_OFFSET_TIP, "comboX", -60, 60, 1, " px", Cb, nameplates),
             slider(L.OPT_NP_Y, L.OPT_NP_OFFSET_TIP, "comboY", -40, 40, 1, " px", Cb, nameplates),
+        }
+    end },
+    { title = "SEC_NP_THREAT", master = { nameplates, "threat", tip = "OPT_NP_THREAT_TIP" }, build = function()
+        local Th = { "npthreat" }
+        return {
+            { type = "nppreview" },
+            { type = "text", label = L.WZ_NPTHREAT_TEXT },
+            choice(L.OPT_NP_THREAT_NUMBER, L.OPT_NP_THREAT_NUMBER_TIP, nameplates, "threatNumber",
+                { { "pull", L.NP_THREAT_PULL }, { "raw", L.NP_THREAT_RAW } }, Th),
+            choice(L.OPT_NP_THREAT_COLORS, L.OPT_NP_THREAT_COLORS_TIP, nameplates, "threatColors",
+                { { "normal", L.NP_THREAT_NORMAL }, { "tank", L.NP_THREAT_TANK }, { "reversed", L.NP_THREAT_REVERSED } }, Th),
+            check(L.OPT_NP_THREAT_FILL, nil, nameplates, "threatFill", Th),
+            check(L.OPT_NP_THREAT_WARN, L.OPT_NP_THREAT_WARN_TIP, nameplates, "threatWarn", Th),
+            slider(L.OPT_NP_THREAT_WARNAT, nil, "threatWarnAt", 50, 100, 5, " %", { "npthreat", "npthreatwarn" }, nameplates, true),
+            check(L.OPT_NP_THREAT_GROUP, nil, nameplates, "threatGroup", Th),
+            header(L.SEC_LOOK),
+            choice(L.OPT_NP_POS, nil, nameplates, "threatPos", { { "below", L.NP_THREAT_BELOW }, { "above", L.NP_THREAT_ABOVE },
+                { "right", L.NP_THREAT_RIGHT }, { "left", L.NP_THREAT_LEFT } }, Th),
+            slider(L.OPT_NP_THREAT_SCALE, nil, "threatScale", 0.5, 2, 0.05, "x", Th, nameplates),
+            slider(L.OPT_NP_X, L.OPT_NP_OFFSET_TIP, "threatX", -60, 60, 1, " px", Th, nameplates),
+            slider(L.OPT_NP_Y, L.OPT_NP_OFFSET_TIP, "threatY", -40, 40, 1, " px", Th, nameplates),
         }
     end },
     } },

@@ -298,6 +298,13 @@ local PAGES = {
         { "choice", "OPT_NP_POS", np, "comboPos", { { "below", "NP_BELOW" }, { "above", "NP_ABOVE" } }, class = { ROGUE = true, DRUID = true } },
         { "button", "WZ_NP_OPEN", buttons = { { "WZ_NP_OPEN", function() ns.Wizard:Finish(); ns.Options:OpenPage("SEC_NAMEPLATES", 2) end } } },
     } },
+    { id = "npthreat", icon = "Interface\\Icons\\Ability_Warrior_Taunt", since = "2.2.0", title = "SEC_NP_THREAT", text = "WZ_NPTHREAT_TEXT", controls = {
+        { "check", "OPT_NP_THREAT", np, "threat" },
+        { "choice", "OPT_NP_THREAT_COLORS", np, "threatColors", { { "normal", "NP_THREAT_NORMAL" }, { "tank", "NP_THREAT_TANK" }, { "reversed", "NP_THREAT_REVERSED" } } },
+        { "check", "OPT_NP_THREAT_WARN", np, "threatWarn" },
+        { "check", "OPT_NP_THREAT_GROUP", np, "threatGroup" },
+        { "button", "WZ_NP_OPEN", buttons = { { "WZ_NP_OPEN", function() ns.Wizard:Finish(); ns.Options:OpenPage("SEC_NAMEPLATES", 3) end } } },
+    } },
     { id = "druidmana", icon = "Interface\\Icons\\Ability_Druid_CatForm", since = "2.2.0", title = "SEC_DRUIDMANA", text = "WZ_DM_TEXT", controls = {
         { "check", "OPT_DM", function() return ns.db.druidmana end, "enabled", class = "DRUID" },
         { "check", "OPT_DM_TEXT", function() return ns.db.druidmana end, "text", class = "DRUID" },

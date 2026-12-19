@@ -1088,12 +1088,12 @@ end
 do
     local idx
     for i, p in ipairs(ns.Options.PAGES) do if p.title == "SEC_NAMEPLATES" then idx = i end end
-    assert(idx and #ns.Options.PAGES[idx].tabs == 2, "nameplates page with tabs")
-    for tab = 1, 2 do
+    assert(idx and #ns.Options.PAGES[idx].tabs == 3, "nameplates page with tabs")
+    for tab = 1, 3 do
         ns.Options.tabOf = { [idx] = tab }
         ns.Options:Show(idx)
         local pv = ns.Options.frame.pool and ns.Options.frame.pool.nppreview
-        assert(pv and pv[1] and pv[1].mark and pv[1].combo, "nameplate preview on tab " .. tab)
+        assert(pv and pv[1] and pv[1].mark and pv[1].combo and pv[1].threat and pv[1].threat:IsShown(), "nameplate preview on tab " .. tab)
     end
     ns.Options:OpenPage("SEC_NAMEPLATES", 2)
     local di
@@ -1138,6 +1138,25 @@ do
     ns.Nameplates.shown, C_NamePlate.GetNamePlateForUnit = realShown, realNP
     UnitClass, GetComboPoints, UnitIsUnit, UnitCanAttack, UnitPowerType, UnitPowerMax = realClass, realGCP, realUIU, realUCA, realPT, realPM
     MOCK_SetValue = nil
+end
+-- threat: a box at each enemy's level box, the game's numbers handed on; hidden off the threat list
+do
+    local T, realUDTS, realNP = ns.ThreatPlates, UnitDetailedThreatSituation, C_NamePlate.GetNamePlateForUnit
+    local realUCA, realShown = UnitCanAttack, ns.Nameplates.shown
+    local plate, other = obj("Frame"), obj("Frame")
+    C_NamePlate.GetNamePlateForUnit = function(u) return u == "nameplate1" and plate or other end
+    UnitCanAttack = function() return true end
+    UnitDetailedThreatSituation = function(_, u) if u == "nameplate1" then return false, 2, 92, 105 end return nil, nil, nil, nil end
+    ns.Nameplates.shown = { nameplate1 = true, nameplate2 = true }
+    T:Update()
+    local box = T.boxes[plate]
+    assert(box and box:IsShown() and box.text:GetText() ~= "?", "threat box on the enemy")
+    assert(not (T.boxes[other] and T.boxes[other]:IsShown()), "no box off the threat list")
+    ns.db.nameplates.threatGroup = true
+    T:Update()
+    assert(not box:IsShown(), "only in a group")
+    ns.db.nameplates.threatGroup = false
+    UnitDetailedThreatSituation, C_NamePlate.GetNamePlateForUnit, UnitCanAttack, ns.Nameplates.shown = realUDTS, realNP, realUCA, realShown
 end
 -- druid mana: in Cat Form the frame art swaps to the one with a third slot, the bar fills it; grey below the cost
 do
@@ -2640,8 +2659,8 @@ for i = 1, #ns.Options.PAGES do
         assert(#ns.Wizard.pages == ns.Wizard.NEWS_MAX + 1 and ns.Wizard.more > 0, "update pages: " .. #ns.Wizard.pages)
         assert(ns.Wizard.pages[2].id == "rename" and ns.Wizard.pages[3].id == "procs", "important first: " .. ns.Wizard.pages[2].id)
         for i = 1, #ns.Wizard.pages do ns.Wizard:Jump(i) end
-        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 3 and ns.Wizard.pages[2].id == "npcombo" and ns.Wizard.pages[3].id == "druidmana", "news pages: " .. #ns.Wizard.pages)
-        ns.Wizard:Jump(2); ns.Wizard:Jump(3)
+        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 4 and ns.Wizard.pages[2].id == "npcombo" and ns.Wizard.pages[3].id == "npthreat" and ns.Wizard.pages[4].id == "druidmana", "news pages: " .. #ns.Wizard.pages)
+        ns.Wizard:Jump(2); ns.Wizard:Jump(3); ns.Wizard:Jump(4)
         -- the pages of 1.8.7 (seen coming from 1.8.6)
         ns.Wizard.NEWS_MAX = 50
         ForeverQoLPanelDB.wizard = "1.8.6"; ns.Wizard:Open(false)

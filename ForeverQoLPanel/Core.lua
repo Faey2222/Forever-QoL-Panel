@@ -343,7 +343,11 @@ ns.defaults = {
     -- nameplates (Nameplates.lua: quest marks; ComboPlates.lua: combo points of rogues and druids in Cat Form)
     nameplates = { enabled = true, position = "left", progress = true, size = 20, x = 0, y = 0,
         combo = true, comboStyle = "rogue", comboPos = "below", comboSize = 14, comboGap = 2, comboX = 0, comboY = 0,
-        comboOthers = true },
+        comboOthers = true,
+        -- threat (ThreatPlates.lua): pos below / above / right of the level box, left of the bar; number pull / raw;
+        -- colors normal / tank (reversed while your role is tank) / reversed
+        threat = true, threatPos = "below", threatScale = 1, threatX = 0, threatY = 0, threatNumber = "pull",
+        threatColors = "tank", threatFill = true, threatWarn = true, threatWarnAt = 80, threatGroup = false },
     -- druid mana in Cat and Bear Form (DruidMana.lua): number, cost line, low colour below the shift cost
     druidmana = { enabled = true, text = true, marker = true, low = true, lowColor = { 0.55, 0.6, 0.75 } },
     warnings = { enabled = true, classBuffs = true, food = true, weapon = true, expiring = true, sound = false,
@@ -518,6 +522,7 @@ function ns.Refresh()
     if ns.CastBar then ns.CastBar:Refresh() end
     -- nameplate extras and the druid mana bar follow the options at once
     if ns.Nameplates and ns.Nameplates.UpdateAll then ns.Nameplates:UpdateAll() end
+    if ns.ThreatPlates then ns.Debug.Call("ThreatPlates", ns.ThreatPlates.Update, ns.ThreatPlates) end
     if ns.ComboPlates and ns.ComboPlates.ForClass() then ns.Debug.Call("ComboPlates", ns.ComboPlates.Update, ns.ComboPlates) end
     if ns.DruidMana and ns.DruidMana.IsDruid() then ns.Debug.Call("DruidMana", ns.DruidMana.Update, ns.DruidMana) end
     if ns.MinimapShape then ns.MinimapShape:Apply() end
