@@ -19,7 +19,27 @@ end
 local OPENERS = {
     map = { "MiniMapWorldMapButton", "WorldMapMicroButton", "QuestLogMicroButton" },
     quests = { "QuestLogMicroButton", "MiniMapWorldMapButton", "WorldMapMicroButton" },
+    character = { "CharacterMicroButton" },
 }
+
+-- the character window on its currency tab: the micro button, then the tab named like the currencies (looked up, the
+-- tab's number differs between game versions)
+function ns.CurrencyMacro()
+    local base = ns.OpenerMacro("character")
+    if not base then return end
+    local names = {}
+    for _, g in ipairs({ "CURRENCY", "TOKENS" }) do
+        local v = rawget(_G, g)
+        if type(v) == "string" then names[v] = true end
+    end
+    for i = 1, 8 do
+        local tab = rawget(_G, "CharacterFrameTab" .. i)
+        if type(tab) == "table" and tab.GetText and tab:IsShown() then
+            local ok, text = pcall(tab.GetText, tab)
+            if ok and type(text) == "string" and names[text] then return base .. "\n/click CharacterFrameTab" .. i end
+        end
+    end
+end
 function ns.OpenerMacro(kind)
     for _, name in ipairs(OPENERS[kind] or {}) do
         local b = rawget(_G, name)

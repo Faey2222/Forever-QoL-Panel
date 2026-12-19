@@ -429,6 +429,12 @@ local function durability()
     return lowest, items
 end
 
+-- the character window opens through the secure cover on the cell (see E.COVERS): opened by addon code it is tainted,
+-- and the game's own code then breaks on its hidden values. Without the cover (in combat) only a hint.
+local function characterHint()
+    print("|cffffd100" .. ns.title .. "|r: " .. L.CHAR_USE_KEY)
+end
+
 def("durability", {
     icon = "Interface\\Icons\\Trade_BlackSmithing",
     flash = true,
@@ -446,7 +452,7 @@ def("durability", {
         for _, e in ipairs(items) do tt:AddDoubleLine(e[1] or "?", fmt("%d %%", floor(e[2] * 100 + 0.5)), 1, 1, 1, 1, 1, 1) end
         hint(tt, L.CLICK_CHARACTER)
     end,
-    click = function() if ToggleCharacter then ToggleCharacter("PaperDollFrame") end end,
+    click = characterHint,
 })
 
 -- Currencies ------------------------------------------------------------------------
@@ -469,7 +475,7 @@ local function currencyTip(tt, id, title)
     hint(tt, L.CLICK_CURRENCY)
 end
 
-local function openCurrency() if ToggleCharacter then pcall(ToggleCharacter, "TokenFrame") end end
+local openCurrency = characterHint
 
 def("honor", {
     icon = function()
@@ -1114,6 +1120,9 @@ E.COVERS = {
     hearth = function() return "/use item:" .. HEARTHSTONE end,
     zone = function() return ns.OpenerMacro("map") end,
     coords = function() return ns.OpenerMacro("map") end,
+    durability = function() return ns.OpenerMacro("character") end,
+    honor = function() return ns.CurrencyMacro() end,
+    favor = function() return ns.CurrencyMacro() end,
 }
 
 function E:CreateCover(key)

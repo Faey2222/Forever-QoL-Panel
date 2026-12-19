@@ -22,5 +22,6 @@
 #### Fixed
 - Switching the colour scheme now shows at once (it took a second switch)
 - In a group mostly using the addon, Blizzard's quest tracker is now hidden instead of folded up. Folding it from addon code made the game's objective tracker and Edit Mode run into "Auras cannot be accessed when secret" warnings
+- A click on durability, honour or favour in the panel opened the character window from addon code, and the game's own code in it then failed on a hidden value. It now opens through the game's own button (in combat: its key)
 
 Ideas, wishes or bugs? Let us know on CurseForge, GitHub or at www.readycheck.org.

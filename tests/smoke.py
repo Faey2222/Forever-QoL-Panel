@@ -589,6 +589,22 @@ do
     MiniMapWorldMapButton = CreateFrame("Button", "MiniMapWorldMapButton", UIParent)
     ns.Elements:PlaceHearthButton()
     assert(ns.Elements.covers.zone and ns.Elements.covers.zone:GetAttribute("macrotext1") == "/click MiniMapWorldMapButton", "map cover")
+    -- the character window too (durability, currencies): the micro button, and the currency tab found by its name
+    CharacterMicroButton = CreateFrame("Button", "CharacterMicroButton", UIParent)
+    CharacterFrameTab3 = CreateFrame("Button", "CharacterFrameTab3", UIParent)
+    CharacterFrameTab3:SetText(CURRENCY or "Currency"); CURRENCY = CURRENCY or "Currency"
+    ns.Elements:PlaceHearthButton()
+    assert(ns.Elements.covers.durability and ns.Elements.covers.durability:GetAttribute("macrotext1") == "/click CharacterMicroButton", "durability cover")
+    assert(ns.CurrencyMacro() == "/click CharacterMicroButton\\n/click CharacterFrameTab3", "currency macro: " .. tostring(ns.CurrencyMacro()))
+    -- a click the cover did not catch opens nothing by addon code
+    local toggled = false
+    local realTC = ToggleCharacter
+    ToggleCharacter = function() toggled = true end
+    ns.Elements.defs.durability.click(UIParent, "LeftButton")
+    ns.Elements.defs.honor.click(UIParent, "LeftButton")
+    assert(not toggled, "addon code opened the character window")
+    ToggleCharacter = realTC
+    CharacterMicroButton, CharacterFrameTab3 = nil, nil
     -- no "/run" in any secure macro: it counts as addon code and taints what it opens
     for _, b in pairs(ns.Elements.covers) do assert(not tostring(b:GetAttribute("macrotext1")):find("/run", 1, true), "a cover runs Lua") end
     MiniMapWorldMapButton, QuestLogMicroButton = nil, nil
