@@ -1026,7 +1026,7 @@ function W:Update()
     if self.moving or self.previewing then return end
     local d = db()
     local quiet = not d.enabled or (InCombatLockdown() and not d.combat) or UnitIsDeadOrGhost("player")
-        or UnitOnTaxi("player") or (IsMounted and IsMounted() and not InCombatLockdown())
+        or UnitOnTaxi("player")
         or (d.hideWithWindows and windowOpen())
     if quiet then return self:Show({}) end
     local list = self:Check()

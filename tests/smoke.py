@@ -706,17 +706,19 @@ do
     ForeverQoLPanelDB.together.xpSeparate = true; ns.GroupXP:Update()
     assert(ForeverQoLPanelGroupXP:IsShown() and not ForeverQoLPanelTogether.xp:IsShown(), "group XP in its own window")
     ForeverQoLPanelDB.together.xpSeparate = false; ns.GroupXP:Update()
-    -- most of the group uses the addon (you and the partner of two): Blizzard's tracker folds up, and back afterwards
-    local trk = { c = false }
-    trk.IsCollapsed = function(self) return self.c end
-    trk.SetCollapsed = function(self, on) self.c = on end
+    -- most of the group uses the addon (you and the partner of two): Blizzard's tracker goes invisible (never folded
+    -- by addon code: that taints it), with a click catcher over it; visible again afterwards
+    local trk = obj("Frame")
+    trk.SetCollapsed = function() error("the tracker must not be folded by the addon") end
+    MOCK_SetAlpha = function(self, a) self._alpha = a end
+    MOCK_GetAlpha = function(self) return self._alpha or 1 end
     ObjectiveTrackerFrame = trk
     T:CheckTracker()
-    assert(trk.c == true, "tracker not folded")
+    assert(trk._alpha == 0 and T.trackerMinimized, "tracker not made invisible")
     ForeverQoLPanelDB.together.minimizeTracker = false; T:CheckTracker()
-    assert(trk.c == false, "tracker not unfolded")
+    assert(trk._alpha == 1 and not T.trackerMinimized, "tracker not visible again")
     ForeverQoLPanelDB.together.minimizeTracker = true
-    ObjectiveTrackerFrame = nil
+    ObjectiveTrackerFrame, MOCK_SetAlpha, MOCK_GetAlpha = nil, nil, nil
     -- a test quest from someone's development copy is never taken for a real one
     ns.Comm:Received("FQP", "P|900004", "PARTY", "Partner")
     ns.Comm:Received("FQP", "A|900005,-900006", "PARTY", "Partner")

@@ -2403,18 +2403,56 @@ function T:PlaceAsTracker(f)
         extra = self.trackExtra })
 end
 
--- Blizzard's objectives made invisible while our window stands in their place (not hidden: they hold protected
--- buttons, hiding them could be blocked in a fight); visible again as soon as it is not so
-function T:FadeTracker(on)
+-- Blizzard's objectives made invisible while our window stands in their place, or while most of the group uses the
+-- addon (minimizeTracker). Only their alpha is touched: hiding them could be blocked in a fight (protected buttons),
+-- and folding them from addon code taints the tracker's state, so the game's own code then trips over secret auras
+-- (objective tracker, Edit Mode). While they are invisible but not covered by our window, a click catcher lies over
+-- them, so no invisible line can be clicked.
+local catcher
+local placeCatcher
+function placeCatcher(t)
+    if not catcher then
+        catcher = CreateFrame("Frame", nil, UIParent)
+        catcher:SetFrameStrata("MEDIUM")
+        catcher:EnableMouse(true)
+        catcher:Hide()
+        -- the tracker grows and shrinks with its quests: its place is read again every second
+        local acc = 0
+        catcher:SetScript("OnUpdate", function(c, el)
+            acc = acc + el
+            if acc < 1 then return end
+            acc = 0
+            local tr = blizzTracker()
+            if tr then placeCatcher(tr) else c:Hide() end
+        end)
+    end
+    local l, top, w, h = t:GetLeft(), t:GetTop(), t:GetWidth(), t:GetHeight()
+    if not (l and top and w and h) or ns.Secret(l) or ns.Secret(h) then catcher:Hide() return end
+    local k = (t:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)
+    catcher:ClearAllPoints()
+    catcher:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l * k, top * k)
+    catcher:SetSize(w * k, h * k)
+    catcher:Show()
+end
+
+function T:ApplyTrackerAlpha()
     local t = blizzTracker()
     if not t then return end
-    if on then
-        if not self.trackerFaded then self.trackerFaded = true end
+    local off = self.trackerFaded or self.trackerMinimized
+    if off then
         if t:GetAlpha() ~= 0 then t:SetAlpha(0) end
-    elseif self.trackerFaded then
-        self.trackerFaded = nil
-        t:SetAlpha(1)
+        if self.trackerMinimized and not self.trackerFaded then placeCatcher(t) elseif catcher then catcher:Hide() end
+    else
+        if t:GetAlpha() ~= 1 then t:SetAlpha(1) end
+        if catcher then catcher:Hide() end
     end
+end
+
+function T:FadeTracker(on)
+    if on then self.trackerFaded = true
+    elseif self.trackerFaded then self.trackerFaded = nil
+    else return end
+    self:ApplyTrackerAlpha()
 end
 
 -- The look of the game's tracker: read from its own text where it shows a quest (title font, objective font and
@@ -3002,37 +3040,17 @@ end
 
 local function tracker() return rawget(_G, "ObjectiveTrackerFrame") end
 
-local function collapsed(t)
-    if t.IsCollapsed then local ok, v = pcall(t.IsCollapsed, t); if ok then return v and true or false end end
-    return t.collapsed and true or false
-end
-
-local function setCollapsed(t, on)
-    if t.SetCollapsed then return pcall(t.SetCollapsed, t, on) end
-    local btn = t.Header and t.Header.MinimizeButton or (t.HeaderMenu and t.HeaderMenu.MinimizeButton)
-    if btn and btn.Click and collapsed(t) ~= on then return pcall(btn.Click, btn) end
-    if on and ObjectiveTracker_Collapse then return pcall(ObjectiveTracker_Collapse) end
-    if not on and ObjectiveTracker_Expand then return pcall(ObjectiveTracker_Expand) end
-end
-
 function T:CheckTracker()
     local d = db()
     local users, n = self:AddonShare()
     local want = d.enabled and d.minimizeTracker and not self.AsTracker() and self.InGroup() and not self.testing and n > 1 and users * 2 > n
-    if InCombatLockdown and InCombatLockdown() then self.trackerPending = true return end
-    self.trackerPending = false
-    local t = tracker()
-    local qw = rawget(_G, "QuestWatchFrame")
-    if want and not self.folded then
-        if t then
-            if not collapsed(t) then setCollapsed(t, true); self.folded = "tracker" end
-        elseif qw and qw:IsShown() then
-            qw:Hide(); self.folded = "watch"
-        end
-    elseif not want and self.folded then
-        if self.folded == "tracker" and t and collapsed(t) then setCollapsed(t, false) end
-        if self.folded == "watch" and qw then qw:Show() end
-        self.folded = nil
+    self.trackerMinimized = want or nil
+    self:ApplyTrackerAlpha()
+    -- the old quest watch of classic clients has no protected parts: hidden as before
+    local qw = not tracker() and rawget(_G, "QuestWatchFrame")
+    if qw and not (InCombatLockdown and InCombatLockdown()) then
+        if want and qw:IsShown() then qw:Hide(); self.folded = "watch"
+        elseif not want and self.folded == "watch" then qw:Show(); self.folded = nil end
     end
 end
 

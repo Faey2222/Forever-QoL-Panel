@@ -222,19 +222,20 @@ local function noteSize(plate)
     N.sizeNoted = true
 end
 
--- the preview's plate size: as last seen on a real plate (in the options' own scale), else the game's plate layout
+-- the preview's plate: its size in the plate's own units and the scale it is drawn at, relative to the options
+-- (scale: theirs). As last seen on a real plate, else the game's plate layout at the options' scale. Everything on
+-- the preview plate (quest mark, combo points, threat box) then has the proportions it has on a real plate.
 function N.PreviewSize(scale)
     local s = db().seen
     if type(s) == "table" and s.w and s.scale and scale and scale > 0 then
-        local k = s.scale / scale
-        return s.w * k, s.h * k, s.lw * k, s.lh * k
+        return s.w, s.h, s.lw, s.lh, s.scale / scale
     end
     local o = type(NamePlateSetupOptions) == "table" and NamePlateSetupOptions or {}
     local hs = type(o.horizontalScale) == "number" and o.horizontalScale or 1
     local vs = type(o.verticalScale) == "number" and o.verticalScale or 1
     local h = type(o.healthBarHeight) == "number" and o.healthBarHeight or 13 * vs
     local lw = type(o.playerLevelDiffWidth) == "number" and o.playerLevelDiffWidth or 28 * hs
-    return 130 * hs, h, lw, h + 5
+    return 130 * hs, h, lw, h + 5, 1
 end
 
 function N:Update(unit)

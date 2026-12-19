@@ -6,4 +6,10 @@
 - **Threat on nameplates:** your threat on every enemy as a percentage, in a box in the look of the plate's level box. 100% is where you pull the enemy (or the raw number). Its rim takes the game's threat colour, reversed for tanks; the box fills as threat rises and pulses from a threshold you choose. Also in combat, where the game hides threat values from addons
 - **Nameplates in one place:** quest markers, combo points and threat now share the Nameplates page, a tab each, with a preview of a sample enemy plate showing what you set. The druid mana page has a preview as well
 
+#### Changed
+- Notices (consumables, buffs and the like) now also show while you are mounted
+
+#### Fixed
+- In a group mostly using the addon, Blizzard's quest tracker is now hidden instead of folded up. Folding it from addon code made the game's objective tracker and Edit Mode run into "Auras cannot be accessed when secret" warnings
+
 Ideas, wishes or bugs? Let us know on CurseForge, GitHub or at www.readycheck.org.

@@ -1523,18 +1523,20 @@ function Window:Render(specs, onChange)
             w:SetSize(width, 120)
             w:SetPoint("TOPLEFT", 0, -y)
             -- the plate at the size the game draws it now (as last seen, else its layout numbers)
-            local pw, ph, lw, lh = ns.Nameplates.PreviewSize(w:GetEffectiveScale())
-            pw, ph = math.min(pw, width - 160), math.max(6, ph)
+            local pw, ph, lw, lh, k = ns.Nameplates.PreviewSize(w:GetEffectiveScale())
+            -- the whole sample plate at the real plates' scale, so its extras keep their real proportions
+            k = math.max(0.5, math.min(k, (width - 140) / (pw + lw + 40), 100 / (ph + 70)))
+            w.plate:SetScale(k)
             w.plate:SetSize(pw, ph)
             w.level:SetSize(lw, lh)
-            local fh = math.max(8, math.min(16, ph * 0.7))
+            local fh = math.max(6, ph * 0.7)
             for _, fs in ipairs({ w.name, w.pct }) do if fs.SetTextHeight then fs:SetTextHeight(fh) end end
-            if w.level.text.SetTextHeight then w.level.text:SetTextHeight(math.max(8, math.min(14, lh * 0.45))) end
+            if w.level.text.SetTextHeight then w.level.text:SetTextHeight(math.max(6, lh * 0.45)) end
             w.frameArt:ClearAllPoints()
             w.frameArt:SetPoint("TOPLEFT", w.bar, "TOPLEFT", -2 * ph / 13, 3 * ph / 13)
             w.frameArt:SetPoint("BOTTOMRIGHT", w.bar, "BOTTOMRIGHT", 6 * ph / 13, -6 * ph / 13)
             w.plate:ClearAllPoints()
-            w.plate:SetPoint("CENTER", w, "CENTER", -(lw + 6) / 2, 4)
+            w.plate:SetPoint("CENTER", w, "CENTER", -(lw + 6) / 2, 4 / k)
             w.name:SetText(L.NP_PREVIEW_NAME)
             w.label:SetText(L.NP_PREVIEW)
             local NP, CP = ns.Nameplates, ns.ComboPlates
