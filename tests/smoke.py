@@ -1209,6 +1209,26 @@ do
     assert(not E:IsOpen(), "wheel while off")
     ForeverQoLPanelDB.emotes.enabled = true
     assert(BINDING_NAME_FOREVERQOLPANEL_EMOTES, "binding name")
+    -- a mouse button as the key (Ctrl + middle button): the capture takes it, its release in the open wheel chooses
+    local bound
+    local realSB, realGBK = SetBinding, GetBindingKey
+    local realAlt, realCtrl, realShift = IsAltKeyDown, IsControlKeyDown, IsShiftKeyDown
+    SetBinding = function(key, action) if action then bound = key end end
+    IsAltKeyDown, IsShiftKeyDown = function() return false end, function() return false end
+    IsControlKeyDown = function() return true end
+    E:CaptureBinding()
+    ns.Radar.capture.scripts.OnMouseDown(ns.Radar.capture, "MiddleButton")
+    assert(bound == "CTRL-BUTTON3", "mouse button not captured: " .. tostring(bound))
+    IsAltKeyDown, IsControlKeyDown, IsShiftKeyDown = realAlt, realCtrl, realShift
+    GetBindingKey = function(action) if action == E.BINDING then return "CTRL-BUTTON3" end end
+    cx, cy = 500, 400
+    now = now + 1
+    ForeverQoLPanel_EmoteWheel("down")
+    cx, cy = 500, 500
+    now = now + 0.5
+    E.catcher.scripts.OnMouseUp(E.catcher, "MiddleButton")
+    assert(not E:IsOpen() and done[#done] == "HELLO", "release of the mouse button did not choose")
+    SetBinding, GetBindingKey = realSB, realGBK
     GetCursorPosition, C_ChatInfo, GetTime = realGCP, realCI, realTime
 end
 -- druid mana: in Cat Form the frame art swaps to the one with a third slot, the bar fills it; grey below the cost

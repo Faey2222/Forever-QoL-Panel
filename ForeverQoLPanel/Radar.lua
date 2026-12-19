@@ -912,7 +912,11 @@ function R:CaptureBinding(kind, done)
     end)
 end
 
--- the next key pressed (with Shift / Ctrl / Alt) handed to onKey as "ALT-CTRL-SHIFT-KEY"; Esc cancels
+-- the frame's mouse buttons as the key bindings name them (left and right stay for clicking: not bound)
+R.MOUSE_KEYS = { MiddleButton = "BUTTON3", Button4 = "BUTTON4", Button5 = "BUTTON5" }
+
+-- the next key or mouse button (middle, 4, 5, the wheel) pressed with Shift / Ctrl / Alt, handed to onKey as
+-- "ALT-CTRL-SHIFT-KEY"; Esc cancels
 function R:CaptureKey(onKey)
     if InCombatLockdown() then return end
     local c = self.capture
@@ -937,6 +941,18 @@ function R:CaptureKey(onKey)
         if key == "ESCAPE" then return end
         local combo = (IsAltKeyDown() and "ALT-" or "") .. (IsControlKeyDown() and "CTRL-" or "") .. (IsShiftKeyDown() and "SHIFT-" or "") .. key
         onKey(combo)
+    end)
+    local function mods() return (IsAltKeyDown() and "ALT-" or "") .. (IsControlKeyDown() and "CTRL-" or "") .. (IsShiftKeyDown() and "SHIFT-" or "") end
+    c:SetScript("OnMouseDown", function(frame, button)
+        local key = R.MOUSE_KEYS[button]
+        if not key then return end
+        frame:Hide()
+        onKey(mods() .. key)
+    end)
+    if c.EnableMouseWheel then c:EnableMouseWheel(true) end
+    c:SetScript("OnMouseWheel", function(frame, delta)
+        frame:Hide()
+        onKey(mods() .. (delta > 0 and "MOUSEWHEELUP" or "MOUSEWHEELDOWN"))
     end)
     c:Show()
 end

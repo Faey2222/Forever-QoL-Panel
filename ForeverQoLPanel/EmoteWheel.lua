@@ -168,6 +168,10 @@ function E:Frame()
     c:SetScript("OnMouseDown", function(_, button)
         if button == "RightButton" then E:Close() else E:Commit() end
     end)
+    -- a mouse button as the key: while the wheel is open its release lands here, not at the key binding
+    c:SetScript("OnMouseUp", function(_, button)
+        if E.byKey and E.KeyButtons()[button] then E:Key("up") end
+    end)
     c:SetScript("OnHide", function() E.hovered, E.byKey = 0, false end)
     self.catcher = c
     return c
@@ -297,6 +301,17 @@ function E:Tick(elapsed)
         local lit = 0.8 + 0.2 * s.sel
         s.label:SetTextColor(lit, lit, lit)
     end
+end
+
+-- the mouse buttons the wheel's key is bound to (frame names: "MiddleButton", "Button4", ...)
+local FRAME_BUTTON = { BUTTON1 = "LeftButton", BUTTON2 = "RightButton", BUTTON3 = "MiddleButton", BUTTON4 = "Button4", BUTTON5 = "Button5" }
+function E.KeyButtons()
+    local out = {}
+    for _, key in ipairs({ GetBindingKey and GetBindingKey(E.BINDING) }) do
+        local b = type(key) == "string" and FRAME_BUTTON[key:match("([^%-]+)$")]
+        if b then out[b] = true end
+    end
+    return out
 end
 
 function E:IsOpen() return self.catcher and self.catcher:IsShown() or false end
