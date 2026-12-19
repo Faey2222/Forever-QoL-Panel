@@ -10,7 +10,7 @@ local R = ns.Rolls
 local function db() return ns.db.rolls end
 local function L() return ns.L end
 
-F.W, F.H = 280, 68            -- the modern window
+F.W, F.H = 277, 67            -- the modern window: the game's own size and art
 F.CW, F.CH = 252, 86          -- the classic one
 F.LIST_W, F.ROW, F.LINE, F.ROWS, F.GAP = 264, 16, 22, 5, 8
 F.LEAVE = 0.5                 -- seconds a finished roll takes to fade out
@@ -25,6 +25,7 @@ local FILE = { need = "Interface\\Buttons\\UI-GroupLoot-Dice-Up", greed = "Inter
     transmog = "Interface\\Buttons\\UI-GroupLoot-Coin-Up", pass = "Interface\\Buttons\\UI-GroupLoot-Pass-Up",
     check = "Interface\\RaidFrame\\ReadyCheck-Ready", waiting = "Interface\\RaidFrame\\ReadyCheck-Waiting" }
 local WHITE = "Interface\\Buttons\\WHITE8x8"
+local TOAST = "Interface\\LootFrame\\LootToast"
 local CLASSES = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
 
 local function hasAtlas(name) return C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(name) and true or false end
@@ -264,9 +265,16 @@ function F.NewCard(parent)
     w:SetSize(F.W, F.H)
     w:SetPoint("TOPLEFT")
     c.win = w
+    -- the game's roll window: its toast background, and the border in the item's quality colour
     w.plate = w:CreateTexture(nil, "BACKGROUND", nil, 1)
-    w.plate:SetPoint("TOPLEFT", 1, -1)
-    w.plate:SetPoint("BOTTOMRIGHT", -1, 1)
+    w.plate:SetAllPoints()
+    w.plate:SetTexture(TOAST)
+    w.plate:SetTexCoord(0.28222656, 0.55273438, 0.30859375, 0.57031250)
+    w.edge = w:CreateTexture(nil, "BORDER")
+    w.edge:SetTexture(TOAST)
+    w.edge:SetTexCoord(0.00097656, 0.28027344, 0.43750000, 0.73437500)
+    w.edge:SetSize(286, 76)
+    w.edge:SetPoint("CENTER")
     w.dragon = w:CreateTexture(nil, "OVERLAY")
     w.dragon:SetTexture("Interface\\DialogFrame\\UI-DialogBox-Gold-Dragon")
     w.dragon:SetSize(100, 100)
@@ -283,16 +291,15 @@ function F.NewCard(parent)
     w.glow:SetAlpha(0)
 
     local icon = CreateFrame("Button", nil, w)
-    icon:SetSize(38, 38)
+    icon:SetSize(34, 34)
     c.icon = icon
     icon.tex = icon:CreateTexture(nil, "ARTWORK")
     icon.tex:SetAllPoints()
-    icon.tex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     icon.border = icon:CreateTexture(nil, "OVERLAY")
-    icon.border:SetPoint("TOPLEFT", -5, 5)
-    icon.border:SetPoint("BOTTOMRIGHT", 5, -5)
+    icon.border:SetSize(42, 42)
+    icon.border:SetPoint("CENTER", 0, -2)
     icon.count = icon:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
-    icon.count:SetPoint("BOTTOMRIGHT", -1, 1)
+    icon.count:SetPoint("BOTTOMRIGHT", -5, 0)
     icon:SetScript("OnEnter", function(self)
         local d = c.drop
         if not d then return end
@@ -314,23 +321,35 @@ function F.NewCard(parent)
     w.info:SetJustifyH("LEFT")
     c.buttons = { need = bigButton(c, "need"), greed = bigButton(c, "greed"), pass = bigButton(c, "pass") }
     w.pick = w:CreateTexture(nil, "ARTWORK")
-    w.pick:SetSize(30, 30)
+    w.pick:SetSize(32, 32)
+    -- the timer as the game draws it: a thin yellow bar on black
     w.bar = CreateFrame("StatusBar", nil, w)
     w.bar:SetMinMaxValues(0, 1)
-    if hasAtlas("lootroll-timer-fill") then
-        w.bar:SetStatusBarTexture(WHITE)
-        local fill = w.bar:GetStatusBarTexture()
-        if fill then fill:SetAtlas("lootroll-timer-fill") end
-    else
-        w.bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
-        w.bar:SetStatusBarColor(1, 0.82, 0)
-    end
+    w.bar:SetStatusBarTexture("Interface\\PaperDollInfoFrame\\UI-Character-Skills-Bar")
+    w.bar:SetStatusBarColor(1, 1, 0)
     w.bar.bg = w.bar:CreateTexture(nil, "BACKGROUND")
     w.bar.bg:SetAllPoints()
-    art(w.bar.bg, "lootroll-timer-background", WHITE)
+    w.bar.bg:SetColorTexture(0, 0, 0)
     w.bar.edge = w.bar:CreateTexture(nil, "OVERLAY")
-    w.bar.edge:SetAllPoints()
-    art(w.bar.edge, "lootroll-timer-border", WHITE)
+    w.bar.edge:SetTexture("Interface\\PaperDollInfoFrame\\UI-Character-Skills-BarBorder")
+    w.bar.edge:SetPoint("TOP", w.bar, "TOP", 0, 5)
+    -- your roll: the dice tumble, then your number (green when it leads, red when not)
+    local dice = CreateFrame("Frame", nil, w)
+    dice:SetSize(128, 128)
+    dice:SetPoint("CENTER", w, "RIGHT", -52, 0)
+    dice:SetFrameLevel(w:GetFrameLevel() + 8)
+    dice.roll = dice:CreateTexture(nil, "ARTWORK")
+    dice.roll:SetSize(58, 74)
+    dice.roll:SetPoint("CENTER")
+    dice.glow = dice:CreateTexture(nil, "ARTWORK", nil, 1)
+    dice.glow:SetSize(70, 76)
+    dice.glow:SetPoint("CENTER", 13, -13)
+    dice.glow:SetBlendMode("ADD")
+    dice.num = dice:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+    if dice.num.SetFont then pcall(dice.num.SetFont, dice.num, STANDARD_TEXT_FONT, 26, "OUTLINE") end
+    dice.num:SetPoint("CENTER", 13, -13)
+    dice:Hide()
+    c.dice = dice
     w:SetScript("OnMouseUp", function(_, btn) if btn == "RightButton" then F.ToggleSmall(c) end end)
 
     -- the line under it, and the box its rows open in
@@ -392,35 +411,46 @@ function F.NewCard(parent)
     return c
 end
 
--- the window's two looks
+-- the window's two looks. Modern: the game's own roll window, at its sizes and places. Classic: the old dialog box.
 local function layoutWindow(c, classic, gold)
     local w = c.win
     if c.classic == classic and c.gold == gold then return end
     c.classic, c.gold = classic, gold
     local W, H = classic and F.CW or F.W, classic and F.CH or F.H
     w:SetSize(W, H)
-    backdrop(w, classic, gold)
+    if classic then backdrop(w, true, gold) elseif w.SetBackdrop then w:SetBackdrop(nil) end
     w.plate:SetShown(not classic)
-    if not classic then art(w.plate, "lootroll-itementry-background", WHITE) end
-    if not classic and not hasAtlas("lootroll-itementry-background") then w.plate:SetVertexColor(0.08, 0.08, 0.09, 0.95) end
+    w.edge:SetShown(not classic)
     w.dragon:SetShown(classic and gold)
-    local pad = classic and 14 or 9
-    c.icon:ClearAllPoints()
-    c.icon:SetPoint("TOPLEFT", pad, -pad)
-    w.name:ClearAllPoints()
-    w.name:SetPoint("TOPLEFT", c.icon, "TOPRIGHT", 8, 2)
-    w.name:SetSize(W - pad - 38 - 8 - 82, 26)
-    w.info:ClearAllPoints()
-    w.info:SetPoint("TOPLEFT", w.name, "BOTTOMLEFT", 0, -1)
-    w.info:SetWidth(W - pad - 38 - 8 - 82)
     local b = c.buttons
+    c.icon:ClearAllPoints(); w.name:ClearAllPoints(); w.info:ClearAllPoints(); w.bar:ClearAllPoints()
     b.need:ClearAllPoints(); b.greed:ClearAllPoints(); b.pass:ClearAllPoints()
-    b.need:SetPoint("TOPRIGHT", w, "TOPRIGHT", -44, -pad + 3)
-    b.greed:SetPoint("TOP", b.need, "BOTTOM", 0, 1)
-    b.pass:SetPoint("TOPRIGHT", w, "TOPRIGHT", -pad + 4, -pad + 3)
-    w.bar:ClearAllPoints()
-    w.bar:SetPoint("BOTTOMLEFT", w, "BOTTOMLEFT", pad, classic and 12 or 6)
-    w.bar:SetSize(W - 2 * pad - 80, classic and 9 or 7)
+    if classic then
+        c.icon:SetPoint("TOPLEFT", 16, -16)
+        w.name:SetPoint("TOPLEFT", 58, -14)
+        w.name:SetSize(W - 58 - 72, 30)
+        w.info:SetPoint("TOPLEFT", w.name, "BOTTOMLEFT", 0, 0)
+        b.need:SetPoint("TOPRIGHT", w, "TOPRIGHT", -37, -14)
+        b.greed:SetPoint("TOP", b.need, "BOTTOM", -2, 2)
+        b.pass:SetPoint("TOPRIGHT", w, "TOPRIGHT", -8, -9)
+        w.bar:SetPoint("TOPLEFT", w, "TOPLEFT", 16, -60)
+        w.bar:SetSize(W - 32 - 72, 10)
+        w.bar.edge:SetSize(W - 32 - 72 + 4, 20)
+        w.bar.edge:Show()
+    else
+        c.icon:SetPoint("TOPLEFT", 10, -11)
+        w.name:SetPoint("TOPLEFT", 60, -15)
+        w.name:SetSize(125, 30)
+        w.info:SetPoint("TOPLEFT", 60, -45)
+        b.need:SetPoint("TOPLEFT", w, "TOPLEFT", 202, -7)
+        b.pass:SetPoint("LEFT", b.need, "RIGHT", 6, 2)
+        b.greed:SetPoint("TOP", b.need, "BOTTOM", 0, 5)
+        w.bar:SetPoint("BOTTOMLEFT", w, "BOTTOMLEFT", 3, 2)
+        w.bar:SetSize(190, 8)
+        w.bar.edge:Hide()
+    end
+    w.info:SetWidth(classic and (W - 58 - 72) or 128)
+    for _, btn in pairs(b) do btn:SetSize(classic and 30 or 32, classic and 30 or 32) end
     w.sheen:SetHeight(H)
 end
 
@@ -514,7 +544,7 @@ function F.Fill(c, d, now)
     local w = c.win
     local q = d.quality or 2
     local r, g, b = qcolor(q)
-    if not c.classic and w.SetBackdropBorderColor then w:SetBackdropBorderColor(r, g, b, 0.9) end
+    w.edge:SetVertexColor(r, g, b)
     c.icon.tex:SetTexture(d.icon or ns.ItemIcon(d.link) or 134400)
     local border = ({ [2] = "loottoast-itemborder-green", [3] = "loottoast-itemborder-blue", [4] = "loottoast-itemborder-purple",
         [5] = "loottoast-itemborder-orange" })[q] or "loottoast-itemborder-gray"
@@ -602,6 +632,22 @@ function F.Fill(c, d, now)
                     f:SetBackdropBorderColor(r * 0.7, g * 0.7, b * 0.7, 0.8)
                 end
             end
+        end
+    end
+    -- your roll came in: the dice tumble on the window (once)
+    local myRoll
+    for _, p in ipairs(d.players) do if R.IsMe(p) and p.roll then myRoll = p end end
+    if myRoll and not d.diceShown and windowShown(d) and motion() then
+        d.diceShown = true
+        local best = true
+        for _, p in ipairs(d.players) do
+            if not R.IsMe(p) and p.roll and p.kind == myRoll.kind and p.roll > myRoll.roll then best = false end
+        end
+        if d.winner then best = R.IsMe(d.winner) end
+        c.dice.t, c.dice.value, c.dice.best = 0, myRoll.roll, best
+        if not d.preview and PlaySound and SOUNDKIT then
+            local id = best and SOUNDKIT.UI_NEED_ROLL_POSITIVE or SOUNDKIT.UI_NEED_ROLL_NEGATIVE
+            if id then pcall(PlaySound, id) end
         end
     end
     -- the winner just known: a flash, and a glow when it is you
@@ -773,7 +819,52 @@ function F.Animate(c, dt, now)
         c.line:SetBackdropBorderColor(0.6 + 0.4 * f, 0.55 + 0.35 * f, 0.2, 0.8)
     end
     F.PlayFx(c, dt)
+    F.PlayDice(c, dt)
     return winH + F.LINE * listScale
+end
+
+-- One picture of an atlas laid out as a grid of frames (the game's flip books)
+local function flip(tex, atlas, cols, rows, k)
+    local info = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(atlas)
+    if not info or not (info.file or info.filename) then tex:Hide() return end
+    tex:SetTexture(info.file or info.filename)
+    local l, r, t, b = info.leftTexCoord, info.rightTexCoord, info.topTexCoord, info.bottomTexCoord
+    local col, row = k % cols, math.floor(k / cols)
+    local w, h = (r - l) / cols, (b - t) / rows
+    tex:SetTexCoord(l + col * w, l + (col + 1) * w, t + row * h, t + (row + 1) * h)
+    tex:Show()
+end
+F.DICE_T, F.GLOW_T, F.NUM_T = 1.47, 1.67, 5
+
+-- your roll, as the game shows it: the dice tumble (44 pictures), then your number with a glow; it stays a while
+function F.PlayDice(c, dt)
+    local dc = c.dice
+    if not dc.t then dc:Hide() return end
+    dc.t = dc.t + dt
+    local t = dc.t
+    if t >= F.NUM_T or not c.win:IsShown() then dc.t = nil; dc:Hide() return end
+    dc:Show()
+    if t < F.DICE_T then
+        flip(dc.roll, "lootroll-animdice", 5, 9, math.min(43, math.floor(t / F.DICE_T * 44)))
+        dc.glow:Hide()
+        dc.num:SetText("")
+    else
+        dc.roll:Hide()
+        local g = t - F.DICE_T
+        if g < F.GLOW_T then
+            flip(dc.glow, "lootroll-animdiceglow", 5, 10, math.min(49, math.floor(g / F.GLOW_T * 50)))
+            dc.glow:SetAlpha(1)
+        elseif g < F.GLOW_T + 0.27 then
+            dc.glow:SetAlpha(1 - (g - F.GLOW_T) / 0.27)
+        else
+            dc.glow:Hide()
+        end
+        dc.num:SetText(tostring(dc.value or ""))
+        if dc.best then dc.num:SetTextColor(0.1, 1, 0.1) else dc.num:SetTextColor(1, 0.13, 0.13) end
+        dc.num:SetAlpha(t > F.NUM_T - 0.5 and (F.NUM_T - t) / 0.5 or 1)
+    end
+    -- the picked button steps aside while the dice play
+    c.win.pick:SetShown(false)
 end
 
 -- 100: gold, a spinning star, floats up while it fades. 1: red, a skull, shakes and sinks.
