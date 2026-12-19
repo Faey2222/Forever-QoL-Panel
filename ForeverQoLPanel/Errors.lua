@@ -143,6 +143,80 @@ end
 
 function E.Last() local d = db(); return d and d.list and d.list[1] end
 
+-- The box at the panel's mark: what happened, from which addon (its picture), the message's first line; a click
+-- opens the recorded errors. Drops out of the panel like the radar's list (above it at the bottom, below at the top).
+function E:Popup()
+    if self.popup then return self.popup end
+    local ok, f = pcall(CreateFrame, "Button", "ForeverQoLPanelErrorPopup", UIParent, "BackdropTemplate")
+    if not ok or not f then f = CreateFrame("Button", "ForeverQoLPanelErrorPopup", UIParent) end
+    f:SetFrameStrata("MEDIUM")
+    f:SetFrameLevel(60)
+    f:SetSize(300, 86)
+    f:SetClampedToScreen(true)
+    f:SetScript("OnSizeChanged", function(s) ns.UI.Skin(s) end)
+    f.band = f:CreateTexture(nil, "ARTWORK")
+    f.band:SetPoint("TOPLEFT", 6, -6)
+    f.band:SetPoint("TOPRIGHT", -6, -6)
+    f.band:SetHeight(24)
+    f.band:SetColorTexture(1, 1, 1, 1)
+    if f.band.SetGradient and CreateColor then
+        f.band:SetGradient("VERTICAL", CreateColor(0.6, 0.12, 0.08, 0.05), CreateColor(0.6, 0.12, 0.08, 0.45))
+    else
+        f.band:SetVertexColor(0.6, 0.12, 0.08, 0.3)
+    end
+    f.line = f:CreateTexture(nil, "ARTWORK")
+    f.line:SetPoint("TOPLEFT", f.band, "BOTTOMLEFT")
+    f.line:SetPoint("TOPRIGHT", f.band, "BOTTOMRIGHT")
+    f.line:SetHeight(1)
+    f.line:SetColorTexture(1, 0.35, 0.25, 0.45)
+    f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    f.title:SetPoint("LEFT", f.band, "LEFT", 8, 0)
+    f.title:SetTextColor(1, 0.45, 0.35)
+    f.icon = f:CreateTexture(nil, "ARTWORK")
+    f.icon:SetSize(22, 22)
+    f.icon:SetPoint("TOPLEFT", f.band, "BOTTOMLEFT", 8, -8)
+    f.src = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    f.src:SetPoint("LEFT", f.icon, "RIGHT", 8, 0)
+    f.src:SetPoint("RIGHT", f, "RIGHT", -12, 0)
+    f.src:SetJustifyH("LEFT")
+    f.src:SetWordWrap(false)
+    f.msg = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.msg:SetPoint("TOPLEFT", f.icon, "BOTTOMLEFT", 0, -6)
+    f.msg:SetPoint("RIGHT", f, "RIGHT", -12, 0)
+    f.msg:SetJustifyH("LEFT")
+    f.msg:SetWordWrap(false)
+    f.msg:SetTextColor(1, 0.45, 0.4)
+    f.hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    f.hint:SetPoint("BOTTOMRIGHT", -10, 8)
+    f:SetScript("OnClick", function()
+        if ns.Elements then ns.Elements:HideErrorMark() end
+        E:HidePopup()
+        if ns.Options and ns.Options.OpenPage then ns.Options:OpenPage("SEC_ERRORS", 2) end
+    end)
+    f:Hide()
+    self.popup = f
+    return f
+end
+
+function E:ShowPopup(mark)
+    local e = E.Last()
+    if not e then return end
+    local f = self:Popup()
+    f.title:SetText(L.ERR_MARK_PANEL)
+    local tex, atlas = E.IconOf(e.addon)
+    if atlas and f.icon.SetAtlas then f.icon:SetAtlas(atlas) else f.icon:SetTexture(tex) end
+    f.src:SetText(E.SourceLabel(e.addon) .. ((e.count or 1) > 1 and ("  |cffa0a0a0" .. e.count .. "x|r") or ""))
+    f.msg:SetText((e.msg or ""):gsub("^.-[/\\]([^/\\]+%.lua:%d+:)", "%1"):match("^[^\n]*"))
+    f.hint:SetText(L.ERR_MARK_TIP)
+    f:ClearAllPoints()
+    if ns.db.panel.position == "bottom" then f:SetPoint("BOTTOM", mark, "TOP", 0, 6)
+    else f:SetPoint("TOP", mark, "BOTTOM", 0, -6) end
+    f:Show()
+    ns.UI.Skin(f)
+end
+
+function E:HidePopup() if self.popup then self.popup:Hide() end end
+
 function E:ShowMark()
     -- in the panel, left of its pin; a red sign at the top of the screen when the panel is off
     if ns.Elements and ns.Elements.ShowErrorMark and ns.Elements:ShowErrorMark(E.MARK_SECS) then return end

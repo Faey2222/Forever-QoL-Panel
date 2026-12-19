@@ -1265,19 +1265,14 @@ function E:Build(parent)
         E:HideErrorMark()
         if ns.Options and ns.Options.OpenPage then ns.Options:OpenPage("SEC_ERRORS", 2) end
     end)
-    em:SetScript("OnEnter", function(b)
-        GameTooltip:SetOwner(b, ns.TipPoint())
-        GameTooltip:AddLine(L.ERR_MARK_PANEL, 1, 0.3, 0.25)
-        local last = ns.Errors and ns.Errors.Last()
-        if last then GameTooltip:AddLine(ns.Errors.SourceLabel(last.addon), 1, 1, 1) end
-        GameTooltip:AddLine(L.ERR_MARK_TIP, 0.82, 0.82, 0.82)
-        GameTooltip:Show()
-    end)
-    em:SetScript("OnLeave", function() GameTooltip:Hide() end)
     em:SetScript("OnUpdate", function(b, elapsed)
         b.t = (b.t or 0) + elapsed
         b.tex:SetAlpha(0.55 + 0.45 * math.cos(b.t * 6))
-        if GetTime() >= (E.errUntil or 0) and not b:IsMouseOver() then E:HideErrorMark() end
+        -- stays while the mouse is on it or on the box with what happened
+        local pop = ns.Errors and ns.Errors.popup
+        if GetTime() >= (E.errUntil or 0) and not b:IsMouseOver() and not (pop and pop:IsShown() and pop:IsMouseOver()) then
+            E:HideErrorMark()
+        end
     end)
     em:Hide()
     self.errMark = em
@@ -1475,12 +1470,15 @@ function E:ShowErrorMark(secs)
         self.errMark.t = 0
         ns.Dock:Relayout()
     end
+    -- what happened drops out of the panel at the mark, like the radar's list
+    if ns.Errors then ns.Errors:ShowPopup(self.errMark) end
     return true
 end
 function E:HideErrorMark()
     if not self.errOn then return end
     self.errOn = false
     if self.errMark then self.errMark:Hide() end
+    if ns.Errors then ns.Errors:HidePopup() end
     if ns.Dock then ns.Dock:Relayout() end
 end
 
@@ -1519,8 +1517,8 @@ function E:Layout()
         self.errMark:SetHeight(BH)
         self.errMark:ClearAllPoints()
         if self.errOn then
-            self.errMark:SetPoint("TOPLEFT", self.band, "TOPLEFT", x + 4, 0)
-            x = x + PIN
+            self.errMark:SetPoint("TOPLEFT", self.band, "TOPLEFT", x + 6, 0)
+            x = x + PIN + 8
         end
         self.errMark:SetShown(self.errOn and true or false)
     end

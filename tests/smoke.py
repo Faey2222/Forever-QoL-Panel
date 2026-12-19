@@ -1180,9 +1180,10 @@ do
     -- the mark in the panel left of the pin (the panel opens for it), gone after a few seconds
     local El = ns.Elements
     assert(El.errOn and El.errMark:IsShown(), "error mark in the panel")
+    assert(E.popup and E.popup:IsShown() and E.popup.src:GetText():find("OtherThing", 1, true), "what happened, at the mark")
     El.errUntil = 0
     El.errMark.scripts.OnUpdate(El.errMark, 0.1)
-    assert(not El.errOn and not El.errMark:IsShown(), "error mark gone")
+    assert(not El.errOn and not El.errMark:IsShown() and not E.popup:IsShown(), "error mark gone")
     local all, ours = E.Counts()
     assert(all == 2 and ours == 1, "error counts")
     assert(E.Report(list[2]):find("attempt to index", 1, true), "error report")
