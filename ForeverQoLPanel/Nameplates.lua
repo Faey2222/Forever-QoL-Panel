@@ -182,6 +182,7 @@ end
 function N:Update(unit)
     local plate = C_NamePlate and C_NamePlate.GetNamePlateForUnit and C_NamePlate.GetNamePlateForUnit(unit)
     if not plate then return end
+    if not UnitIsPlayer(unit) and UnitCanAttack and UnitCanAttack("player", unit) then pcall(noteLook, plate) end
     local m = markFor(plate)
     if not db().enabled or UnitIsPlayer(unit) or UnitIsDead(unit) then m:Hide() return end
     place(m, plate)
@@ -208,6 +209,34 @@ function N:Update(unit)
         m:SetShown(related and true or false)
     end
     ns.Debug.Set("nameplate", { unit = unit, hidden = true, error = not ok and tostring(kind) or nil })
+end
+
+-- once per session: which art a real enemy plate uses (frame names, atlases, sizes), for the options' preview
+local function noteLook(plate)
+    if N.lookNoted or not (ns.Debug and ns.Debug.Set) then return end
+    N.lookNoted = true
+    local out, n = {}, 0
+    local function walk(f, path, depth)
+        if n > 60 or depth > 4 or type(f) ~= "table" or not f.GetRegions then return end
+        for _, r in ipairs({ f:GetRegions() }) do
+            if n > 60 then return end
+            local ok, a = pcall(r.GetAtlas, r)
+            local okT, t = pcall(r.GetTexture, r)
+            local okS, w, h = pcall(function() return r:GetWidth(), r:GetHeight() end)
+            if (ok and a) or (okT and t) then
+                n = n + 1
+                out[#out + 1] = ("%s %s %s %s"):format(path, tostring(ok and a or t),
+                    okS and not ns.Secret(w) and ("%.0fx%.0f"):format(w or 0, h or 0) or "?", tostring(r:IsShown()))
+            end
+        end
+        for _, c in ipairs({ f:GetChildren() }) do
+            local name = "?"
+            for k, v in pairs(f) do if v == c and type(k) == "string" then name = k break end end
+            walk(c, path .. "." .. name, depth + 1)
+        end
+    end
+    pcall(walk, rawget(plate, "UnitFrame") or plate, "UF", 0)
+    ns.Debug.Set("plateLook", out)
 end
 
 function N:UpdateAll()

@@ -1241,24 +1241,75 @@ end
 
 -- a preview of the nameplate extras (the Nameplates page): a sample enemy plate with the quest mark and the combo
 -- points, drawn with the current settings
+-- a thin metal rim around a frame, as Forever's plates have it: dark outer line, grey metal, dark inner line
+local function plateRim(f, out)
+    local layers = { { out, 0.02, 0.02, 0.02 }, { out - 1, 0.6, 0.57, 0.52 }, { out - 2, 0.3, 0.28, 0.25 } }
+    for i, l in ipairs(layers) do
+        local ok, r = pcall(CreateFrame, "Frame", nil, f, "BackdropTemplate")
+        if ok and r and r.SetBackdrop then
+            r:SetPoint("TOPLEFT", -l[1], l[1])
+            r:SetPoint("BOTTOMRIGHT", l[1], -l[1])
+            r:SetFrameLevel(f:GetFrameLevel() + i)
+            r:SetBackdrop({ edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+            r:SetBackdropBorderColor(l[2], l[3], l[4], 1)
+        end
+    end
+end
+
 function MAKE.nppreview(f)
+    -- in the look of Forever's own enemy plates: dark red bar in a thin metal rim, name and percent inside, the level
+    -- in a dark badge on the right (the addon itself never changes the plates)
     local w = newCard(f)
     w.plate = CreateFrame("Frame", nil, w)
-    w.plate:SetSize(150, 10)
+    w.plate:SetSize(220, 24)
     w.plate:SetFrameLevel(w:GetFrameLevel() + 1)
     w.bar = CreateFrame("StatusBar", nil, w.plate)
     w.bar:SetAllPoints()
-    w.bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
-    w.bar:SetStatusBarColor(0.8, 0.1, 0.08)
+    local fill = ns.ResolveAtlas("npPreviewFill", { "nameplates-bar-fill" })
+    if not (fill and pcall(w.bar.SetStatusBarTexture, w.bar, fill)) then w.bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8") end
+    w.bar:SetStatusBarColor(0.6, 0.02, 0.02)
     w.bar:SetMinMaxValues(0, 1)
-    w.bar:SetValue(0.72)
+    w.bar:SetValue(1)
     w.bg = w.bar:CreateTexture(nil, "BACKGROUND")
-    w.bg:SetPoint("TOPLEFT", -1, 1)
-    w.bg:SetPoint("BOTTOMRIGHT", 1, -1)
-    w.bg:SetColorTexture(0, 0, 0, 0.85)
-    w.name = w.plate:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    w.name:SetPoint("BOTTOM", w.bar, "TOP", 0, 4)
-    w.name:SetTextColor(1, 0.2, 0.15)
+    w.bg:SetAllPoints()
+    w.bg:SetColorTexture(0.08, 0.02, 0.02, 0.9)
+    -- the lighter top of the fill
+    w.shine = w.bar:CreateTexture(nil, "ARTWORK", nil, 2)
+    w.shine:SetPoint("TOPLEFT")
+    w.shine:SetPoint("TOPRIGHT")
+    w.shine:SetHeight(9)
+    gradient(w.shine, "VERTICAL", { 1, 0.4, 0.4 }, 0, { 1, 0.4, 0.4 }, 0.22)
+    plateRim(w.bar, 3)
+    w.texts = CreateFrame("Frame", nil, w.bar)
+    w.texts:SetAllPoints()
+    w.texts:SetFrameLevel(w.bar:GetFrameLevel() + 6)
+    w.name = w.texts:CreateFontString(nil, "OVERLAY")
+    w.name:SetFont(STANDARD_TEXT_FONT, 13, "OUTLINE")
+    w.name:SetPoint("LEFT", w.bar, "LEFT", 7, 0)
+    w.name:SetTextColor(1, 1, 1)
+    w.name:SetShadowOffset(1, -1)
+    w.pct = w.texts:CreateFontString(nil, "OVERLAY")
+    w.pct:SetFont(STANDARD_TEXT_FONT, 13, "OUTLINE")
+    w.pct:SetPoint("RIGHT", w.bar, "RIGHT", -7, 0)
+    w.pct:SetTextColor(1, 1, 1)
+    w.pct:SetShadowOffset(1, -1)
+    w.pct:SetText("100%")
+    -- the level badge
+    w.level = CreateFrame("Frame", nil, w.plate)
+    w.level:SetSize(26, 24)
+    w.level:SetPoint("LEFT", w.bar, "RIGHT", 9, 0)
+    w.level.bg = w.level:CreateTexture(nil, "BACKGROUND")
+    w.level.bg:SetAllPoints()
+    w.level.bg:SetColorTexture(0.05, 0.05, 0.05, 0.95)
+    plateRim(w.level, 3)
+    w.level.texts = CreateFrame("Frame", nil, w.level)
+    w.level.texts:SetAllPoints()
+    w.level.texts:SetFrameLevel(w.level:GetFrameLevel() + 6)
+    w.level.text = w.level.texts:CreateFontString(nil, "OVERLAY")
+    w.level.text:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
+    w.level.text:SetPoint("CENTER", 0, 0)
+    w.level.text:SetTextColor(0.6, 0.6, 0.6)
+    w.level.text:SetText("18")
     w.label = w:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     w.label:SetPoint("BOTTOMLEFT", 8, 6)
     return w
@@ -1490,21 +1541,21 @@ function Window:Render(specs, onChange)
         elseif s.type == "nppreview" then
             closeCard()
             local w = take(f, "nppreview", function() return MAKE.nppreview(f) end)
-            w:SetSize(width, 110)
+            w:SetSize(width, 120)
             w:SetPoint("TOPLEFT", 0, -y)
             w.plate:ClearAllPoints()
-            w.plate:SetPoint("CENTER", w, "CENTER", 0, 4)
+            w.plate:SetPoint("CENTER", w, "CENTER", -18, 4)
             w.name:SetText(L.NP_PREVIEW_NAME)
             w.label:SetText(L.NP_PREVIEW)
             local NP, CP = ns.Nameplates, ns.ComboPlates
             w.mark = w.mark or NP.MakeMark(w.plate)
-            NP.PlaceOn(w.mark, w.bar, nil)
+            NP.PlaceOn(w.mark, w.bar, w.level)
             NP.SetIcon(w.mark, "kill")
             w.mark.text:SetText(ns.db.nameplates.progress and "3/8" or "")
             w.mark:SetShown(ns.db.nameplates.enabled and true or false)
             w.combo = w.combo or CP.MakeRow(w.plate)
             CP.Preview(w.combo, w.bar)
-            y = y + 110 + GAP
+            y = y + 120 + GAP
         elseif s.type == "manapreview" then
             closeCard()
             local w = take(f, "manapreview", function() return MAKE.manapreview(f) end)
