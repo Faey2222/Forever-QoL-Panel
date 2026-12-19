@@ -441,6 +441,7 @@ function O.StartSpecs(cls)
     out[#out + 1] = header(L.SEC_GENERAL)
     out[#out + 1] = choice(L.OPT_THEME, L.OPT_THEME_TIP, root, "theme", { { "forever", L.THEME_FOREVER }, { "readycheck", L.THEME_READYCHECK } })
     out[#out + 1] = buttons(L.WZ_OPEN, L.WZ_OPEN_TIP, { { L.WZ_OPEN_BTN, function() ns.Wizard:Open(true) end } })
+    out[#out + 1] = buttons(L.WZ_NEWS, L.WZ_NEWS_TIP, { { L.WZ_NEWS_BTN, function() ns.Wizard:OpenNews() end } })
     return out
 end
 
