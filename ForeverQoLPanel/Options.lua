@@ -709,7 +709,7 @@ local PAGES = {
         }
     end },
     -- nameplates: quest marks, combo points and threat, a tab each, both with the sample plate on top
-    { group = "NAV_INTERFACE", icon = "Interface\\Icons\\Ability_Hunter_SniperShot", title = "SEC_NAMEPLATES", tabs = {
+    { group = "NAV_COMBAT", icon = "Interface\\Icons\\Ability_Hunter_SniperShot", title = "SEC_NAMEPLATES", tabs = {
     { title = "SEC_NP_QUEST", master = { nameplates, "enabled", tip = "OPT_NP_TIP" }, build = function()
         local N = { "nameplates" }
         return {
@@ -768,7 +768,7 @@ local PAGES = {
     end },
     } },
     -- druid mana in Cat and Bear Form, in the player frame's third slot
-    { group = "NAV_INTERFACE", icon = "Interface\\Icons\\Ability_Druid_CatForm", title = "SEC_DRUIDMANA",
+    { group = "NAV_COMBAT", icon = "Interface\\Icons\\Ability_Druid_CatForm", title = "SEC_DRUIDMANA",
         master = { druidmana, "enabled", tip = "OPT_DM_TIP", needs = { "druid" } }, build = function()
         local Dm = { "druid", "dmana" }
         return {
@@ -1141,6 +1141,13 @@ function isOff(p)
     return p.off and p.off() or false
 end
 
+-- the icon of a main section in the icon bar (else its first page's icon)
+O.GROUP_ICON = {
+    NAV_GENERAL = "Interface\\Icons\\INV_Misc_Gear_01",
+    NAV_INTERFACE = "Interface\\Icons\\INV_Misc_Spyglass_02",
+    NAV_COMBAT = "Interface\\Icons\\Ability_DualWield",
+}
+
 function O:Render(keepScroll)
     local f = self.frame
     -- texts that are set here, not at creation: the language may change while the window is open
@@ -1148,18 +1155,41 @@ function O:Render(keepScroll)
     if f.wizardButton then f.wizardButton:SetText(L.OPT_MOVE) end
     if f.SetSearchHint then f:SetSearchHint(L.SEARCH_HINT) end
     local page = PAGES[self.index]
-    -- list with group titles; navIndex -> page index
-    local nav, map, group = {}, {}, nil
     local fresh = O.FreshSettings()
     self.fresh = fresh
-    for i, p in ipairs(PAGES) do
-        if p.group ~= group then
-            group = p.group
-            nav[#nav + 1] = { header = L[p.group] }
+    -- the main sections in the icon bar (in the order of their first page), the list only the chosen one's pages
+    local groups, gindex, gfresh = {}, {}, {}
+    for _, p in ipairs(PAGES) do
+        if not gindex[p.group] then
+            groups[#groups + 1] = p.group
+            gindex[p.group] = #groups
         end
-        nav[#nav + 1] = { icon = p.icon, title = L[p.title], off = isOff(p), fresh = O.PageIsNew(p, fresh) }
-        map[#nav] = i
-        if i == self.index then self.navActive = #nav end
+        if O.PageIsNew(p, fresh) then gfresh[p.group] = true end
+    end
+    local current = page.group
+    O.lastOf = O.lastOf or {}
+    O.lastOf[current] = self.index
+    local rail = {}
+    for n, g in ipairs(groups) do
+        local first
+        for _, p in ipairs(PAGES) do if p.group == g then first = first or p end end
+        rail[n] = { icon = O.GROUP_ICON[g] or first.icon, title = L[g], fresh = gfresh[g] }
+    end
+    f:SetRail(rail, gindex[current], function(n)
+        local g = groups[n]
+        if f.search and f.search:GetText() ~= "" then O.query = ""; f.search:SetText(""); f.search:ClearFocus() end
+        local target = O.lastOf[g]
+        if not target then for i, p in ipairs(PAGES) do if p.group == g then target = i break end end end
+        O:Show(target)
+    end)
+    local nav, map = {}, {}
+    nav[1] = { header = L[current] }
+    for i, p in ipairs(PAGES) do
+        if p.group == current then
+            nav[#nav + 1] = { icon = p.icon, title = L[p.title], off = isOff(p), fresh = O.PageIsNew(p, fresh) }
+            map[#nav] = i
+            if i == self.index then self.navActive = #nav end
+        end
     end
     local searching = self.query and self.query ~= ""
     f:SetNav(nav, not searching and self.navActive or nil, function(n)
@@ -1345,7 +1375,7 @@ end
 
 function O:Open(i)
     if not self.frame then
-        local f = ns.UI.Window("ForeverQoLPanelOptions", { width = 800, height = 600 })
+        local f = ns.UI.Window("ForeverQoLPanelOptions", { width = 880, height = 600, rail = 78, minWidth = 720 })
         local close = ns.UI.Button(f, 120, 24, nil, true)
         f.closeButton = close
         close:SetPoint("BOTTOMRIGHT", -14, 14)

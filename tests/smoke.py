@@ -1118,6 +1118,29 @@ do
     assert(not ns.Options.frame.previewPanel:IsShown(), "preview window on a page without one")
     ns.Options.tabOf = nil
 end
+-- options: the main sections in the icon bar, the list only the chosen section's pages; a click on a section
+-- opens its last (else first) page
+do
+    local O, f = ns.Options, ns.Options.frame
+    local groups = {}
+    for _, p in ipairs(O.PAGES) do if not groups[p.group] then groups[p.group] = true; groups[#groups + 1] = p.group end end
+    assert(f.rail and f.railRows[#groups] and f.railRows[#groups]:IsShown() and not (f.railRows[#groups + 1] and f.railRows[#groups + 1]:IsShown()), "icon bar")
+    local ci
+    for n, g in ipairs(groups) do if g == "NAV_COMBAT" then ci = n end end
+    assert(ci, "combat section")
+    f.railRows[ci].scripts.OnClick(f.railRows[ci])
+    assert(O.PAGES[O.index].group == "NAV_COMBAT", "section click: " .. tostring(O.PAGES[O.index].group))
+    local shown = 0
+    for _, r in ipairs(f.navRows) do if r:IsShown() then shown = shown + 1 end end
+    assert(shown == 3, "list of the combat section (title + 2 pages): " .. shown)
+    -- the nameplates page, then away and back: the section opens it again
+    local dm
+    for i, p in ipairs(O.PAGES) do if p.title == "SEC_NAMEPLATES" then dm = i end end
+    O:Show(dm)
+    f.railRows[1].scripts.OnClick(f.railRows[1])
+    f.railRows[ci].scripts.OnClick(f.railRows[ci])
+    assert(O.index == dm, "last page of a section not kept: " .. tostring(O.index) .. " vs " .. tostring(dm) .. " " .. tostring(O.PAGES[dm].title))
+end
 -- combo points: a row at the target's plate, each point a bar over i-1..i fed with the plain value
 do
     local C, realClass, realGCP, realUIU, realUCA = ns.ComboPlates, UnitClass, GetComboPoints, UnitIsUnit, UnitCanAttack

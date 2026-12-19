@@ -320,9 +320,19 @@ function UI.Window(name, opts)
     end)
     tinsert(UISpecialFrames, name)
 
+    -- opts.rail: a narrow bar of icons left of the list (the main sections); the list shows one section's pages
+    local RAIL = opts.rail or 0
+    f.railWidth = RAIL > 0 and RAIL + 6 or 0
+    if RAIL > 0 then
+        f.rail = inset(f)
+        f.rail:SetPoint("TOPLEFT", 14, -66)
+        f.rail:SetPoint("BOTTOMLEFT", 14, 46)
+        f.rail:SetWidth(RAIL)
+        f.railRows = {}
+    end
     f.nav = inset(f)
-    f.nav:SetPoint("TOPLEFT", 14, -66)
-    f.nav:SetPoint("BOTTOMLEFT", 14, 46)
+    f.nav:SetPoint("TOPLEFT", 14 + f.railWidth, -66)
+    f.nav:SetPoint("BOTTOMLEFT", 14 + f.railWidth, 46)
     f.nav:SetWidth(NAV)
     f.navWidth = NAV
     f.navRows = {}
@@ -345,7 +355,7 @@ function UI.Window(name, opts)
     f.body = b
     b:SetPoint("TOPLEFT", f.nav, "TOPRIGHT", 8, 0)
     b:SetPoint("BOTTOMRIGHT", -14, 46)
-    f.bodyWidth = W - NAV - 26
+    f.bodyWidth = W - NAV - 26 - f.railWidth
 
     -- warm light from the top behind the header
     b.glow = b:CreateTexture(nil, "BACKGROUND", nil, 2)
@@ -410,7 +420,10 @@ function UI.Window(name, opts)
     f:SetScript("OnSizeChanged", function() UI.Skin(f); f:Layout() end)
     local saved = ns.db.windows and ns.db.windows[name]
     if saved and saved.w and saved.h then
-        f:SetSize(math.max(f.minW, saved.w), math.max(f.minH, saved.h))
+        -- a size kept from before the icon bar: as much wider as the bar takes
+        local w = saved.w
+        if f.railWidth > 0 and not saved.rail then w = w + f.railWidth; saved.w, saved.rail = w, true end
+        f:SetSize(math.max(f.minW, w), math.max(f.minH, saved.h))
     end
     f.windowName = name
     UI.Skin(f)
@@ -458,13 +471,14 @@ end
 
 function Window:SaveSize()
     ns.db.windows = ns.db.windows or {}
-    ns.db.windows[self.windowName] = { w = math.floor(self:GetWidth() + 0.5), h = math.floor(self:GetHeight() + 0.5) }
+    ns.db.windows[self.windowName] = { w = math.floor(self:GetWidth() + 0.5), h = math.floor(self:GetHeight() + 0.5),
+        rail = self.railWidth > 0 or nil }
 end
 
 -- widths follow the window; the owner re-renders its page (throttled to one layout per frame while dragging)
 function Window:Layout()
     local w = self:GetWidth() or 0
-    self.bodyWidth = w - self.navWidth - 26
+    self.bodyWidth = w - self.navWidth - 26 - (self.railWidth or 0)
     self.contentWidth = self.bodyWidth - 34 - 32
     self.content:SetWidth(self.bodyWidth - 34)
     if not self.onLayout or self.layoutPending then return end
@@ -473,6 +487,55 @@ function Window:Layout()
         self.layoutPending = false
         if self:IsShown() then self.onLayout() end
     end)
+end
+
+-- The icon bar: the main sections, an icon with its name below; the chosen one lit. items: { { icon, title,
+-- fresh = bool } }; onClick(index).
+function Window:SetRail(items, active, onClick)
+    if not self.rail then return end
+    local RW = self.rail:GetWidth() or 76
+    local y = 6
+    for i, item in ipairs(items) do
+        local r = self.railRows[i]
+        if not r then
+            r = CreateFrame("Button", nil, self.rail)
+            listTextures(r)
+            r.icon = r:CreateTexture(nil, "ARTWORK")
+            r.icon:SetSize(28, 28)
+            r.icon:SetPoint("TOP", 0, -7)
+            r.ring = r:CreateTexture(nil, "OVERLAY")
+            r.label = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            r.label:SetPoint("TOP", r.icon, "BOTTOM", 0, -4)
+            r.label:SetWidth(RW - 8)
+            r.label:SetWordWrap(false)
+            r.dot = r:CreateTexture(nil, "OVERLAY", nil, 2)
+            r.dot:SetSize(14, 14)
+            r.dot:SetPoint("TOPRIGHT", -6, -4)
+            r.dot:Hide()
+            r:SetScript("OnEnter", function(b)
+                GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+                GameTooltip:SetText(b.title or "", 1, 1, 1)
+                GameTooltip:Show()
+            end)
+            r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            self.railRows[i] = r
+        end
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", 4, -y)
+        r:SetSize(RW - 8, 58)
+        r.title = item.title
+        r.icon:SetTexture(item.icon)
+        local style = ns.db.panel.iconBorder
+        if r.iconStyle ~= style then r.iconStyle = style; UI.StyleIcon(r, r.icon, r.ring, 28) end
+        r.label:SetText(item.title)
+        r.label:SetFontObject(i == active and GameFontNormalSmall or GameFontHighlightSmall)
+        r.sel:SetShown(i == active)
+        r.dot:SetShown(item.fresh and UI.SetNewMark(r.dot) and true or false)
+        r:SetScript("OnClick", function() click(); onClick(i) end)
+        r:Show()
+        y = y + 62
+    end
+    for i = #items + 1, #self.railRows do self.railRows[i]:Hide() end
 end
 
 -- items: { { icon, title, mark = bool, new = text, off = bool } } or { header = text } for a group title;
