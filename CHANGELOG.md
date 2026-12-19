@@ -9,6 +9,7 @@
 
 #### Changed
 - Notices (consumables, buffs and the like) now also show while you are mounted
+- The loot optimizer's tooltip is slimmer: the spec and the percentage ("Fire: +12 %"), green when better, red when worse, without the sentence after it
 
 #### Fixed
 - In a group mostly using the addon, Blizzard's quest tracker is now hidden instead of folded up. Folding it from addon code made the game's objective tracker and Edit Mode run into "Auras cannot be accessed when secret" warnings

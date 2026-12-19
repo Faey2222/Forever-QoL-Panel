@@ -643,16 +643,17 @@ function LO:Tooltip(tt, data)
     local function verdict(x)
         if x.empty then return L().LO_TT_EMPTY, 0.12, 1, 0 end
         if not x.pct then return nil end
-        if x.pct >= 1 then return x.pct > 300 and L().LO_TT_MUCH or L().LO_TT_BETTER:format(floor(x.pct + 0.5)), 0.12, 1, 0 end
-        if x.pct <= -1 then return L().LO_TT_WORSE:format(floor(-x.pct + 0.5)), 1, 0.3, 0.3 end
-        return L().LO_TT_SAME, 0.7, 0.7, 0.7
+        -- the percentage alone: its colour says better or worse
+        if x.pct >= 1 then return x.pct > 300 and "> +300 %" or ("+" .. floor(x.pct + 0.5) .. " %"), 0.12, 1, 0 end
+        if x.pct <= -1 then return "-" .. floor(-x.pct + 0.5) .. " %", 1, 0.3, 0.3 end
+        return "± 0 %", 0.7, 0.7, 0.7
     end
     local lines = {}
     for _, x in ipairs(list) do
         local text, cr, cg, cb = verdict(x)
         if text then
-            -- with dual spec each line names its spec: "Fire: +12 % better than what you wear"
-            if #list > 1 then text = "|cffffffff" .. LO.ProfileLabel(x.profile) .. ":|r " .. text end
+            -- each line names the spec it is rated for: "Fire: +12 %" (with dual spec one line per spec)
+            if not x.empty then text = "|cffffffff" .. LO.ProfileLabel(x.profile) .. ":|r " .. text end
             lines[#lines + 1] = { text, cr, cg, cb }
         end
     end

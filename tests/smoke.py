@@ -1868,7 +1868,7 @@ for i = 1, #ns.Options.PAGES do
             GameTooltip.IsShown = function() return true end
             LO:Tooltip(GameTooltip); LO.Place(GameTooltip)
             GameTooltip.GetItem, GameTooltip.AddLine = realGet, realAdd
-            assert(GameTooltip.fqpLoot and GameTooltip.fqpLoot.text:find("besser") and ForeverQoLPanelLootTip:IsShown(), "loot tooltip")
+            assert(GameTooltip.fqpLoot and GameTooltip.fqpLoot.text:find("+", 1, true) and GameTooltip.fqpLoot.text:find(" %", 1, true) and not GameTooltip.fqpLoot.text:find("besser") and ForeverQoLPanelLootTip:IsShown(), "loot tooltip")
             -- dual spec: rated for two specs, one percentage each in the tooltip and in the window
             do
                 local d = ForeverQoLPanelDB.lootopt
