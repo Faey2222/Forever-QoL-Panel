@@ -468,22 +468,15 @@ local function createFrame(group)
     f:SetClampedToScreen(true)
     f.rows = {}
     f.shown = {}
-    f.box = f:CreateTexture(nil, "BACKGROUND")
-    f.box:SetPoint("TOPLEFT", -4, 4)
-    f.box:SetPoint("BOTTOMRIGHT", 4, -4)
-    if not ns.SetAtlas(f.box, "editSel", { "editmode-actionbar-selected-nineslice-center" }) then
-        f.box:SetColorTexture(0.25, 0.55, 1, 0.3)
-    end
-    f.box:SetVertexColor(0.45, 0.7, 1, 0.55)
-    f.label = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    f.label:SetPoint("BOTTOM", f, "TOP", 0, 8)
-    f.box:Hide(); f.label:Hide()
-    f:RegisterForDrag("LeftButton")
-    -- drag and mouse scripts switch the mouse on: off again, so the warnings never catch clicks outside move mode
-    f:SetScript("OnDragStart", startDrag)
-    f:SetScript("OnDragStop", stopDrag)
-    f:SetScript("OnMouseUp", function(_, button) if W.moving and button == "RightButton" then ns.Mover:Toggle(false) end end)
+    -- moved in the game's Edit Mode (Mover.lua): both boxes move as a group until Shift-dragged apart
     f:EnableMouse(false)
+    ns.Mover:Register(f, {
+        label = function() return group == "buffs" and L.WARN_GROUP_BUFFS or L.WARN_GROUP_CONS end,
+        hint = function() return L.WARN_MOVE_HINT end,
+        drag = { start = startDrag, stop = stopDrag },
+        reset = function() W:ResetPosition() end,
+        page = "SEC_WARNINGS",
+    })
     W.frames[group] = f
     return f
 end
@@ -999,12 +992,7 @@ end
 function W:SetMoving(on)
     if on and InCombatLockdown() then return end
     self.moving = on and true or false
-    for _, f in pairs(frames()) do
-        f:EnableMouse(self.moving)
-        f.box:SetShown(self.moving)
-        f.label:SetShown(self.moving)
-        f.label:SetText((f.group == "buffs" and L.WARN_GROUP_BUFFS or L.WARN_GROUP_CONS) .. "\n|cffffffff" .. L.WARN_MOVE_HINT .. "|r")
-    end
+    frames()
     if self.moving then self:Show(samples()) else self:Update() end
 end
 

@@ -49,6 +49,8 @@ local function holderFor(def)
     ns.Mover:Register(h, {
         label = function() return ns.L[def.label] end,
         save = function(x, y) db()[def.key .. "Pos"] = { x, y }; CB:Apply(def) end,
+        reset = function() db()[def.key .. "Pos"] = nil; CB:Apply(def) end,
+        page = "SEC_CASTBAR",
     })
     st.holder = h
     return h

@@ -469,11 +469,8 @@ local PAGES = {
                 { "reduced", L.MOTION_REDUCED }, { "off", L.MOTION_OFF } }),
             check(L.OPT_VERSIONCHECK, L.OPT_VERSIONCHECK_TIP, root, "versionCheck"),
             header(L.SEC_MOVE),
-            { type = "shot", name = "move", label = L.SHOT_MOVE },
-            buttons(L.OPT_MOVE, L.OPT_MOVE_TIP, { { L.OPT_WARN_MOVE_BTN, function() ns.Mover:Toggle(true) end } }),
-            check(L.MOVE_GRID, nil, layout, "grid"),
-            check(L.MOVE_SNAP, L.OPT_SNAP_TIP, layout, "snap"),
-            slider(L.OPT_GRID_SIZE, nil, "gridSize", 8, 64, 4, " px", nil, layout),
+            { type = "text", label = L.MOVE_TEXT },
+            buttons(L.OPT_MOVE, L.OPT_MOVE_TIP, { { L.OPT_WARN_MOVE_BTN, function() ns.Mover:Open() end } }),
             header(L.WZ_OPEN),
             buttons(L.WZ_OPEN, L.WZ_OPEN_TIP, { { L.WZ_OPEN_BTN, function() ns.Wizard:Open(true) end } }),
             buttons(L.WZ_NEWS, L.WZ_NEWS_TIP, { { L.WZ_NEWS_BTN, function() ns.Wizard:OpenNews() end } }),
@@ -627,7 +624,7 @@ local PAGES = {
             choice(L.OPT_RING_WIDTH, nil, panel, "ringWidth", { { "thin", L.RING_THIN }, { "medium", L.RING_MEDIUM },
                 { "wide", L.RING_WIDE } }, { "xpbar", "xpring" }, nil, true),
             slider(L.OPT_RING_GAP, L.OPT_RING_GAP_TIP, "ringGap", 0, 20, 1, " px", { "xpbar", "xpring" }, nil, true),
-            buttons(L.OPT_POS_RESET, nil, { { L.OPT_WARN_MOVE_BTN, function() ns.Mover:Toggle(true) end },
+            buttons(L.OPT_POS_RESET, nil, { { L.OPT_WARN_MOVE_BTN, function() ns.Mover:Open() end },
                 { L.OPT_WARN_RESET_BTN, function() ns.db.panel.xpPos = nil; ns.Refresh() end } }, { "xpbar", "xpfree" }),
             choice(L.OPT_STYLE, L.OPT_STYLE_TIP, panel, "style", { { "edge", L.STYLE_EDGE }, { "rail", L.STYLE_RAIL } }, X),
             slider(L.OPT_GAP, L.OPT_GAP_TIP, "gap", 4, 40, 1, " px", { "xpbar", "rail" }),
@@ -666,7 +663,7 @@ local PAGES = {
             choice(L.OPT_RING_WIDTH, nil, panel, "repRingWidth", { { "thin", L.RING_THIN }, { "medium", L.RING_MEDIUM },
                 { "wide", L.RING_WIDE } }, { "repbar", "repring" }, nil, true),
             slider(L.OPT_RING_GAP, L.OPT_REP_RING_GAP_TIP, "repRingGap", 0, 20, 1, " px", { "repbar", "repring" }, nil, true),
-            buttons(L.OPT_POS_RESET, nil, { { L.OPT_WARN_MOVE_BTN, function() ns.Mover:Toggle(true) end },
+            buttons(L.OPT_POS_RESET, nil, { { L.OPT_WARN_MOVE_BTN, function() ns.Mover:Open() end },
                 { L.OPT_WARN_RESET_BTN, function() ns.db.panel.repPos = nil; ns.Refresh() end } }, { "repbar", "repfree" }),
             slider(L.OPT_REP_WIDTH, L.OPT_REP_WIDTH_TIP, "repWidth", 50, 100, 5, " %", R),
             choice(L.OPT_TICKS, nil, panel, "repTicks", ticks, R),
@@ -698,7 +695,7 @@ local PAGES = {
             slider(L.OPT_PET_WIDTH, nil, "petWidth", 40, 100, 5, " %", { "petbar", "petattach" }, nil, true),
             slider(L.OPT_PET_FREEW, nil, "petFreeWidth", 60, 400, 10, " px", { "petbar", "petfree" }, nil, true),
             slider(L.OPT_PET_FREEH, nil, "petFreeHeight", 6, 20, 1, " px", { "petbar", "petfree" }, nil, true),
-            buttons(L.OPT_POS_RESET, nil, { { L.OPT_WARN_MOVE_BTN, function() ns.Mover:Toggle(true) end },
+            buttons(L.OPT_POS_RESET, nil, { { L.OPT_WARN_MOVE_BTN, function() ns.Mover:Open() end },
                 { L.OPT_WARN_RESET_BTN, function() ns.db.panel.petPos = nil; ns.Refresh() end } }, { "petbar", "petfree" }),
             slider(L.OPT_PET_PORTW, L.OPT_PET_PORTW_TIP, "petPortraitWidth", 0, 300, 5, " px", { "petbar", "petportrait" }, nil, true),
             slider(L.OPT_PET_FREEH, nil, "petPortraitHeight", 6, 20, 1, " px", { "petbar", "petportrait" }, nil, true),
@@ -747,7 +744,7 @@ local PAGES = {
                 list[#list + 1] = header(L[def.label])
                 list[#list + 1] = choice(L.OPT_CB_MODE, nil, castbar, key, modes)
                 list[#list + 1] = slider(L.OPT_CB_SCALE, nil, key .. "Scale", 0.5, 2, 0.05, "x", { "cb" .. key }, castbar, true)
-                list[#list + 1] = buttons(L.OPT_POS_RESET, nil, { { L.OPT_WARN_MOVE_BTN, function() ns.Mover:Toggle(true) end },
+                list[#list + 1] = buttons(L.OPT_POS_RESET, nil, { { L.OPT_WARN_MOVE_BTN, function() ns.Mover:Open() end },
                     { L.OPT_WARN_RESET_BTN, function() ns.db.castbar[key .. "Pos"] = nil; ns.Refresh() end } }, { "cb" .. key })
             end
         end
@@ -1111,7 +1108,7 @@ local PAGES = {
             choice(L.OPT_WARN_BG, L.OPT_WARN_BG_TIP, warnings, "background", { { "none", L.NONE }, { "shadow", L.WARN_BG_SHADOW } }, Wd),
             slider(L.OPT_WARN_BG_ALPHA, nil, "backgroundAlpha", 0.2, 1, 0.05, "", { "warnings", "wbgshadow" }, warnings, true),
             buttons(L.OPT_WARN_MOVE, L.OPT_WARN_MOVE_TIP, {
-                { L.OPT_WARN_MOVE_BTN, function() ns.Mover:Toggle(true) end },
+                { L.OPT_WARN_MOVE_BTN, function() ns.Mover:Open() end },
                 { L.OPT_WARN_PREVIEW_BTN, function() ns.Warnings:Preview() end },
                 { L.OPT_WARN_RESET_BTN, function() ns.Warnings:ResetPosition() end },
             }, Wd),
@@ -1149,7 +1146,7 @@ local PAGES = {
             buttons(L.OPT_RADAR_KEY_TM:format(ns.Radar.BindingText("target")), L.OPT_RADAR_KEY_TIP, {
                 { L.KEY_SET, function() ns.Radar:CaptureBinding("target", function() O:Render(true) end) end },
                 { L.KEY_CLEAR, function() ns.Radar:ClearBinding("target"); O:Render(true) end } }, { "radar", "radartm" }),
-            buttons(L.OPT_WARN_MOVE, nil, { { L.OPT_WARN_MOVE_BTN, function() ns.Radar:StealthFrame(); ns.Mover:Toggle(true) end },
+            buttons(L.OPT_WARN_MOVE, nil, { { L.OPT_WARN_MOVE_BTN, function() ns.Radar:StealthFrame(); ns.Mover:Open() end },
                 { L.OPT_WARN_RESET_BTN, function() ns.db.radar.stealthPos, ns.db.radar.targetPos = nil, nil; ns.Radar:PlaceStealth() end } }, Rd),
             -- one kind of alert at a time (the header's button shows them all)
             buttons(L.OPT_RADAR_TEST, L.OPT_RADAR_TEST_TIP, {
@@ -1180,7 +1177,7 @@ local PAGES = {
             choice(L.OPT_WARN_SHAPE, nil, gameplay, "lootShape", SHAPES(), T),
             slider(L.OPT_WARN_SCALE, nil, "lootScale", 0.5, 2, 0.05, "x", T, gameplay),
             buttons(L.OPT_WARN_MOVE, L.OPT_LOOT_MOVE_TIP, {
-                { L.OPT_WARN_MOVE_BTN, function() ns.Mover:Toggle(true) end },
+                { L.OPT_WARN_MOVE_BTN, function() ns.Mover:Open() end },
                 { L.OPT_WARN_RESET_BTN, function() ns.Gameplay:ResetLootPosition() end },
             }, T),
         }
@@ -1594,7 +1591,7 @@ function O:Open(i)
         site:SetPoint("LEFT", f.version, "RIGHT", 0, 0)
         -- bottom left: the move mode (the setup wizard is on the General page)
         wizard:SetPoint("BOTTOMLEFT", 14, 14)
-        wizard:SetScript("OnClick", function() ns.Mover:Toggle(true) end)
+        wizard:SetScript("OnClick", function() ns.Mover:Open() end)
         f.onLayout = function() O:Render(true) end
         f:HookScript("OnHide", function() O:AskReload() end)
         f:EnableSearch(function(text)

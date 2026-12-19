@@ -753,7 +753,8 @@ function R:AlertFrame(kind)
         ns.Mover:Register(f, {
             label = function() return ns.L[k.title] end,
             save = function(x, y) db()[k.pos] = { x, y }; R:PlaceAlert(kind) end,
-            reset = function() db()[k.pos] = nil end,
+            reset = function() db()[k.pos] = nil; R:PlaceAlert(kind) end,
+            page = "SEC_RADAR",
         })
     end
     self.alerts[kind] = f

@@ -271,25 +271,15 @@ local function lootAnchor()
     a:SetFrameLevel(500)
     a:SetMovable(true)
     a:SetClampedToScreen(true)
-    a.box = a:CreateTexture(nil, "BACKGROUND")
-    a.box:SetAllPoints()
-    if not ns.SetAtlas(a.box, "editSel", { "editmode-actionbar-selected-nineslice-center" }) then
-        a.box:SetColorTexture(0.25, 0.55, 1, 0.3)
-    end
-    a.box:SetVertexColor(0.45, 0.7, 1, 0.55)
-    a.label = a:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    a.label:SetPoint("BOTTOM", a, "TOP", 0, 6)
-    a.box:Hide(); a.label:Hide()
-    a:RegisterForDrag("LeftButton")
-    a:SetScript("OnDragStart", function(self) if G.moving then ns.Mover:StartDrag(self) end end)
-    a:SetScript("OnDragStop", function(self)
-        ns.Mover:StopDrag()
-        -- onto the grid of the move mode (Mover.lua)
-        db().lootPos = { ns.Mover.SnapCenter(self) }
-        G:PlaceLoot()
-    end)
-    a:SetScript("OnMouseUp", function(_, button) if G.moving and button == "RightButton" then ns.Mover:Toggle(false) end end)
-    a:EnableMouse(false)   -- only move mode takes the mouse
+    a:EnableMouse(false)
+    -- moved in the game's Edit Mode (Mover.lua), while the loot text is on
+    ns.Mover:Register(a, {
+        label = function() return ns.L.SEC_LOOTTEXT end,
+        save = function(x, y) db().lootPos = { x, y }; G:PlaceLoot() end,
+        reset = function() G:ResetLootPosition() end,
+        movable = function() return G.moving end,
+        page = "SEC_LOOTTEXT",
+    })
     G.anchor = a
     G:PlaceLoot()
     return a
@@ -422,11 +412,7 @@ end
 function G:SetLootMoving(on)
     if on and InCombatLockdown() then return end
     self.moving = on and true or false
-    local a = lootAnchor()
-    a:EnableMouse(self.moving)
-    a.box:SetShown(self.moving)
-    a.label:SetShown(self.moving)
-    a.label:SetText(ns.L.LOOT_MOVE_HINT)
+    lootAnchor()
     for _, f in ipairs(pool) do f:SetScript("OnUpdate", nil); f:Hide() end
     if self.moving then
         local samples = {

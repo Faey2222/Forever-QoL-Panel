@@ -932,7 +932,9 @@ local function stack()
     F.stack = s
     if ns.Mover and ns.Mover.Register then
         ns.Mover:Register(s, { label = function() return L().SEC_ROLLS end,
-            save = function(x, y) db().pos = { x, y }; db().spot = "free"; F:Place() end })
+            save = function(x, y) db().pos = { x, y }; db().spot = "free"; F:Place() end,
+            reset = function() db().pos = nil; db().spot = "loot"; F:Place() end,
+            page = "SEC_ROLLS" })
         -- the move mode: the stack shows (empty) so it can be dragged
         hooksecurefunc(ns.Mover, "Toggle", function()
             if ns.Mover.active and db().enabled then s:Show(); ns.Mover:ShowItems() else F:Changed() end

@@ -666,7 +666,8 @@ function Dock:NewHolder(name, key, label)
     ns.Mover:Register(h, {
         label = function() return ns.L[label] end,
         save = function(x, y) ns.db.panel[key] = { x, y }; self:PlaceHolder(h) end,
-        reset = function() ns.db.panel[key] = nil end,
+        reset = function() ns.db.panel[key] = nil; self:PlaceHolder(h) end,
+        page = "SEC_BARS",
         -- the pet's bar under its portrait follows the pet's frame: nothing to move
         movable = function() return key ~= "petPos" or self:PetMode() == "free" end,
     })

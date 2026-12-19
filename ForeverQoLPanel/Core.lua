@@ -684,7 +684,7 @@ SlashCmdList.FOREVERQOLPANEL = function(msg)
     elseif cmd == "compare" then
         if ns.Compare then ns.Compare:Toggle() end
     elseif cmd == "move" then
-        ns.Mover:Toggle()
+        ns.Mover:Open()
     elseif cmd == "dev" and ns.DevTools and ns.DevTools.Available() then
         ns.DevTools:Toggle()
     elseif cmd == "more" and ns.name == "ForeverQoLPanel_Dev" then

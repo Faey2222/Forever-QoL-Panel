@@ -2041,7 +2041,7 @@ for i = 1, #ns.Options.PAGES do
             ForeverQoLPanelDB.warnings.background = "shadow"; ForeverQoLPanelDB.warnings.outline = "shadow"
             W:Preview()
             assert(not W.moving and W.previewing, "preview opened move mode")
-            assert(W.frames.buffs:IsShown() and not W.frames.buffs.box:IsShown(), "preview not shown or in a blue box")
+            assert(W.frames.buffs:IsShown() and not ns.Mover.active, "preview not shown or in Edit Mode")
             assert(W.frames.buffs.rows[1].bg:IsShown(), "warning background not shown")
             W:Update()
             assert(W.frames.buffs:IsShown(), "preview cut short by the next update")
@@ -2520,11 +2520,32 @@ for i = 1, #ns.Options.PAGES do
             for _, k in ipairs(W.SOUND_ORDER) do assert(W.SOUNDS[k] and ns.L["SND_" .. k:upper()], "sound name " .. k) end
             ForeverQoLPanelDB.warnings.soundFood, ForeverQoLPanelDB.warnings.soundAmmo = "none", "none"
         end
-        ns.Mover:Toggle(true); assert(ns.Mover.active and ns.Warnings.moving and ForeverQoLPanelGrid:IsShown(), "move mode not on")
+        ns.Mover:Toggle(true); assert(ns.Mover.active and ns.Warnings.moving, "move mode not on")
+        -- our boxes in the game's Edit Mode: a click picks one and opens its window, reset puts it back
+        local function ovOf(f) for _, it in ipairs(ns.Mover.items) do if it.frame == f then return it.ov, it end end end
+        local wov, wit = ovOf(ns.Warnings.frames.buffs)
+        assert(wov and wov:IsShown(), "no Edit Mode box on the warnings")
+        wov.scripts.OnMouseDown(wov)
+        assert(ns.Mover.selected == wit and ForeverQoLPanelEditDialog:IsShown(), "picked box without its window")
+        assert(ForeverQoLPanelEditDialog.buttons[1]:IsShown() and ForeverQoLPanelEditDialog.buttons[2]:IsShown(), "reset / settings missing")
+        ForeverQoLPanelDB.warnings.link = false
+        ForeverQoLPanelEditDialog.buttons[1].scripts.OnClick()
+        assert(ForeverQoLPanelDB.warnings.link and ForeverQoLPanelDB.warnings.link.follower == "cons", "reset did not group again")
+        -- the game's grid: dropped frames land on it while it is shown and snapping is on
+        EditModeManagerFrame = { IsSnapEnabled = function() return true end,
+            Grid = { IsShown = function() return true end, gridSpacing = 20 } }
+        assert(ns.Mover.GridSize() == 20, "game grid not read")
+        local gx, gy = ns.Mover.SnapCenter(ns.Warnings.frames.buffs)
+        EditModeManagerFrame.IsSnapEnabled = function() return false end
+        assert(ns.Mover.GridSize() == nil, "grid used with snapping off")
+        EditModeManagerFrame = nil
         local sx, sy = ns.Mover.SnapCenter(ns.Dock.xpHolder)
         ns.Mover:Toggle(false); assert(not ns.Mover.active and not ns.Warnings.moving, "move mode stuck")
+        assert(not ForeverQoLPanelEditDialog:IsShown(), "window stays after Edit Mode")
         ns.Options:Open(); ns.Mover:Toggle(true); assert(not ns.Options.frame:IsShown(), "options not hidden for moving")
-        ns.Mover:Toggle(false); assert(ns.Options.frame:IsShown(), "options not back after moving"); ns.Options.frame:Hide()
+        ns.Mover:Toggle(false); assert(ns.Options.frame:IsShown(), "options not back after moving")
+        -- our buttons cannot open Edit Mode: the options close and the way is told
+        ns.Mover:Open(); assert(not ns.Options.frame:IsShown() and not ns.Mover.active, "Open did more than point the way")
         ns.Mail:Alts(); ns.FullName()
         -- removing a character that no longer exists
         local before = #ns.Characters()
@@ -2572,22 +2593,27 @@ for i = 1, #ns.Options.PAGES do
         GOLD_AMOUNT, SILVER_AMOUNT, COPPER_AMOUNT = "%d Gold", "%d Silber", "%d Kupfer"
         ns.Gameplay:MoneyMessage("Ihr erbeutet 1 Gold, 23 Silber, 5 Kupfer.")
         ns.Gameplay:MoneyMessage("Ihr erbeutet 7 Kupfer.")
-        ns.Gameplay:SetLootMoving(true); ns.Gameplay.anchor.scripts.OnDragStop(ns.Gameplay.anchor)
+        ns.Gameplay:SetLootMoving(true); ns.Mover.active = true
+        local function ovOf(f) for _, it in ipairs(ns.Mover.items) do if it.frame == f then return it.ov end end end
+        local lov = ovOf(ns.Gameplay.anchor)
+        lov.scripts.OnDragStart(lov); lov.scripts.OnDragStop(lov)
         assert(ForeverQoLPanelDB.gameplay.lootPos, "loot position not saved")
-        ns.Gameplay.anchor.scripts.OnMouseUp(ns.Gameplay.anchor, "RightButton"); assert(not ns.Gameplay.moving, "loot move stuck")
+        ns.Gameplay:SetLootMoving(false); assert(not ns.Gameplay.moving, "loot move stuck")
         for _, sh in ipairs({ "round", "square", "none", "panel" }) do ForeverQoLPanelDB.gameplay.lootShape = sh; ns.Gameplay:MoneyMessage("1 Gold") end
         ForeverQoLPanelDB.gameplay.lootScale = 1.3; ns.Refresh(); ns.Gameplay:ResetLootPosition()
         ns.Warnings:SetMoving(true); assert(ns.Warnings.frames.buffs:IsShown(), "move mode shows samples")
         local fb, fc = ns.Warnings.frames.buffs, ns.Warnings.frames.cons
-        fc.scripts.OnDragStart(fc); fc.scripts.OnDragStop(fc)          -- grouped: moves the leader
+        local cov = ovOf(fc)
+        cov.scripts.OnDragStart(cov); cov.scripts.OnDragStop(cov)      -- grouped: moves the leader
         IsShiftKeyDown = function() return true end
-        fc.scripts.OnDragStart(fc)                                       -- shift: out of the group
+        cov.scripts.OnDragStart(cov)                                     -- shift: out of the group
         assert(ForeverQoLPanelDB.warnings.link == false, "shift-drag did not split")
-        fc.scripts.OnDragStop(fc)                                        -- dropped onto the other: grouped again
+        cov.scripts.OnDragStop(cov)                                      -- dropped onto the other: grouped again
         assert(ForeverQoLPanelDB.warnings.link and ForeverQoLPanelDB.warnings.link.follower == "cons", "no snap")
         IsShiftKeyDown = function() return false end
         ns.Warnings:PreviewAnim()
-        fb.scripts.OnMouseUp(fb, "RightButton"); assert(not ns.Warnings.moving, "move mode stuck")
+        ns.Mover.active = false
+        ns.Warnings:SetMoving(false); assert(not ns.Warnings.moving, "move mode stuck")
         ForeverQoLPanelDB.warnings.scale = 1.5; ns.Refresh(); ns.Warnings:ResetPosition()
         for _, a in ipairs({ "pulse", "bounce", "flash", "wave", "none" }) do
             ForeverQoLPanelDB.warnings.anim = a; ns.Warnings.frames.buffs.shown = {}; ns.Warnings:Show(ns.Warnings:Check())
@@ -2978,7 +3004,7 @@ for i = 1, #ns.Options.PAGES do
         assert(#ns.Wizard.pages == ns.Wizard.NEWS_MAX + 1 and ns.Wizard.more > 0, "update pages: " .. #ns.Wizard.pages)
         assert(ns.Wizard.pages[2].id == "rolls" and ns.Wizard.pages[3].id == "rename" and ns.Wizard.pages[4].id == "procs", "important first: " .. ns.Wizard.pages[2].id)
         for i = 1, #ns.Wizard.pages do ns.Wizard:Jump(i) end
-        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 9 and ns.Wizard.pages[2].id == "rolls" and ns.Wizard.pages[3].id == "wealth" and ns.Wizard.pages[4].id == "errors" and ns.Wizard.pages[5].id == "emotes" and ns.Wizard.pages[6].id == "lodual" and ns.Wizard.pages[7].id == "npcombo" and ns.Wizard.pages[8].id == "npthreat" and ns.Wizard.pages[9].id == "druidmana", "news pages: " .. #ns.Wizard.pages)
+        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 10 and ns.Wizard.pages[2].id == "rolls" and ns.Wizard.pages[3].id == "wealth" and ns.Wizard.pages[4].id == "editmode" and ns.Wizard.pages[5].id == "errors" and ns.Wizard.pages[6].id == "emotes" and ns.Wizard.pages[7].id == "lodual" and ns.Wizard.pages[8].id == "npcombo" and ns.Wizard.pages[9].id == "npthreat" and ns.Wizard.pages[10].id == "druidmana", "news pages: " .. #ns.Wizard.pages)
         ns.Wizard:Jump(2); ns.Wizard:Jump(3); ns.Wizard:Jump(4)
         -- the pages of 1.8.7 (seen coming from 1.8.6)
         ns.Wizard.NEWS_MAX = 50

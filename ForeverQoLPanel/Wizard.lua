@@ -305,6 +305,9 @@ local PAGES = {
     { id = "wealth", icon = "Interface\\Icons\\INV_Misc_Coin_02", since = "2.2.0", title = "SEC_WEALTH", text = "WZ_WEALTH_TEXT", controls = {
         { "button", "WZ_WEALTH_OPEN", buttons = { { "WZ_WEALTH_OPEN", function() ns.Wizard:Finish(); ns.Options:OpenPage("SEC_WEALTH") end } } },
     } },
+    { id = "editmode", icon = "Interface\\Icons\\INV_Misc_Wrench_01", since = "2.2.0", title = "OPT_MOVE", text = "WZ_EDITMODE_TEXT", controls = {
+        { "button", "OPT_MOVE", buttons = { { "OPT_WARN_MOVE_BTN", function() ns.Wizard:Finish(); ns.Mover:Open() end } } },
+    } },
     { id = "errors", icon = "Interface\\Icons\\Trade_Engineering", since = "2.2.0", title = "SEC_ERRORS", text = "WZ_ERR_TEXT", controls = {
         { "check", "SEC_ERRORS", function() return ns.db.errors end, "enabled" },
         { "check", "OPT_ERR_SOUND", function() return ns.db.errors end, "sound" },
@@ -440,7 +443,7 @@ local SETUP = {
     { id = "s_done", icon = "Interface\\Icons\\INV_Misc_Book_09", title = "WZ_S_DONE", text = "WZ_S_DONE_TEXT", controls = {
         { "button", "OPT_OPEN_BTN", buttons = {
             { "OPT_OPEN_BTN", function() Wz:Finish(); if ns.Options then ns.Options:Open() end end },
-            { "OPT_MOVE", function() Wz:Finish(); ns.Mover:Toggle() end } } },
+            { "OPT_MOVE", function() Wz:Finish(); ns.Mover:Open() end } } },
     } },
 }
 Wz.SETUP = SETUP
