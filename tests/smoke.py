@@ -3073,6 +3073,16 @@ for i = 1, #ns.Options.PAGES do
             GetCVar, SetCVar, GetBindingKey, InCombatLockdown, IsFishingLoot, GetNumLootItems, LootSlot, GetCVarBool = unpack(keep)
         end
         ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 11 and ns.Wizard.pages[2].id == "rolls" and ns.Wizard.pages[3].id == "wealth" and ns.Wizard.pages[4].id == "editmode" and ns.Wizard.pages[5].id == "fishing" and ns.Wizard.pages[6].id == "errors" and ns.Wizard.pages[7].id == "emotes" and ns.Wizard.pages[8].id == "lodual" and ns.Wizard.pages[9].id == "npcombo" and ns.Wizard.pages[10].id == "npthreat" and ns.Wizard.pages[11].id == "druidmana", "news pages: " .. #ns.Wizard.pages)
+        -- a news page whose feature has a preview shows it beside the window; one without hides it
+        do
+            local Wz = ns.Wizard
+            Wz:Jump(2); assert(Wz.pages[2].id == "rolls")
+            local pp = Wz.frame.previewPanel
+            assert(pp and pp:IsShown() and pp.specs[1].type == "rollpreview", "news: no preview beside the rolls page")
+            Wz:Jump(3)
+            assert(not pp:IsShown(), "news: a preview beside the wealth page")
+            Wz:Jump(1)
+        end
         ns.Wizard:Jump(2); ns.Wizard:Jump(3); ns.Wizard:Jump(4)
         -- the pages of 1.8.7 (seen coming from 1.8.6)
         ns.Wizard.NEWS_MAX = 50

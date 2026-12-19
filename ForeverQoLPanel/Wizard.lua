@@ -611,6 +611,28 @@ local function specs(page)
     return list
 end
 
+-- The preview beside the window for a page whose feature has one (as in the options): page id -> preview
+Wz.PREVIEWS = {
+    rolls = { type = "rollpreview" }, emotes = { type = "emotepreview" }, druidmana = { type = "manapreview" },
+    npcombo = { type = "nppreview" }, npthreat = { type = "nppreview" }, nameplates = { type = "nppreview" },
+    warnings = { type = "warnpreview" }, warnlook = { type = "warnpreview" }, warnbag = { type = "warnpreview" },
+    warngammo = { type = "warnpreview" }, ammo = { type = "warnpreview" }, warnsounds = { type = "warnpreview" },
+    warnpanel = { type = "warnpreview" }, s_warn = { type = "warnpreview" },
+    procs = { type = "procpreview" }, s_combat = { type = "procpreview" },
+    radar = { type = "radarpreview" }, radartarget = { type = "radarpreview" }, radarlist = { type = "radarpreview" },
+    radarfade = { type = "radarpreview" }, radarfree = { type = "radarpreview" },
+    together = { type = "togpreview", mode = "window" }, togethertracker = { type = "togpreview", mode = "window" },
+    togetherplace = { type = "togpreview", mode = "window" }, togetherturnin = { type = "togpreview", mode = "turnin" },
+    buttons = { type = "buttonpreview" },
+}
+function Wz.PreviewOf(page)
+    local pv = page and page.id and Wz.PREVIEWS[page.id]
+    if not pv or not (ns.UI.PREVIEW_H and ns.UI.PREVIEW_H[pv.type]) then return nil end
+    local copy = {}
+    for k, v in pairs(pv) do copy[k] = v end
+    return { copy }
+end
+
 function Wz:Render()
     local f, page = self.frame, self.pages[self.index]
     self.seen[self.index] = true
@@ -662,6 +684,8 @@ function Wz:Render()
             self:IsNew(page) and L.WZ_NEW or nil)
         f:Render(specs(page), function() Wz:Render() end)
     end
+    -- the feature's preview beside the window, where there is one
+    ns.Debug.Call("WizardPreview", ns.UI.ShowPreviews, f, page ~= OVERVIEW and Wz.PreviewOf(page) or nil)
 
     local n = #self.pages
     local pips = n * 15 < (f:GetWidth() or 0) - 300 and n or 0
