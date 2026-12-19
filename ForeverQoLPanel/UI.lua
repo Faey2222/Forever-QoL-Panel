@@ -1591,8 +1591,7 @@ function MAKE.radarpreview(f) return ns.Radar.MakePreview(f.content) end
 function FILL.radarpreview(w, width) ns.Radar.FillPreview(w, width) end
 function MAKE.togpreview(f) return ns.Together.MakePreview(f.content) end
 function FILL.togpreview(w, width, s)
-    ns.Together.FillPreview(w, width, s)
-    return ns.Together.PREVIEW_H[s and s.mode or "window"]
+    return ns.Together.FillPreview(w, width, s)
 end
 function MAKE.procpreview(f) return ns.Procs.MakePreview(f.content) end
 function FILL.procpreview(w, width) ns.Procs.FillPreview(w, width) end

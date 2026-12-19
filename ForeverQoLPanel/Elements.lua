@@ -62,6 +62,7 @@ local function tween(id, from, to, dur, set)
     driver:SetScript("OnUpdate", step)
 end
 E.Tween = tween
+function E.TweenStep(dt) step(nil, dt) end   -- the tests: time runs on
 
 -- Hearthstone -----------------------------------------------------------------------
 
@@ -1468,7 +1469,7 @@ function E:ShowErrorMark(secs)
     if not self.errOn then
         self.errOn = true
         self.errMark.t = 0
-        ns.Dock:Relayout()
+        self:GlideErrorMark(1)
     end
     -- what happened drops out of the panel at the mark, like the radar's list
     if ns.Errors then ns.Errors:ShowPopup(self.errMark) end
@@ -1477,9 +1478,17 @@ end
 function E:HideErrorMark()
     if not self.errOn then return end
     self.errOn = false
-    if self.errMark then self.errMark:Hide() end
     if ns.Errors then ns.Errors:HidePopup() end
-    if ns.Dock then ns.Dock:Relayout() end
+    self:GlideErrorMark(0)
+end
+-- the panel makes room for the mark gliding (like a growing element), the mark fades in with it; and back
+E.ERR_GLIDE = 0.3
+function E:GlideErrorMark(to)
+    self.errGlideId = self.errGlideId or {}
+    tween(self.errGlideId, self.errShare or 0, to, E.ERR_GLIDE, function(v)
+        E.errShare = v
+        if ns.Dock then ns.Dock:Relayout() end
+    end)
 end
 
 -- Places the visible cells left to right and returns the panel width (whole units, so the border stays seamless).
@@ -1516,11 +1525,13 @@ function E:Layout()
     if self.errMark then
         self.errMark:SetHeight(BH)
         self.errMark:ClearAllPoints()
-        if self.errOn then
+        local share = self.errShare or 0
+        if share > 0 then
             self.errMark:SetPoint("TOPLEFT", self.band, "TOPLEFT", x + 6, 0)
-            x = x + PIN + 8
+            x = x + (PIN + 8) * share
         end
-        self.errMark:SetShown(self.errOn and true or false)
+        self.errMark:SetAlpha(share)
+        self.errMark:SetShown(share > 0.01)
     end
     self.pin:ClearAllPoints()
     self.pin:SetPoint("TOPLEFT", self.band, "TOPLEFT", x + 4, 0)

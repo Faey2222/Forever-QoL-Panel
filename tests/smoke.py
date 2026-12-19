@@ -1131,8 +1131,23 @@ do
     for i, p in ipairs(ns.Options.PAGES) do if p.title == "SEC_TOGETHER" then ns.Options:Show(i) end end
     local tp = ns.Options.frame.previewPanel.pool.togpreview
     assert(ns.Options.frame.previewPanel:IsShown() and tp and tp[1] and tp[1]:IsShown() and tp[1].mode == "window", "questing together preview")
-    tp[1].scripts.OnUpdate(tp[1], 11)
-    assert(tp[1].win.quests[1].rows[1].count:GetText():find(ns.L.TOG_DONE, 1, true), "quest done in the preview")
+    tp[1].t = 0
+    tp[1].scripts.OnUpdate(tp[1], 1)
+    assert(tp[1].win.blocks[1].rows[2].dash:IsShown() and not tp[1].win.thead:IsShown(), "preview: goals in the own window")
+    tp[1].scripts.OnUpdate(tp[1], 10)
+    assert(tp[1].win.blocks[1].rows[1].prog:GetText():find(ns.L.TOG_DONE, 1, true), "quest done in the preview")
+    -- the look follows the setting while it shows
+    local place = ns.db.together.place
+    ns.db.together.place = "tracker"
+    tp[1].scripts.OnUpdate(tp[1], 0.1)
+    assert(tp[1].win.thead:IsShown() and tp[1].win.qhead:IsShown(), "preview in the tracker look")
+    ns.db.together.place = place
+    tp[1].scripts.OnUpdate(tp[1], 0.1)
+    assert(not tp[1].win.thead:IsShown(), "preview back in the own window")
+    local tv = ns.Together.MakePreview(UIParent)
+    assert(ns.Together.FillPreview(tv, 520, { mode = "turnin" }) > 100 and tv.note:IsShown(), "turn-in preview")
+    tv.scripts.OnUpdate(tv, 0.5)
+    assert(tv.win.blocks[1].rows[2].prog:GetText():find(ns.L.TOG_TURNEDIN, 1, true), "turn-in preview: turned in")
     -- the radar: enemies come in, the stealth warning shows
     for i, p in ipairs(ns.Options.PAGES) do if p.title == "SEC_RADAR" then ns.Options:Show(i) end end
     local rp = ns.Options.frame.previewPanel.pool.radarpreview
@@ -1198,10 +1213,13 @@ do
     assert(#played == 1 and played[1] == "questFail", "error sound once: " .. #played)
     -- the mark in the panel left of the pin (the panel opens for it), gone after a few seconds
     local El = ns.Elements
-    assert(El.errOn and El.errMark:IsShown(), "error mark in the panel")
+    local w0 = El.errShare
+    El.TweenStep(1)
+    assert(El.errOn and El.errMark:IsShown() and El.errShare == 1 and (w0 or 0) < 1, "error mark in the panel, gliding in")
     assert(E.popup and E.popup:IsShown() and E.popup.src:GetText():find("OtherThing", 1, true), "what happened, at the mark")
     El.errUntil = 0
     El.errMark.scripts.OnUpdate(El.errMark, 0.1)
+    El.TweenStep(1)
     assert(not El.errOn and not El.errMark:IsShown() and not E.popup:IsShown(), "error mark gone")
     local all, ours = E.Counts()
     assert(all == 2 and ours == 1, "error counts")
@@ -1242,7 +1260,7 @@ do
     assert(#ns.db.errors.list == before and #played == 1, "off: nothing caught")
     ns.db.errors.enabled = true
     E.Clear()
-    ns.Elements:HideErrorMark()
+    ns.Elements:HideErrorMark(); ns.Elements.TweenStep(1)
     ns.Warnings.PlaySound = realPS
 end
 -- combo points: a row at the target's plate, each point a bar over i-1..i fed with the plain value

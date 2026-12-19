@@ -1210,6 +1210,8 @@ local GOLD = { 0.77, 0.63, 0.43 }
 -- a member's class: yours, from the group's unit, the test partner's made up
 function T.ClassOf(name)
     if T.testing and name == T.TEST_NAME then return "HUNTER" end
+    -- the made-up partner of the options' preview
+    if T.PreviewClass and T.PreviewClass(name) then return T.PreviewClass(name) end
     local unit = name == me() and "player" or T.Roster()[name]
     if not unit or unit == "test" then return nil end
     local _, class = UnitClass(unit)
@@ -3464,200 +3466,458 @@ ns.OnLogin(function()
     end)
 end)
 
--- The preview in the options: the window at work, made up, in a loop. "window": two of you quest together, the
--- counts go up, a quest done by both lights up, the group's XP grows. "turnin": the other one turned the quest in,
--- you not yet: the quest glows red and the reminder asks.
-T.PREVIEW_H = { window = 300, turnin = 250 }
-local PARTNER = { "Mira", "MAGE" }
-local function classTex(t, cls)
-    local c = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[cls or ""]
-    t:SetTexture("Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes")
-    if c then t:SetTexCoord(c[1], c[2], c[3], c[4]) end
+-- The preview in the options: the window as it looks, drawn the same way, with a made-up partner and two made-up
+-- quests, in a loop. It follows the settings while it shows: own window or in the place of Blizzard's objectives,
+-- the group's XP in it or apart. "window": the counts go up (a new count lights its line), who has all gets one
+-- line "done", done by both: the quest lights up golden (in the tracker look its icon turns). "turnin": the partner
+-- turned the first quest in, you not yet: it pulses red, the note beside it asks.
+T.PV_PARTNER = { "Mira", "MAGE" }
+T.PV_LOOP = 14
+-- the made-up quests: the goals' counts needed; per member [quest][goal] = { start, per second }
+local PV_QUESTS = { { goals = { { "TOG_PV_GA", 8 }, { "TOG_PV_GB", 5 } } }, { goals = { { "TOG_PV_GC", 6 } } } }
+local PV_PACE = {
+    { { { 0, 0.9 }, { 2, 0.6 } }, { { 1, 0.3 } } },
+    { { { 1, 0.85 }, { 1.5, 0.55 } }, { { 0, 0.25 } } },
+}
+
+-- the partner's class, for the rows drawn by the shared code (ClassOf); never for a real member of that name
+function T.PreviewClass(name)
+    if name == T.PV_PARTNER[1] and not T.Roster()[name] then return T.PV_PARTNER[2] end
 end
-local function classColour(fs, cls)
-    local col = RAID_CLASS_COLORS and RAID_CLASS_COLORS[cls or ""]
-    if col then fs:SetTextColor(col.r, col.g, col.b) else fs:SetTextColor(1, 1, 1) end
+
+local function pvMembers() return { me(), T.PV_PARTNER[1] } end
+local function pvLevel() local l = UnitLevel and UnitLevel("player"); return (l and l > 0) and l or 20 end
+
+local function pvRow(b, i)
+    local r = b.rows[i]
+    if r then return r end
+    r = {}
+    r.flash = b:CreateTexture(nil, "BACKGROUND", nil, 1)
+    r.flash:SetAlpha(0)
+    r.icon = b:CreateTexture(nil, "ARTWORK")
+    r.icon:SetSize(12, 12)
+    r.name = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.name:SetJustifyH("LEFT")
+    r.name:SetWordWrap(false)
+    r.prog = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.prog:SetJustifyH("RIGHT")
+    r.dash = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.dash:SetText("-")
+    b.rows[i] = r
+    return r
 end
-local function members()
-    local name, cls = UnitName("player"), select(2, UnitClass("player"))
-    return { { name or "?", cls }, PARTNER }
+
+local function pvBlock(f)
+    local b = CreateFrame("Frame", nil, f.content)
+    b.sep = CreateFrame("Frame", nil, b)
+    b.sep:SetPoint("TOPLEFT"); b.sep:SetPoint("TOPRIGHT"); b.sep:SetHeight(1)
+    fadeLine(b.sep)
+    b.glow = b:CreateTexture(nil, "BACKGROUND")
+    b.glow:SetAlpha(0)
+    b.title = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    b.title:SetJustifyH("LEFT")
+    b.title:SetWordWrap(false)
+    b.poiBase = b:CreateTexture(nil, "ARTWORK")
+    b.poiBase:SetSize(TRACK_POI, TRACK_POI)
+    b.poi = b:CreateTexture(nil, "ARTWORK", nil, 1)
+    b.poi:SetSize(TRACK_POI * 0.75, TRACK_POI * 0.75)
+    b.poi:SetPoint("CENTER", b.poiBase)
+    b.hide = b:CreateTexture(nil, "ARTWORK")
+    b.hide:SetSize(14, 14)
+    b.hide:SetPoint("TOPRIGHT", 0, -6)
+    b.rows = {}
+    return b
 end
-local function pvFrame(parent)
-    local ok, f = pcall(CreateFrame, "Frame", nil, parent, "BackdropTemplate")
-    if not ok or not f then f = CreateFrame("Frame", nil, parent) end
-    f:SetScript("OnSizeChanged", function(s) ns.UI.Skin(s) end)
-    return f
-end
+
 function T.MakePreview(parent)
     local v = CreateFrame("Frame", nil, parent)
     v.bg = v:CreateTexture(nil, "BACKGROUND")
     v.bg:SetAllPoints()
     v.bg:SetColorTexture(0, 0, 0, 0.35)
-    local w = pvFrame(v)
-    v.win = w
-    w.title = w:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    w.title:SetPoint("TOPLEFT", 12, -10)
-    w.xpHead = w:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    w.mem = {}
-    for i = 1, 2 do
-        local m = {}
-        m.icon = w:CreateTexture(nil, "ARTWORK")
-        m.icon:SetSize(14, 14)
-        m.name = w:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        m.name:SetPoint("LEFT", m.icon, "RIGHT", 6, 0)
-        m.lvl = w:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        m.bar = CreateFrame("StatusBar", nil, w)
-        m.bar:SetHeight(8)
-        m.bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
-        m.bar:SetStatusBarColor(0.2, 0.4, 1)
-        m.bar:SetMinMaxValues(0, 1)
-        m.bar.bg = m.bar:CreateTexture(nil, "BACKGROUND")
-        m.bar.bg:SetAllPoints()
-        m.bar.bg:SetColorTexture(0.25, 0.2, 0.12, 0.8)
-        w.mem[i] = m
+    v:SetClipsChildren(true)
+    local ok, f = pcall(CreateFrame, "Frame", nil, v, "BackdropTemplate")
+    if not ok or not f then f = CreateFrame("Frame", nil, v) end
+    v.win = f
+    -- the own window's title bar, as T:Frame draws it
+    f.band = f:CreateTexture(nil, "ARTWORK")
+    f.band:SetPoint("TOPLEFT", 8, -8)
+    f.band:SetPoint("TOPRIGHT", -8, -8)
+    f.band:SetHeight(24)
+    f.band:SetColorTexture(1, 1, 1, 1)
+    if f.band.SetGradient and CreateColor then
+        f.band:SetGradient("VERTICAL", CreateColor(0.55, 0.42, 0.18, 0.05), CreateColor(0.55, 0.42, 0.18, 0.4))
+    else
+        f.band:SetVertexColor(0.55, 0.42, 0.18, 0.25)
     end
-    w.quests = {}
-    for q = 1, 2 do
-        local b = CreateFrame("Frame", nil, w)
-        b:SetHeight(62)
-        b.glow = b:CreateTexture(nil, "BACKGROUND")
-        b.glow:SetAllPoints()
-        b.sep = b:CreateTexture(nil, "ARTWORK")
-        b.sep:SetPoint("TOPLEFT"); b.sep:SetPoint("TOPRIGHT"); b.sep:SetHeight(1)
-        b.sep:SetColorTexture(1, 0.82, 0.3, 0.25)
-        b.title = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        b.title:SetPoint("TOPLEFT", 0, -7)
-        b.rows = {}
-        for i = 1, 2 do
-            local r = {}
-            r.icon = b:CreateTexture(nil, "ARTWORK")
-            r.icon:SetSize(12, 12)
-            r.icon:SetPoint("TOPLEFT", 8, -10 - i * 17)
-            r.name = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-            r.name:SetPoint("LEFT", r.icon, "RIGHT", 6, 0)
-            r.count = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-            r.count:SetPoint("RIGHT", b, "RIGHT", -4, 0)
-            r.count:SetPoint("TOP", r.icon, "TOP", 0, 0)
-            b.rows[i] = r
-        end
-        w.quests[q] = b
-    end
-    -- the reminder (turn-in view)
-    local pop = pvFrame(v)
-    pop.title = pop:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    pop.title:SetPoint("TOPLEFT", 12, -10)
-    pop.gave = pop:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    pop.gave:SetPoint("TOPLEFT", pop.title, "BOTTOMLEFT", 0, -6)
-    pop.notYet = pop:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    pop.notYet:SetPoint("TOPLEFT", pop.gave, "BOTTOMLEFT", 0, -3)
-    pop.ok = ns.UI.Button(pop, 110, 22, nil, true)
-    pop.ok:SetPoint("BOTTOMRIGHT", -10, 10)
-    v.pop = pop
-    v.t = 0
+    f.bandLine = CreateFrame("Frame", nil, f)
+    f.bandLine:SetPoint("TOPLEFT", f.band, "BOTTOMLEFT")
+    f.bandLine:SetPoint("TOPRIGHT", f.band, "BOTTOMRIGHT")
+    f.bandLine:SetHeight(1)
+    fadeLine(f.bandLine)
+    f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    f.title:SetPoint("LEFT", f.band, "LEFT", 8, 0)
+    local noop = function() end
+    local LK = T.ICON_LOCK
+    f.lock = iconButton(f, LK[1], LK[2], LK[3], ns.L.TOG_LOCK, noop)
+    f.lock:SetPoint("RIGHT", f.band, "RIGHT", -6, 0)
+    f.cmp = iconButton(f, ICON_CMP[1], ICON_CMP[2], ICON_CMP[3], ns.L.CMP_OPEN, noop)
+    f.grip = f:CreateTexture(nil, "OVERLAY")
+    f.grip:SetSize(16, 16)
+    f.grip:SetPoint("BOTTOMRIGHT", -9, 9)
+    f.grip:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    -- the header bar of the tracker look
+    f.thead = CreateFrame("Frame", nil, f)
+    f.thead:SetPoint("TOPLEFT", 0, 0)
+    f.thead:SetPoint("TOPRIGHT", 0, 0)
+    f.thead:SetHeight(TRACK_HEAD - 4)
+    f.thead.bg = f.thead:CreateTexture(nil, "BACKGROUND")
+    if not ns.SetAtlas(f.thead.bg, "togTrackHead", { "ui-questtracker-primary-objective-header", "Objective-Header" }) then f.thead.bg:SetColorTexture(0, 0, 0, 0.4) end
+    f.thead.bg:SetPoint("TOPLEFT", 0, 4)
+    f.thead.bg:SetHeight(40)
+    f.thead.text = f.thead:CreateFontString(nil, "OVERLAY", rawget(_G, "GameFontNormalMed2") and "GameFontNormalMed2" or "GameFontNormal")
+    f.thead.toggle = f.thead:CreateTexture(nil, "ARTWORK")
+    f.thead.toggle:SetSize(16, 16)
+    f.thead.toggle:SetPoint("RIGHT", -2, 0)
+    ns.SetAtlas(f.thead.toggle, "togCollapse", { "ui-questtrackerbutton-collapse-all", "Objective-Tracker-Collapse" })
+    f.content = CreateFrame("Frame", nil, f)
+    f.xp = CreateFrame("Frame", nil, f.content)
+    f.xp.head = f.xp:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    f.xp.head:SetPoint("TOPLEFT", 0, -4)
+    f.xp.host = CreateFrame("Frame", nil, f.xp)
+    f.xp.sec = T.SectionHeader(f.xp, "xp")
+    f.xp.sec:SetPoint("TOPLEFT", 0, 0)
+    f.xp.sec:SetPoint("TOPRIGHT", 0, 0)
+    f.xp.sec.toggle:EnableMouse(false)
+    f.xp.line = CreateFrame("Frame", nil, f.xp)
+    f.xp.line:SetPoint("BOTTOMLEFT"); f.xp.line:SetPoint("BOTTOMRIGHT"); f.xp.line:SetHeight(1)
+    fadeLine(f.xp.line)
+    f.qhead = T.SectionHeader(f.content, "quests")
+    f.qhead.toggle:EnableMouse(false)
+    f.blocks = { pvBlock(f), pvBlock(f) }
+    -- the note beside the window (turn-in view)
+    local okN, n = pcall(CreateFrame, "Frame", nil, v, "BackdropTemplate")
+    if not okN or not n then n = CreateFrame("Frame", nil, v) end
+    n:SetSize(180, 108)
+    n.title = n:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    n.title:SetPoint("TOPLEFT", 14, -14)
+    n.title:SetPoint("RIGHT", -14, 0)
+    n.title:SetJustifyH("LEFT")
+    n.title:SetWordWrap(false)
+    n.gave = n:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    n.gave:SetPoint("TOPLEFT", n.title, "BOTTOMLEFT", 0, -8)
+    n.gave:SetPoint("RIGHT", -14, 0)
+    n.gave:SetJustifyH("LEFT")
+    n.open = n:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    n.open:SetPoint("TOPLEFT", n.gave, "BOTTOMLEFT", 0, -4)
+    n.open:SetPoint("RIGHT", -14, 0)
+    n.open:SetJustifyH("LEFT")
+    n.btn = ns.UI.Button(n, 110, 22, nil, true)
+    n.btn:SetPoint("BOTTOMRIGHT", -16, 16)
+    v.note = n
+    v.t, v.last = 0, {}
     v:SetScript("OnUpdate", function(self, elapsed)
-        self.t = self.t + elapsed
-        if self.t >= 12 then self.t = 0 end
-        T.AnimatePreview(self)
+        self.t = (self.t + elapsed) % T.PV_LOOP
+        -- a setting changed (where it stands, the XP in it or apart): drawn anew in that look
+        local d = db()
+        local key = tostring(T.AsTracker()) .. tostring(d.xpSeparate)
+        if key ~= self.key then T.FillPreview(self, self.width, self.spec) return end
+        T.DrawPreview(self)
     end)
     return v
 end
 
-local function questTitle(q) return ns.L["TOG_PV_Q" .. q] end
-function T.FillPreview(v, width, s)
-    v.mode = s and s.mode or "window"
-    v.width = width
-    local turnin = v.mode == "turnin"
-    local w, pop = v.win, v.pop
-    local ms = members()
-    w:ClearAllPoints()
-    w.title:SetText(ns.L.SEC_TOGETHER)
-    if turnin then
-        w:SetPoint("TOPRIGHT", v, "TOPRIGHT", -8, -8)
-        w:SetSize(210, T.PREVIEW_H.turnin - 16)
-        pop:ClearAllPoints()
-        pop:SetPoint("LEFT", v, "LEFT", 8, 10)
-        pop:SetSize(170, 104)
-        pop.title:SetText(questTitle(1))
-        pop.gave:SetText("|cff20ff20" .. ns.L.TOG_GAVE_IN .. "|r " .. ms[2][1])
-        pop.notYet:SetText("|cffff4040" .. ns.L.TOG_NOT_YET .. "|r " .. ms[1][1])
-        pop.ok:SetText(ns.L.TOG_GOT_IT)
-        pop:Show()
-        ns.UI.Skin(pop)
-    else
-        w:SetPoint("TOP", v, "TOP", 0, -8)
-        w:SetSize(math.min(300, width - 16), T.PREVIEW_H.window - 16)
-        pop:Hide()
-    end
-    local y = 34
-    w.xpHead:ClearAllPoints()
-    w.xpHead:SetPoint("TOPLEFT", 12, -y)
-    w.xpHead:SetText(ns.L.SEC_GROUPXP)
-    y = y + 16
-    for i, m in ipairs(w.mem) do
-        classTex(m.icon, ms[i][2])
-        m.icon:ClearAllPoints()
-        m.icon:SetPoint("TOPLEFT", 12, -y)
-        m.name:SetText(ms[i][1])
-        classColour(m.name, ms[i][2])
-        m.lvl:ClearAllPoints()
-        m.lvl:SetPoint("TOPRIGHT", w, "TOPRIGHT", -12, -y)
-        m.bar:ClearAllPoints()
-        m.bar:SetPoint("TOPLEFT", 14, -(y + 17))
-        m.bar:SetPoint("RIGHT", w, "RIGHT", -14, 0)
-        y = y + 32
-    end
-    for q, b in ipairs(w.quests) do
-        b:ClearAllPoints()
-        b:SetPoint("TOPLEFT", 12, -(y + 4))
-        b:SetPoint("RIGHT", w, "RIGHT", -12, 0)
-        b.title:SetText(questTitle(q))
-        for i, r in ipairs(b.rows) do
-            classTex(r.icon, ms[i][2])
-            r.name:SetText(ms[i][1])
-            classColour(r.name, ms[i][2])
+-- the made-up state at second t: per quest, per member { counts }, done, turned in
+local function pvState(t, turnin)
+    local st = {}
+    for qi, q in ipairs(PV_QUESTS) do
+        st[qi] = {}
+        for mi = 1, 2 do
+            local m = { parts = {} }
+            local all = true
+            for gi, g in ipairs(q.goals) do
+                local pace = PV_PACE[mi][qi][gi]
+                local have = turnin and (qi == 1 and g[2] or math.floor(g[2] / 2))
+                    or math.max(0, math.min(g[2], math.floor((t - pace[1]) * pace[2])))
+                m.parts[gi] = { have, g[2] }
+                if have < g[2] then all = false end
+            end
+            m.done = all
+            m.gaveIn = turnin and qi == 1 and mi == 2
+            st[qi][mi] = m
         end
-        y = y + 64
     end
-    ns.UI.Skin(w)
-    T.AnimatePreview(v)
+    return st
 end
 
-function T.AnimatePreview(v)
-    local t, w = v.t or 0, v.win
+function T.FillPreview(v, width, s)
+    v.spec, v.width = s, width or v.width or 300
+    v.mode = s and s.mode or "window"
+    local d = db()
+    local tracker = T.AsTracker()
+    v.key = tostring(tracker) .. tostring(d.xpSeparate)
+    local f = v.win
     local turnin = v.mode == "turnin"
-    local lv = { 21, 26 }
-    for i, m in ipairs(w.mem) do
-        local p = (0.35 + 0.05 * i + 0.5 * math.min(1, t / 10)) % 1
-        if turnin then p = 0.7 - 0.25 * i end
-        m.bar:SetValue(p)
-        m.lvl:SetText(string.format("%s %d  %d %%", LEVEL or "Level", lv[i], math.floor(p * 100)))
+    local fw = tracker and math.min(250, v.width - 24 - tx()) or math.min(W, v.width - 16)
+    if turnin then fw = math.min(fw, v.width - 200) end
+    f:SetWidth(fw)
+    f:ClearAllPoints()
+    if turnin then f:SetPoint("TOPRIGHT", v, "TOPRIGHT", tracker and -tx() or -8, -8)
+    else f:SetPoint("TOP", v, "TOP", tracker and -tx() / 2 or 0, -8) end
+    -- the look: own window (skinned, title band) or the tracker's (bare, its header art)
+    f.band:SetShown(not tracker); f.bandLine:SetShown(not tracker); f.title:SetShown(not tracker)
+    f.lock:SetShown(not tracker); f.grip:SetShown(not tracker)
+    f.thead:SetShown(tracker)
+    f.title:SetText(ns.L.SEC_TOGETHER)
+    f.thead.text:SetText(ns.L.SEC_TOGETHER)
+    f.cmp:ClearAllPoints()
+    f.cmp:SetPoint("RIGHT", tracker and f.thead.toggle or f.lock, "LEFT", -(tracker and 10 or GAP), 0)
+    f.content:ClearAllPoints()
+    if tracker then
+        local look = T:TrackerLook()
+        f.thead.bg:SetWidth(fw + tx())
+        f.thead.text:ClearAllPoints()
+        f.thead.text:SetPoint("LEFT", tx() + 4, 0)
+        if look.headFont then f.thead.text:SetFont(unpack(look.headFont)) end
+        f.content:SetPoint("TOPLEFT", 0, -TRACK_HEAD)
+        f.content:SetWidth(fw)
+        ns.UI.Unskin(f)
+    else
+        f.content:SetPoint("TOPLEFT", PAD, -TOP)
+        f.content:SetWidth(fw - 2 * PAD)
+        ns.UI.Skin(f)
     end
-    local L = ns.L
-    for q, b in ipairs(w.quests) do
-        local done = 0
-        for i, r in ipairs(b.rows) do
-            local n
-            if turnin then n = 10 else n = math.max(0, math.min(10, math.floor((t - (i - 1) - (q - 1) * 2) * 1.3))) end
-            if q == 2 and not turnin then n = math.min(n, i == 1 and 6 or 4) end
-            if turnin and q == 1 and i == 2 then
-                r.count:SetText("|cff20ff20" .. L.TOG_TURNEDIN .. "|r")
-            elseif n >= 10 then
-                r.count:SetText("|cff20ff20" .. L.TOG_DONE .. "|r"); done = done + 1
-            else
-                r.count:SetText(n .. "/10")
+    -- the note (turn-in view), left of the window
+    local n = v.note
+    n:SetShown(turnin)
+    if turnin then
+        n:ClearAllPoints()
+        n:SetPoint("TOPRIGHT", f, "TOPLEFT", tracker and -(tx() + 8) or -8, -(tracker and 60 or 80))
+        n:SetWidth(math.max(150, v.width - fw - 30 - (tracker and tx() or 0)))
+        n.title:SetText(ns.L.TOG_PV_QA)
+        n.gave:SetText("|cff20ff20" .. ns.L.TOG_GAVE_IN .. "|r " .. T.PV_PARTNER[1])
+        n.open:SetText("|cffff5040" .. ns.L.TOG_NOT_YET .. "|r " .. me())
+        n.btn:SetText(ns.L.TOG_GOT_IT)
+        ns.UI.Skin(n)
+    end
+    for _, b in ipairs(f.blocks) do b.last = {}; b.wasDone = nil end
+    v.full = 0
+    T.DrawPreview(v)
+    -- as tall as the most it needs in the loop (the most lines at the start)
+    local h = (v.full or 300) + 16
+    v.height = h
+    return h
+end
+
+-- one frame of the scene, drawn like T:UpdateWindow draws the window
+function T.DrawPreview(v)
+    local f, t = v.win, v.t or 0
+    local turnin = v.mode == "turnin"
+    local tracker = T.AsTracker()
+    local look = tracker and T:TrackerLook()
+    local d = db()
+    local width = f.content:GetWidth()
+    local names = pvMembers()
+    local st = pvState(turnin and T.PV_LOOP or t, turnin)
+    local animate = ns.db.panel.animations ~= false
+    local y = 0
+    -- the group's XP: the shared rows (GroupXP), filling slowly
+    if not d.xpSeparate and ns.GroupXP then
+        local lv = pvLevel()
+        local function e(i, name, lvl, share, rested, quest, free, ammo)
+            local mx = 1000 + lvl * 100
+            return { name = name, level = lvl, xp = math.floor(mx * share), max = mx, rested = math.floor(mx * rested),
+                quest = math.floor(mx * quest), free = free, slots = 64, ammo = ammo, self = i == 1 }
+        end
+        local grow = turnin and 0 or 0.25 * (t / T.PV_LOOP)
+        local list = { e(1, names[1], lv, 0.4 + grow, 0.15, 0.08, 31, nil), e(2, names[2], lv + 1, 0.22 + grow, 0, 0.1, 9, 150) }
+        f.xp.head:SetText(ns.L.SEC_GROUPXP)
+        f.xp.head:SetShown(not tracker)
+        f.xp.sec:SetShown(tracker)
+        f.xp.line:SetShown(not tracker)
+        if tracker then f.xp.sec:Update(ns.L.SEC_GROUPXP) end
+        f.xp.host:ClearAllPoints()
+        f.xp.host:SetPoint("TOPLEFT", tracker and tx() or 0, tracker and -TRACK_SEC or -20)
+        f.xp.host:SetPoint("RIGHT")
+        local h = ns.GroupXP:Render(f.xp.host, list, width - (tracker and tx() or 0))
+        f.xp.host:SetHeight(h)
+        f.xp:ClearAllPoints()
+        f.xp:SetPoint("TOPLEFT", f.content, "TOPLEFT", 0, 0)
+        f.xp:SetPoint("RIGHT", f.content, "RIGHT", 0, 0)
+        f.xp:SetHeight((tracker and TRACK_SEC or 20) + h + (tracker and 0 or 6))
+        f.xp:Show()
+        y = f.xp:GetHeight() + (tracker and 2 or 6)
+    else
+        f.xp:Hide()
+    end
+    f.qhead:SetShown(tracker)
+    if tracker then
+        f.qhead:Update(ns.L.TOG_SEC_QUESTS)
+        f.qhead:ClearAllPoints()
+        f.qhead:SetPoint("TOPLEFT", f.content, "TOPLEFT", 0, -y)
+        f.qhead:SetPoint("RIGHT", f.content, "RIGHT", 0, 0)
+        y = y + TRACK_SEC + 2
+    end
+    for qi, b in ipairs(f.blocks) do
+        local q = PV_QUESTS[qi]
+        local lvl = pvLevel() + qi - 1
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", f.content, "TOPLEFT", 0, -y)
+        b:SetPoint("RIGHT", f.content, "RIGHT", 0, 0)
+        b.sep:SetShown(qi > 1 and not tracker)
+        b.title:ClearAllPoints()
+        local doneAll = st[qi][1].done and (st[qi][2].done or st[qi][2].gaveIn)
+        if tracker then
+            b.poiBase:Show(); b.poi:Show()
+            ns.SetAtlas(b.poiBase, "togPoiBase", look.poiBase)
+            ns.SetAtlas(b.poi, doneAll and "togPoiDone" or "togPoi", doneAll and look.poiDone or look.poi)
+            b.poiBase:ClearAllPoints()
+            b.poiBase:SetPoint("CENTER", b, "TOPLEFT", tx() + 1, -11)
+            b.title:SetPoint("TOPLEFT", tx() + TRACK_INDENT, -5)
+            if look.titleFont then b.title:SetFont(unpack(look.titleFont)) else b.title:SetFontObject(look.titleObj) end
+            b.hide:SetTexture(ICON_HIDE[3]); b.hide:SetTexCoord(0, 1, 0, 1)
+            if not b.trackerGlow then
+                b.trackerGlow = true
+                ns.SetAtlas(b.glow, "togBarGlow", { "ui-questtracker-objfx-barglow" })
+                b.glow:SetBlendMode("ADD")
+                b.glow:ClearAllPoints()
+                b.glow:SetPoint("TOPLEFT", -8, 4)
+                b.glow:SetPoint("RIGHT", 0, 0)
+                b.glow:SetHeight(28)
+            end
+        else
+            b.poiBase:Hide(); b.poi:Hide()
+            b.title:SetPoint("TOPLEFT", 0, -7)
+            b.title:SetFontObject(GameFontNormal)
+            if not ns.SetAtlas(b.hide, ICON_HIDE[1], ICON_HIDE[2]) then b.hide:SetTexture(ICON_HIDE[3]); b.hide:SetTexCoord(0, 1, 0, 1) end
+            if b.trackerGlow or not b.plainGlow then
+                b.trackerGlow, b.plainGlow = nil, true
+                b.glow:SetBlendMode("BLEND")
+                b.glow:ClearAllPoints()
+                b.glow:SetAllPoints()
+                b.glow:SetTexture("Interface\\Buttons\\WHITE8x8")
             end
         end
-        -- done by both: the title green and a golden glow; the turn-in view: the first quest glows red
-        local both = done == #b.rows
-        if turnin and q == 1 then
-            b.glow:SetColorTexture(0.75, 0.08, 0.05, 0.35 + 0.25 * math.cos(t * 5))
-            b.title:SetTextColor(1, 0.82, 0)
-        elseif both then
-            b.glow:SetColorTexture(1, 0.82, 0.3, 0.12 + 0.1 * math.cos(t * 4))
-            b.title:SetTextColor(0.13, 1, 0.13)
-        else
-            b.glow:SetColorTexture(0, 0, 0, 0)
-            b.title:SetTextColor(1, 0.82, 0)
+        b.title:SetPoint("RIGHT", -22, 0)
+        b.title:SetText("[" .. lvl .. "] " .. ns.L[qi == 1 and "TOG_PV_QA" or "TOG_PV_QB"])
+        local cr, cg, cb = 1, 0.82, 0
+        if GetQuestDifficultyColor then
+            local ok, c = pcall(GetQuestDifficultyColor, lvl)
+            if ok and type(c) == "table" and c.r then cr, cg, cb = c.r, c.g, c.b end
         end
+        b.title:SetTextColor(cr, cg, cb)
+        -- the glow: red pulse while waiting for you to turn it in; golden once when both are done
+        local pk = b.trackerGlow and 3 or 1
+        if turnin and qi == 1 then
+            b.glow:SetVertexColor(0.9, 0.1, 0.05)
+            b.glow:SetAlpha(math.min(1, pk * (0.08 + 0.32 * (0.5 + 0.5 * math.sin(t * 5)))))
+        else
+            if doneAll and b.wasDone == false then b.doneAt = t end
+            b.wasDone = doneAll
+            if not doneAll then b.doneAt = nil end
+            b.glow:SetVertexColor(1, 0.82, 0.3)
+            local since = b.doneAt and (t - b.doneAt) or 99
+            b.glow:SetAlpha(animate and since < 2.4 and math.min(1, pk * 0.28 * (0.5 + 0.5 * math.cos(since * 2 * math.pi / 0.8))) or 0)
+        end
+        -- the lines: a member still at it with their goals below; who is done gets one line with the word
+        local lines = {}
+        for mi, name in ipairs(names) do
+            local m = st[qi][mi]
+            if m.gaveIn then lines[#lines + 1] = { name = name, text = "|cff20ff20" .. ns.L.TOG_TURNEDIN .. "|r", key = name }
+            elseif m.done then lines[#lines + 1] = { name = name, text = "|cff20ff20" .. ns.L.TOG_DONE .. "|r", key = name }
+            else
+                lines[#lines + 1] = { who = name, key = name }
+                for gi, g in ipairs(q.goals) do
+                    local have, need = m.parts[gi][1], m.parts[gi][2]
+                    lines[#lines + 1] = { goal = ns.L[g[1]], sub = true, key = name .. "#" .. gi,
+                        text = (have >= need and "|cff20ff20" or "") .. have .. "/" .. need .. (have >= need and "|r" or "") }
+                end
+            end
+        end
+        local acc = 0
+        local grey = tracker and look.lineColor or { 0.82, 0.82, 0.82 }
+        for k, ln in ipairs(lines) do
+            local r = pvRow(b, k)
+            local name = ln.name or ln.who
+            local yy = (tracker and -TRACK_TITLE or -HEAD - 6) - acc
+            acc = acc + ROW
+            local left = (tracker and (tx() + TRACK_INDENT) or 6) + (ln.sub and 12 or 0)
+            r.icon:ClearAllPoints(); r.icon:SetPoint("TOPLEFT", left, yy)
+            r.name:ClearAllPoints(); r.prog:ClearAllPoints(); r.dash:ClearAllPoints()
+            for _, fs in ipairs({ r.dash, r.name, r.prog }) do
+                if tracker then
+                    if look.lineFont then fs:SetFont(unpack(look.lineFont)) else fs:SetFontObject(look.lineObj) end
+                else
+                    fs:SetFontObject(GameFontHighlightSmall)
+                end
+            end
+            if ln.goal then
+                r.icon:Hide()
+                r.dash:SetPoint("TOPLEFT", left, yy - 1); r.dash:Show()
+                r.dash:SetTextColor(unpack(grey))
+                r.name:SetPoint("TOPLEFT", r.dash, "TOPRIGHT", 2, 0)
+                r.name:SetText(ln.goal .. (tracker and ":" or ""))
+                r.name:SetTextColor(unpack(grey))
+                if tracker then r.prog:SetPoint("LEFT", r.name, "RIGHT", 4, 0) else r.prog:SetPoint("TOPRIGHT", 0, yy) end
+            else
+                if tracker then
+                    r.icon:Hide()
+                    if ln.who then
+                        r.dash:Hide()
+                        r.name:SetPoint("TOPLEFT", left, yy - 1)
+                    else
+                        r.dash:SetPoint("TOPLEFT", left, yy - 1); r.dash:Show()
+                        r.dash:SetTextColor(unpack(grey))
+                        r.name:SetPoint("TOPLEFT", r.dash, "TOPRIGHT", 1, 0)
+                    end
+                    r.prog:SetPoint("LEFT", r.name, "RIGHT", 4, 0)
+                else
+                    r.dash:Hide()
+                    classIcon(r.icon, name)
+                    r.name:SetPoint("LEFT", r.icon, "RIGHT", 4, 0)
+                    r.prog:SetPoint("TOPRIGHT", 0, yy)
+                end
+                r.name:SetText(T.ShowName(name, width) .. ((tracker or ln.who) and ":" or ""))
+                r.name:SetTextColor(classColor(name))
+            end
+            local text = ln.text or ""
+            -- new progress: the line lights up (as in the window)
+            if animate and b.last[ln.key] and b.last[ln.key] ~= text then r.flashAt = t end
+            b.last[ln.key] = text
+            local since = r.flashAt and (t - r.flashAt) or 99
+            if since < 0 then since = 99 end
+            local secs, top = tracker and 0.9 or 1.2, tracker and 0.9 or 0.35
+            r.flash:ClearAllPoints()
+            if tracker then
+                if not r.trackerFlash then
+                    r.trackerFlash = true
+                    ns.SetAtlas(r.flash, "togLineGlow", { "ui-questtracker-objfx_lineglow" })
+                    r.flash:SetBlendMode("ADD")
+                end
+                r.flash:SetPoint("TOPLEFT", left - 6, yy - ROW + 4); r.flash:SetPoint("RIGHT"); r.flash:SetHeight(8)
+            else
+                if r.trackerFlash or not r.plainFlash then
+                    r.trackerFlash, r.plainFlash = nil, true
+                    r.flash:SetBlendMode("BLEND"); r.flash:SetColorTexture(1, 0.82, 0.3, 1)
+                end
+                r.flash:SetPoint("TOPLEFT", 0, yy + 2); r.flash:SetPoint("RIGHT"); r.flash:SetHeight(ROW)
+            end
+            r.flash:SetAlpha(since < secs and top * (1 - since / secs) or 0)
+            r.prog:SetText(text)
+            r.prog:SetTextColor(unpack(tracker and grey or { 1, 1, 1 }))
+            r.prog:SetWordWrap(false)
+            r.name:Show(); r.prog:Show()
+        end
+        for x = #lines + 1, #b.rows do
+            local r = b.rows[x]
+            r.name:Hide(); r.prog:Hide(); r.icon:Hide(); r.dash:Hide(); r.flash:SetAlpha(0)
+        end
+        local bh = tracker and (TRACK_TITLE + acc + TRACK_GAP) or (HEAD + 10 + acc)
+        b:SetHeight(bh)
+        b:Show()
+        y = y + bh
     end
+    f.content:SetHeight(math.max(1, y))
+    local fh = tracker and (TRACK_HEAD + y + 4) or (TOP + y + 24)
+    f:SetHeight(fh)
+    v.full = math.max(v.full or 0, fh)
 end
