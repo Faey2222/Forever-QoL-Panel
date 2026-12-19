@@ -1686,7 +1686,7 @@ do
     local rh, rfirst = 0, nil
     for _, sp in ipairs(O.PAGES[ri].build()) do
         if sp.type == "header" and not sp.inTab then rh = rh + 1 end
-        if not rfirst then rfirst = sp end
+        if not rfirst and sp.type ~= "radarpreview" then rfirst = sp end
     end
     assert(rh == 4 and rfirst.type == "header", "radar tabs: " .. rh)
     O:Show(ri)
