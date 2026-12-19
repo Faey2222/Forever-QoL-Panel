@@ -2096,6 +2096,11 @@ for i = 1, #ns.Options.PAGES do
             assert(LO.CompareFor("new", "WARRIOR", "DAMAGER", { [5] = "plain" }) == nil, "armour-only piece read as an empty slot")
             assert(LO.CompareFor("new", "WARRIOR", "DAMAGER", {}) == math.huge, "empty slot")
             assert(LO.CompareFor("new", "WARRIOR", "DAMAGER", { [5] = "old" }) > 0, "another player's upgrade")
+            -- their talents decide the spec: the tree with the most points, the group role only without any
+            local tabs = ns.WeightData.WARRIOR.tabs
+            assert(LO.ProfileForTalents("WARRIOR", { 0, 5, 31 }) == tabs[3], "talents: the tree with the most points")
+            assert(LO.ProfileForTalents("WARRIOR", { 0, 0, 0 }) == nil, "talents without points")
+            assert(LO.CompareFor("new", "WARRIOR", "TANK", { [5] = "old" }, { 31, 0, 0 }) ~= nil, "compare with talents")
             assert(LO:Compare("robe"), "cloth for a warrior")
             -- weapon skills: an axe only once one-handed axes are learned; nothing readable leaves nothing out
             do

@@ -107,6 +107,7 @@ end
 -- Yours from the loot optimizer; the others' from their gear, seen by inspecting them (one at a time, out of combat),
 -- rated with our weights for the spec their group role suggests.
 F.gear = {}
+F.talents = {}   -- the points per talent tree, by GUID: the spec rated for (else the group role)
 local inspectQueue, inspecting = {}, nil
 -- the group unit of a player in a roll: by the GUID the roll history gives, else by name (Forever's display names
 -- may carry a surname that the unit's name lacks, and names from the history may carry the realm)
@@ -143,7 +144,7 @@ function F.UpgradeOf(d, p)
             return nil
         end
         local role = UnitGroupRolesAssigned and UnitGroupRolesAssigned(unit) or "DAMAGER"
-        local ok, pct = pcall(ns.LootOpt.CompareFor, d.link, p.class or select(2, UnitClass(unit)), role, gear)
+        local ok, pct = pcall(ns.LootOpt.CompareFor, d.link, p.class or select(2, UnitClass(unit)), role, gear, F.talents[guid])
         if not ok then ns.Debug.Set("rollUpgradeError", tostring(pct)) end
         v = ok and pct or nil
         if v == nil then return nil end   -- asked again on the next refresh (the item's data may still be loading)
@@ -200,10 +201,12 @@ function F:InspectReady(guid)
         gear[slot] = link or (id and ("item:" .. id)) or nil
     end
     F.gear[guid] = gear
+    local okT, talents = pcall(ns.LootOpt.InspectedTalents)
+    F.talents[guid] = okT and talents or F.talents[guid]
     if partial then inspectQueue[guid] = inspecting.unit end
     local have = 0
     for _, l in pairs(gear) do if l then have = have + 1 end end
-    ns.Debug.Set("rollInspect", { got = UnitName(inspecting.unit), items = have, known = F.KnownGear() })
+    ns.Debug.Set("rollInspect", { got = UnitName(inspecting.unit), items = have, talents = F.talents[guid] and table.concat(F.talents[guid], "/") or "none", known = F.KnownGear() })
     inspecting = nil
     if ClearInspectPlayer and not (InspectFrame and InspectFrame:IsShown()) then ClearInspectPlayer() end
     for _, d in ipairs(R.drops) do d.upg = nil end

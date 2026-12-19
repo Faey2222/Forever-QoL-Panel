@@ -580,13 +580,36 @@ function LO.ProfileForRole(cls, role)
     for _, key in ipairs(d.tabs) do if not avoid[key] or (cls == "PALADIN" and key == "retribution") then return key end end
     return d.tabs[1]
 end
-function LO.CompareFor(link, cls, role, gear)
+-- another player's profile from the points in their talent trees (seen by inspecting): the tree with the most;
+-- nil without points (below level 10, or the client did not tell)
+function LO.ProfileForTalents(cls, points)
+    local d = data(cls)
+    if not (d and type(points) == "table") then return nil end
+    local best, bestPts = nil, 0
+    for i, n in ipairs(points) do if (n or 0) > bestPts then best, bestPts = i, n end end
+    return best and d.tabs[best] or nil
+end
+-- the talent points per tree of the unit being inspected
+function LO.InspectedTalents()
+    if not GetTalentTabInfo then return nil end
+    local n = (GetNumTalentTabs and GetNumTalentTabs(true)) or 3
+    local list, any = {}, false
+    for i = 1, math.min(n or 3, 3) do
+        local ok, a, b, c, d, e = pcall(GetTalentTabInfo, i, true)
+        local r = ok and { a, b, c, d, e } or {}
+        local points = type(r[5]) == "number" and r[5] or (type(r[3]) == "number" and r[3]) or 0
+        list[i] = points
+        if points > 0 then any = true end
+    end
+    return any and list or nil
+end
+function LO.CompareFor(link, cls, role, gear, talents)
     local i = info(link)
     if not (i and i.equipLoc and SLOTS[i.equipLoc] and cls and data(cls)) then return nil end
     if not canWear(i.classID, i.subID, cls) then return nil end
     local newStats = LO.Stats(link)
     if not newStats then return nil end
-    local profile = LO.ProfileForRole(cls, role)
+    local profile = LO.ProfileForTalents(cls, talents) or LO.ProfileForRole(cls, role)
     local w = LO.Weights(cls, profile)
     local new = score(newStats, w)
     local best
