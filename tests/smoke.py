@@ -1114,6 +1114,13 @@ do
     ns.Options:Show(ei)
     local ep = ns.Options.frame.previewPanel.pool.emotepreview
     assert(ep and ep[1] and ep[1].wheel.count == 5 and ep[1].wheel.slots[1].token == "HELLO", "emote wheel preview")
+    -- the notices: their examples in the set look; questing together: the window's picture
+    for i, p in ipairs(ns.Options.PAGES) do if p.title == "SEC_WARNINGS" then ns.Options:Show(i) end end
+    local wp = ns.Options.frame.previewPanel.pool.warnpreview
+    assert(ns.Options.frame.previewPanel:IsShown() and wp and wp[1] and wp[1].stage.rows[2] and wp[1].stage.rows[2]:IsShown(), "notices preview")
+    for i, p in ipairs(ns.Options.PAGES) do if p.title == "SEC_TOGETHER" then ns.Options:Show(i) end end
+    local sp = ns.Options.frame.previewPanel.pool.shotpreview
+    assert(ns.Options.frame.previewPanel:IsShown() and sp and sp[1] and sp[1]:IsShown(), "questing together preview")
     for i, p in ipairs(ns.Options.PAGES) do if p.title == "SEC_GAMEPLAY" then ns.Options:Show(i) end end
     assert(not ns.Options.frame.previewPanel:IsShown(), "preview window on a page without one")
     ns.Options.tabOf = nil

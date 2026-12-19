@@ -10,11 +10,12 @@
 
 #### Changed
 - Notices (consumables, buffs and the like) now also show while you are mounted
-- The settings window is easier to find your way in: a bar of icons on the left holds the main sections (Start, General, Interface, Combat, Automation, Group, Notices, More), the list beside it only the chosen section's pages. A section remembers the page you last had open. The search sits in the window's header. The start page "For your class" takes the full width: your class crest on top, its quick settings, and tiles to the pages that matter for it. Nameplates and druid mana moved to the new Combat section
-- Previews (nameplates, druid mana, action buttons, quick emotes) now sit in their own window beside the settings, so they stay in sight while you scroll and change things
+- The settings window is easier to find your way in: a bar of icons on the left holds the main sections (Start, General, Interface, Combat, Automation, Group, Notices, More), the list beside it only the chosen section's pages. A section remembers the page you last had open. The search sits in the window's header. The start page "For your class" takes the full width: your class crest and name in its head, your procs and the class's switches as tiles, and tiles to the pages that matter for it. Nameplates and druid mana moved to the new Combat section
+- Previews (nameplates, druid mana, action buttons, quick emotes, notices, questing together, radar) now sit in their own window beside the settings, so they stay in sight while you scroll and change things. Notices get a live preview of their look
 - The loot optimizer's tooltip is slimmer: the spec and the percentage ("Fire: +12 %"), green when better, red when worse, without the sentence after it
 
 #### Fixed
+- Switching the colour scheme now shows at once (it took a second switch)
 - In a group mostly using the addon, Blizzard's quest tracker is now hidden instead of folded up. Folding it from addon code made the game's objective tracker and Edit Mode run into "Auras cannot be accessed when secret" warnings
 
 Ideas, wishes or bugs? Let us know on CurseForge, GitHub or at www.readycheck.org.

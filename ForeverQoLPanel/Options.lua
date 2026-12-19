@@ -966,7 +966,7 @@ local PAGES = {
             -- the window (the text how it works only here, not on every tab)
             header(L.TOG_SEC_WINDOW),
             { type = "text", label = L.TOG_TEXT },
-            { type = "shot", name = "together", label = L.SHOT_TOGETHER, height = 170 },
+            { type = "shotpreview", name = "together", label = L.SHOT_TOGETHER, height = 170 },
             check(L.OPT_TOG_WINDOW, L.OPT_TOG_WINDOW_TIP, together, "window", Tg),
             -- where it stands: two screenshots to pick from
             bind({ type = "pictures", height = 170, label = L.OPT_TOG_PLACE, tip = L.OPT_TOG_PLACE_TIP, values = ns.Together.PlacePictures(),
@@ -999,7 +999,7 @@ local PAGES = {
             check(L.OPT_TOG_TRACKACTIVE, L.OPT_TOG_TRACKACTIVE_TIP, together, "trackActive", Tg),
             -- done and turned in
             header(L.TOG_SEC_TURNIN),
-            { type = "shot", name = "turnin", label = L.SHOT_TURNIN, height = 140 },
+            { type = "shotpreview", name = "turnin", label = L.SHOT_TURNIN, height = 140 },
             check(L.OPT_TOG_SOUNDDONE, L.OPT_TOG_SOUNDDONE_TIP, together, "soundAllDone", Tg),
             check(L.OPT_TOG_TURNIN, L.OPT_TOG_TURNIN_TIP, together, "turnInWatch", Tg),
             check(L.OPT_TOG_SOUNDTURNIN, L.OPT_TOG_SOUNDTURNIN_TIP, together, "soundTurnIn", { "together", "togturnin" }, { indent = true }),
@@ -1022,6 +1022,8 @@ local PAGES = {
                 function() ns.Warnings.PlaySound(ns.db.warnings["sound" .. cat]) end, true)
         end
         return {
+            -- before the first title: on every tab
+            { type = "warnpreview" },
             header(L.WARN_GROUP_BUFFS),
             check(L.OPT_WARN_CLASS, nil, warnings, "classBuffs", Wd),
             sound("Class", { "warnings", "wclass" }),
@@ -1098,7 +1100,7 @@ local PAGES = {
             -- how it works and what it looks like: only on the first tab
             header(L.SEC_RADAR_DETECT),
             { type = "text", label = L.RADAR_TEXT },
-            { type = "shot", name = "radar", label = L.SHOT_RADAR, height = 170 },
+            { type = "shotpreview", name = "radar", label = L.SHOT_RADAR, height = 170 },
             slider(L.OPT_RADAR_TIMEOUT, L.OPT_RADAR_TIMEOUT_TIP, "timeout", 15, 300, 15, " s", Rd, radar),
             check(L.OPT_RADAR_RESTING, nil, radar, "quietResting", Rd),
             choice(L.OPT_RADAR_BG, L.OPT_RADAR_BG_TIP, radar, "bgMode", { { "off", L.RADAR_BG_OFF },

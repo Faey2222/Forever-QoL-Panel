@@ -722,25 +722,31 @@ local function styleRow(r, width)
     end
 end
 
+-- row i of frame f showing warning w ({ icon, text }) in the look set in the options
+local function placeRow(f, i, w)
+    local r = row(f, i)
+    local gap = db().rowGap or 8
+    r.baseY = -(i - 1) * (ICON + gap)
+    anchorRow(r)
+    r.text:SetText(w[2])
+    styleRow(r, 0)
+    local width = ICON + 8 + (r.text:GetStringWidth() or 0)
+    -- centred, or aligned to the left or right edge of the box
+    r.icon:ClearAllPoints()
+    local align = db().align or "center"
+    if align == "left" then r.icon:SetPoint("LEFT", r, "LEFT", 0, 0)
+    elseif align == "right" then r.icon:SetPoint("LEFT", r, "RIGHT", -width, 0)
+    else r.icon:SetPoint("LEFT", r, "CENTER", -width / 2, 0) end
+    styleRow(r, width)
+    styleIcon(r, w[1])
+    r:Show()
+    return r
+end
+
 local function showGroup(f, list)
     local seen = {}
     for i, w in ipairs(list) do
-        local r = row(f, i)
-        local gap = db().rowGap or 8
-        r.baseY = -(i - 1) * (ICON + gap)
-        anchorRow(r)
-        r.text:SetText(w[2])
-        styleRow(r, 0)
-        local width = ICON + 8 + (r.text:GetStringWidth() or 0)
-        -- centred, or aligned to the left or right edge of the box
-        r.icon:ClearAllPoints()
-        local align = db().align or "center"
-        if align == "left" then r.icon:SetPoint("LEFT", r, "LEFT", 0, 0)
-        elseif align == "right" then r.icon:SetPoint("LEFT", r, "RIGHT", -width, 0)
-        else r.icon:SetPoint("LEFT", r, "CENTER", -width / 2, 0) end
-        styleRow(r, width)
-        styleIcon(r, w[1])
-        r:Show()
+        local r = placeRow(f, i, w)
         if i == 1 then
             -- diagnosis of the icon look (read from the SavedVariables after /reload)
             ns.Debug.Set("warnIcon", { tex = tostring(w[1]), shape = tostring(db().iconShape), panel = ns.db.panel.iconBorder,
@@ -953,6 +959,40 @@ local function samples()
         { icon(id), L.WARN_MISSING:format(name(id) or "?"), "buffs", "s1" },
         { icon(WELL_FED) or FOOD_ICON, L.WARN_FOOD, "cons", "s2" },
     }
+end
+
+-- The preview in the options: the examples in the look set there (font, colour, outline, background, icon shape,
+-- alignment, row gap), on a dark piece of "screen"; the animation plays again every few seconds.
+W.PREVIEW_H = 130
+function W.MakePreview(parent)
+    local p = CreateFrame("Frame", nil, parent)
+    p.bg = p:CreateTexture(nil, "BACKGROUND")
+    p.bg:SetAllPoints()
+    p.bg:SetColorTexture(0, 0, 0, 0.35)
+    p.stage = CreateFrame("Frame", nil, p)
+    p.stage:SetSize(ROW_W, ICON + 4)
+    p.stage.rows = {}
+    p:SetScript("OnUpdate", function(self, elapsed)
+        self.t = (self.t or 0) + elapsed
+        if self.t < 4 then return end
+        self.t = 0
+        for _, r in ipairs(self.stage.rows) do if r:IsShown() then playAnim(r) end end
+    end)
+    return p
+end
+function W.FillPreview(p, width)
+    local list = samples()
+    local gap = db().rowGap or 8
+    local h = #list * (ICON + gap) - gap
+    p.stage:ClearAllPoints()
+    p.stage:SetPoint("TOP", p, "TOP", 0, -math.max(8, (W.PREVIEW_H - h) / 2))
+    p.stage:SetSize(math.min(ROW_W, width - 16), h)
+    for i, w in ipairs(list) do
+        local r = placeRow(p.stage, i, w)
+        r:SetWidth(math.min(ROW_W, width - 16))
+        if not r.previewed then r.previewed = true; playAnim(r) end
+    end
+    for i = #list + 1, #p.stage.rows do p.stage.rows[i]:Hide() end
 end
 
 function W:SetMoving(on)

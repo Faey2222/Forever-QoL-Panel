@@ -1530,7 +1530,8 @@ end
 
 -- The previews (nameplates, druid mana, action buttons, the emote wheel): made once, filled for a width. Shown in
 -- the preview window beside the options (see UI.PreviewPanel), in a page only where there is none.
-UI.PREVIEW_H = { nppreview = 120, manapreview = 96, buttonpreview = 96, emotepreview = 330 }
+UI.PREVIEW_H = { nppreview = 120, manapreview = 96, buttonpreview = 96, emotepreview = 330, warnpreview = 130,
+    shotpreview = 0 }   -- a screenshot: as high as it comes out
 local FILL = {}
 function FILL.nppreview(w, width)
     -- the plate at the size the game draws it now (as last seen, else its layout numbers)
@@ -1579,6 +1580,33 @@ function FILL.buttonpreview(w, width)
     if ns.ButtonState then ns.ButtonState:Preview(w) end
 end
 function MAKE.emotepreview(f) return ns.EmoteWheel.MakePreview(f.content) end
+function MAKE.warnpreview(f) return ns.Warnings.MakePreview(f.content) end
+function FILL.warnpreview(w, width) ns.Warnings.FillPreview(w, width) end
+-- a screenshot of a window that only shows with a group (questing together, the radar): the picture as wide as the
+-- preview window, its caption below; returns the height it took
+function MAKE.shotpreview(f) return MAKE.shot(f) end
+function FILL.shotpreview(w, width, s)
+    local d = ns.SHOTS and ns.SHOTS[s.name]
+    if not d then return 0 end
+    local iw = width - 8
+    local ih = math.floor(iw / d.aspect)
+    local maxH = 300
+    if ih > maxH then ih = maxH; iw = math.floor(ih * d.aspect) end
+    w.img:SetTexture(ns.MEDIA .. "shots\\" .. s.name)
+    w.img:SetTexCoord(0, d.u, 0, d.v)
+    w.img:ClearAllPoints()
+    w.img:SetPoint("TOP", w, "TOP", 0, -4)
+    w.img:SetSize(iw, ih)
+    w.frame:ClearAllPoints()
+    w.frame:SetPoint("TOPLEFT", w.img, "TOPLEFT", -4, 4)
+    w.frame:SetPoint("BOTTOMRIGHT", w.img, "BOTTOMRIGHT", 4, -4)
+    w.caption:SetWidth(width - 8)
+    w.caption:SetText(s.label or "")
+    w.caption:ClearAllPoints()
+    w.caption:SetPoint("TOP", w.img, "BOTTOM", 0, -6)
+    local ch = (s.label and s.label ~= "") and ((w.caption:GetStringHeight() or 12) + 8) or 0
+    return ih + 8 + ch
+end
 function FILL.emotepreview(w, width) ns.EmoteWheel.FillPreview(w, width, UI.PREVIEW_H.emotepreview) end
 function UI.IsPreview(s) return type(s) == "table" and UI.PREVIEW_H[s.type] ~= nil end
 function UI.FillPreview(w, kind, width) FILL[kind](w, width) end
@@ -1618,7 +1646,8 @@ function UI.ShowPreviews(owner, specs)
         local w = take(p, s.type, function() return MAKE[s.type](p) end)
         w:SetSize(width, h)
         w:SetPoint("TOPLEFT", p.content, "TOPLEFT", 0, -y)
-        FILL[s.type](w, width)
+        local took = FILL[s.type](w, width, s)
+        if type(took) == "number" then h = took; w:SetHeight(h) end
         y = y + h + 12
     end
     p.content:SetHeight(math.max(10, y))
@@ -1752,7 +1781,7 @@ function Window:Render(specs, onChange)
             local w = take(f, s.type, function() return MAKE[s.type](f) end)
             w:SetSize(width, h)
             w:SetPoint("TOPLEFT", 0, -y)
-            FILL[s.type](w, width)
+            FILL[s.type](w, width, s)
             y = y + h + GAP
         elseif s.type == "note" then
             -- a visible hint inside the card, under the setting it belongs to: an info mark and grey text
