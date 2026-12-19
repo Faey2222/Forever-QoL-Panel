@@ -991,6 +991,34 @@ function MAKE.note(f)
     return w
 end
 
+-- a framed hint that must not be missed: an info mark (a warning sign when it warns), text, a coloured rim
+function MAKE.callout(f)
+    local ok, w = pcall(CreateFrame, "Frame", nil, f.content, "BackdropTemplate")
+    if not ok or not w then w = CreateFrame("Frame", nil, f.content) end
+    if w.SetBackdrop then
+        w:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+    end
+    w.icon = w:CreateTexture(nil, "ARTWORK")
+    w.icon:SetSize(18, 18)
+    w.icon:SetPoint("TOPLEFT", 10, -9)
+    w.label = w:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    w.label:SetPoint("TOPLEFT", 36, -10)
+    w.label:SetJustifyH("LEFT")
+    w.label:SetSpacing(2)
+    return w
+end
+function UI.PaintCallout(w, warn)
+    if w.SetBackdrop then
+        if warn then
+            w:SetBackdropColor(0.35, 0.05, 0.03, 0.55); w:SetBackdropBorderColor(1, 0.3, 0.2, 0.95)
+        else
+            w:SetBackdropColor(0.3, 0.22, 0.02, 0.4); w:SetBackdropBorderColor(1, 0.78, 0.2, 0.9)
+        end
+    end
+    w.icon:SetTexture(warn and "Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew" or "Interface\\FriendsFrame\\InformationIcon")
+    w.label:SetTextColor(warn and 1 or 1, warn and 0.75 or 0.92, warn and 0.7 or 0.7)
+end
+
 -- a tile (the "More addons" page), upright: the logo on top, name, a few lines about it, a status line at the bottom
 local TILE_H, TILE_COLS = 236, 3
 function MAKE.jump(f)
@@ -2011,6 +2039,16 @@ function Window:Render(specs, onChange)
                 w:SetScript("OnClick", function() click(); j.onClick() end)
             end
             y = y + math.ceil(#s.items / cols) * 64 - 10 + GAP
+        elseif s.type == "callout" then
+            closeCard()
+            local w = take(f, "callout", function() return MAKE.callout(f) end)
+            w.label:SetWidth(width - 50)
+            w.label:SetText(s.label)
+            UI.PaintCallout(w, s.warn)
+            local h = textHeight(w.label) + 20
+            w:SetSize(width, h)
+            w:SetPoint("TOPLEFT", 0, -y)
+            y = y + h + 16
         elseif s.type == "text" then
             closeCard()
             local w = take(f, "text", function() return MAKE.text(f) end)

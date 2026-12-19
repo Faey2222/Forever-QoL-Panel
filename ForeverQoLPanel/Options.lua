@@ -538,7 +538,7 @@ local PAGES = {
             header(L.ERR_SEC_SETTINGS),
             { type = "text", label = L.ERR_TEXT },
             -- another addon that collects errors may keep them to itself: said always, and in red when it does
-            { type = "text", label = ns.Errors.Active() and L.ERR_OTHER_NOTE or ("|cffff5544" .. L.ERR_OTHER_NOW .. "|r") },
+            { type = "callout", warn = not ns.Errors.Active(), label = ns.Errors.Active() and L.ERR_OTHER_NOTE or L.ERR_OTHER_NOW },
             (function() local h = header(L.ERR_SEC_NOTIFY); h.inTab = true; return h end)(),
             check(L.OPT_ERR_SOUND, nil, errors, "sound", Ed),
             choice(L.OPT_WARN_SOUND_CAT, nil, errors, "soundChoice", sounds, { "errors", "errsound" },
