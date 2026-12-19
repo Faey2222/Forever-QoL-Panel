@@ -3059,6 +3059,14 @@ for i = 1, #ns.Options.PAGES do
             local d = { link = "|cff0070dd|Hitem:6448::::::::|h[Tunic]|h|r", players = {} }
             F.UpgradeOf(d, { name = "Mira-Realm", class = "MAGE" })
             F.UpgradeOf(d, { name = "Brakka Steinfaust", guid = "G2", class = "WARRIOR" })   -- surname: found by GUID
+            -- the preview window is as wide as the roll window with its list beside it
+            local ro = ForeverQoLPanelDB.rolls
+            local keepOpens = ro.opens
+            ro.opens = "right"
+            assert(F.PreviewWidth() >= F.W * (ro.scale or 1) + F.LIST_W * (ro.listScale or 1), "preview narrower than window and list")
+            ro.opens = "below"
+            assert(F.PreviewWidth() < F.W * (ro.scale or 1) + F.LIST_W * (ro.listScale or 1), "preview too wide for a list below")
+            ro.opens = keepOpens
             assert(F.ShortName("Allería Aryona") == "Allería" and F.ShortName("Mira") == "Mira", "short names")
             F:InspectNext()
             assert(#asked == 1, "no inspect asked (realm in the name?)")

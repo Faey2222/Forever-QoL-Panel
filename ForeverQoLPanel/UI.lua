@@ -1537,7 +1537,7 @@ UI.PREVIEW_H = { nppreview = 120, manapreview = 96, buttonpreview = 96, emotepre
     shotpreview = 0, errorcode = 440, procpreview = 230, lootpreview = 130,
     radarpreview = 300, togpreview = 300, rollpreview = 230 }
 -- a window wider than the previews' (the error text) and its own title
-UI.PREVIEW_W = { errorcode = 560 }
+UI.PREVIEW_W = { errorcode = 560, rollpreview = function() return ns.RollFrames.PreviewWidth() + 28 end }
 UI.PREVIEW_TITLE = { errorcode = "ERR_CODE_TITLE" }   -- a screenshot: as high as it comes out
 local FILL = {}
 function FILL.nppreview(w, width)
@@ -1672,7 +1672,9 @@ function UI.ShowPreviews(owner, specs)
     if not specs or #specs == 0 then p:Hide() return end
     local pw, title = PREVIEW_W, "NP_PREVIEW"
     for _, s in ipairs(specs) do
-        pw = math.max(pw, UI.PREVIEW_W[s.type] or 0)
+        local want = UI.PREVIEW_W[s.type]
+        if type(want) == "function" then want = want() end   -- as wide as its content (the roll window and its list)
+        pw = math.max(pw, want or 0)
         title = UI.PREVIEW_TITLE[s.type] or title
     end
     p.title:SetText(L[title])

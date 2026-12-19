@@ -1258,6 +1258,19 @@ function F.MakePreview(parent)
     v:SetScript("OnUpdate", function(self, dt) F.DrawPreview(self, dt) end)
     return v
 end
+-- the room the preview needs: the window, and beside it a list that opens left or right
+F.PV_PAD = 8
+local function pvSizes()
+    local o = db()
+    local win, list = F.W * (o.scale or 1), F.LIST_W * (o.listScale or 1)
+    local side = o.opens == "left" or o.opens == "right"
+    return win, list, side
+end
+function F.PreviewWidth()
+    local win, list, side = pvSizes()
+    if side then return F.PV_PAD + list + 4 + win + F.PV_PAD end
+    return F.PV_PAD + math.max(win, list) + F.PV_PAD
+end
 function F.FillPreview(v, width)
     v:SetWidth(width or 320)
     v.t = v.t or 0
@@ -1285,6 +1298,7 @@ function F.DrawPreview(v, dt)
     c:ClearAllPoints()
     -- room above for a list that opens upward, the rows below otherwise
     local top = db().opens == "above" and 110 or 22
-    c:SetPoint("TOPLEFT", v, "TOPLEFT", db().opens == "left" and 0 or 8, -top)
+    local _, list = pvSizes()
+    c:SetPoint("TOPLEFT", v, "TOPLEFT", F.PV_PAD + (db().opens == "left" and list + 4 or 0), -top)
     v.state = { t = v.t, window = c.win:IsShown(), winner = d.winner and d.winner.name, rows = c.rows and #c.rows or 0 }
 end
