@@ -3094,6 +3094,12 @@ for i = 1, #ns.Options.PAGES do
         local has
         for _, l in ipairs(lines) do if l == ns.L.EARNED then has = true end end
         assert(has, "session in the realm's gold tooltip")
+        -- a left-click on either gold element opens the wealth page
+        for _, k in ipairs({ "gold", "session" }) do
+            ns.Options:OpenPage("SEC_GENERAL")
+            ns.Elements.defs[k].click(UIParent, "LeftButton")
+            assert(ns.Options.PAGES[ns.Options.index].title == "SEC_WEALTH", k .. " click opens wealth")
+        end
         ForeverQoLPanelDB.wealth[key] = nil
     """)
     dock = lua.globals().ForeverQoLPanelDock

@@ -125,6 +125,11 @@ local function sessionLines(tt)
     line(tt, L.BALANCE, signed(GetMoney() - S().startMoney))
 end
 
+-- a left-click on either gold element: the wealth page of the options
+local function openWealth(_, button)
+    if button == "LeftButton" and ns.Options then ns.Options:OpenPage("SEC_WEALTH") end
+end
+
 def("gold", {
     icon = "Interface\\Icons\\INV_Misc_Coin_01",
     flash = true,
@@ -151,7 +156,9 @@ def("gold", {
         tt:AddLine(" ")
         header(tt, L.ITEM_session)
         sessionLines(tt)
+        hint(tt, L.CLICK_WEALTH)
     end,
+    click = openWealth,
 })
 
 def("session", {
@@ -161,7 +168,9 @@ def("session", {
     tip = function(tt)
         header(tt, L.ITEM_session)
         sessionLines(tt)
+        hint(tt, L.CLICK_WEALTH)
     end,
+    click = openWealth,
 })
 
 -- Bags ----------------------------------------------------------------------------

@@ -12,7 +12,7 @@
 - **Nameplates in one place:** quest markers, combo points and threat now share the Nameplates page, a tab each, with a preview of a sample enemy plate showing what you set. The druid mana page has a preview as well
 
 #### Changed
-- The tooltip of "Gold on this realm" also shows this session: earned, spent and the balance
+- The tooltip of "Gold on this realm" also shows this session: earned, spent and the balance. A left-click on "Gold on this realm" or "Gold this session" opens the wealth page
 - Notices (consumables, buffs and the like) now also show while you are mounted
 - The settings window is easier to find your way in: a bar of icons on the left holds the main sections (Start, General, Interface, Combat, Loot, Automation, Group, Notices), the list beside it only the chosen section's pages. A section remembers the page you last had open. The search sits in the window's header. The start page "For your class" takes the full width: your class crest and name in its head, your procs and the class's switches as tiles, and tiles to the pages that matter for it. Action buttons, cast bars, nameplates, druid mana and proc alerts are in the new Combat section; the loot optimizer, loot text and looting (fast loot, the sparkle) in the new Loot section
 - Previews (nameplates, druid mana, action buttons, quick emotes, notices, questing together, radar) now sit in their own window beside the settings, so they stay in sight while you scroll and change things. Notices, proc alerts and loot text show animated examples in their set look; the radar and questing together play a short made-up scene in a loop, questing together drawn like its window in the look you chose (own window or Blizzard's objectives)
