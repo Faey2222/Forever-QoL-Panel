@@ -1102,6 +1102,15 @@ do
         assert(not (inPage and inPage.n and inPage.n > 0), "preview in the page")
     end
     ns.Options:OpenPage("SEC_NAMEPLATES", 2)
+    -- a changed size or look shows in the preview at once
+    local npd = ns.db.nameplates
+    local size, style = npd.comboSize, npd.comboStyle
+    npd.comboSize, npd.comboStyle = 28, "jade"
+    ns.Refresh()
+    local row = ns.Options.frame.previewPanel.pool.nppreview[1].combo
+    assert(row.size == 28 and row.styled == ns.ComboPlates.STYLES.jade, "combo preview follows size and look")
+    npd.comboSize, npd.comboStyle = size, style
+    ns.Refresh()
     local di
     for i, p in ipairs(ns.Options.PAGES) do if p.title == "SEC_DRUIDMANA" then di = i end end
     assert(di, "druid mana page")

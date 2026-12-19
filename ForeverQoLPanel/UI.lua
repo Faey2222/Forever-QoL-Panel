@@ -1627,6 +1627,13 @@ function FILL.shotpreview(w, width, s)
     return ih + 8 + ch
 end
 function FILL.emotepreview(w, width) ns.EmoteWheel.FillPreview(w, width, UI.PREVIEW_H.emotepreview) end
+-- a setting changed: the shown previews are drawn anew in it (size, look, ...)
+function UI.RefreshPreviews()
+    for _, owner in ipairs(UI.previewOwners or {}) do
+        local p = owner.previewPanel
+        if p and p:IsShown() and p.specs then UI.ShowPreviews(p.owner, p.specs) end
+    end
+end
 function UI.IsPreview(s) return type(s) == "table" and UI.PREVIEW_H[s.type] ~= nil end
 function UI.FillPreview(w, kind, width) FILL[kind](w, width) end
 
@@ -1648,11 +1655,14 @@ function UI.PreviewPanel(owner)
     p:SetScript("OnSizeChanged", function(s) UI.Skin(s) end)
     p:Hide()
     owner.previewPanel = p
+    UI.previewOwners = UI.previewOwners or {}
+    table.insert(UI.previewOwners, owner)
     return p
 end
 
 function UI.ShowPreviews(owner, specs)
     local p = UI.PreviewPanel(owner)
+    p.owner, p.specs = owner, specs
     for _, pool in pairs(p.pool) do
         for i = 1, #pool do pool[i]:Hide() end
         pool.n = 0

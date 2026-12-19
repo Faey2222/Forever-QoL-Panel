@@ -540,6 +540,8 @@ function ns.Refresh()
     if ns.GroupXP and ns.GroupXP.Update then ns.Debug.Call("GroupXP", ns.GroupXP.Update, ns.GroupXP) end
     -- the radar list: placed freely or back below the panel element at once
     if ns.Radar and ns.Radar.UpdateList then ns.Debug.Call("Radar", ns.Radar.UpdateList, ns.Radar) end
+    -- the previews beside the options show the change at once
+    if ns.UI and ns.UI.RefreshPreviews then ns.Debug.Call("Previews", ns.UI.RefreshPreviews) end
 end
 
 ns.On("ADDON_LOADED", function(_, name)
