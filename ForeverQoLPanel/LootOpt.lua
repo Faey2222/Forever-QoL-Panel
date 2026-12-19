@@ -78,11 +78,12 @@ local function class() return select(2, UnitClass("player")) end
 -- The talent trees (Forever: three per class): name and points spent
 -- Forever: one trait tree per class, split into three groups (the talent trees) with their own points; read for the
 -- active spec group (primary / secondary) through the client's specialization and traits functions
-local function traitSpecs()
+local function traitSpecs(want)
     local SI, T = C_SpecializationInfo, C_Traits
     if not (SI and T and SI.GetActiveSpecGroup and SI.GetCombatConfigIDForSpecGroup and T.GetConfigInfo
         and T.GetGroupDisplayInfoByTreeID and T.GetGroupCurrencyInfo) then return nil end
     local ok, group = pcall(SI.GetActiveSpecGroup)
+    if want then ok, group = true, want end
     local config = ok and group and select(2, pcall(SI.GetCombatConfigIDForSpecGroup, group))
     if type(config) ~= "number" then return nil end
     local okI, info = pcall(T.GetConfigInfo, config)
@@ -107,8 +108,10 @@ local function traitSpecs()
     return list
 end
 
-function LO.Specs()
-    local traits = traitSpecs()
+-- group: a spec group (1 primary, 2 secondary) instead of the active one; only where the client tells it per group
+function LO.Specs(group)
+    local traits = traitSpecs(group)
+    if group then return traits end
     if traits then
         local pts = {}
         for i, sp in ipairs(traits) do pts[i] = sp.points end
@@ -178,6 +181,32 @@ function LO.Profile(cls)
     return d.tabs[best] or d.tabs[1]
 end
 LO.Spec = LO.Profile
+
+-- Dual spec: the two profiles rated for, each picked or "auto" (the tree with the most points in that spec group:
+-- 1 the primary, 2 the secondary). Where the client does not tell a group's points: the first spec the profile the
+-- optimizer rates for anyway, the second the next talent tree. nil while dual spec is off.
+local function bestOf(specs, d)
+    if type(specs) ~= "table" or #specs == 0 then return nil end
+    local best, bestPts = nil, 0
+    for i, sp in ipairs(specs) do if (sp.points or 0) > bestPts then best, bestPts = i, sp.points end end
+    return best and d.tabs[best]
+end
+function LO.DualProfiles(cls)
+    local o = db()
+    if not o.dual then return nil end
+    local d = data(cls)
+    if not d then return nil end
+    local function pick(v, group)
+        if type(v) == "string" and d.profiles[v] then return v end
+        return bestOf(LO.Specs(group), d)
+    end
+    local a = pick(o.dualA, 1) or LO.Profile(cls)
+    local b = pick(o.dualB, 2)
+    if not b then
+        for _, key in ipairs(d.tabs) do if key ~= a then b = key break end end
+    end
+    return { a, b or a }
+end
 
 function LO.ProfileLabel(key, cls)
     for _, p in ipairs(LO.Profiles(cls)) do if p.key == key then return p.label end end
@@ -450,7 +479,7 @@ end
 
 -- Compares an item with what you wear. Returns nil (not gear, cannot wear it, no data) or
 -- { pct, new, old, slot, oldLink, empty, level, newStats, oldStats }
-function LO:Compare(link)
+function LO:Compare(link, profile)
     local i = info(link)
     if not i or not i.equipLoc or i.equipLoc == "" then return nil end
     local slots = SLOTS[i.equipLoc]
@@ -460,7 +489,8 @@ function LO:Compare(link)
     if not classAllowed(link) then return nil end
     local newStats = LO.Stats(link)
     if not newStats then return nil end
-    local w, caps = LO.Weights(), LO.Caps()
+    profile = profile or LO.Profile()
+    local w, caps = LO.Weights(nil, profile), LO.Caps(nil, profile)
     local cls = class()
     local mainLink = equipped(16)
     local mainInfo = mainLink and info(mainLink)
@@ -495,9 +525,38 @@ function LO:Compare(link)
             end
         end
     end
-    if best then best.level = i.minLevel > (UnitLevel("player") or 1) and i.minLevel or nil end
+    if best then
+        best.level = i.minLevel > (UnitLevel("player") or 1) and i.minLevel or nil
+        best.profile = profile
+    end
     ns.Debug.Set("lootStatKeys", seenKeys)
     return best
+end
+
+-- how far ahead a result is, for picking the better of two: an empty slot filled first, then the percentage
+local function gain(r)
+    if r.empty then return (r.new or 0) > 0 and math.huge or -math.huge end
+    return r.pct or -math.huge
+end
+
+-- The rating for each profile rated for: one, or with dual spec both (each with its own percentage). Returns the
+-- better of them (what the window and the offer go by) and the list in the order of the specs; nil when the
+-- piece cannot be rated.
+function LO:Rate(link)
+    local dual = LO.DualProfiles()
+    if not dual then
+        local r = self:Compare(link)
+        return r, r and { r }
+    end
+    local list = {}
+    for n, p in ipairs(dual) do
+        local r = self:Compare(link, p)
+        if not r then return nil end
+        list[n] = r
+    end
+    local best = list[1]
+    if gain(list[2]) > gain(best) then best = list[2] end
+    return best, list
 end
 
 -- Tooltip ------------------------------------------------------------------------------
@@ -515,7 +574,7 @@ end
 
 -- what changes against the worn piece, the weighted most important first: { text, r, g, b }
 function LO.Diffs(r, limit)
-    local w = LO.Weights()
+    local w = LO.Weights(nil, r.profile)
     local diff = {}
     for _, key in ipairs(ORDER) do
         local d = ((r.newStats or {})[key] or 0) - ((r.oldStats or {})[key] or 0)
@@ -541,7 +600,7 @@ end
 -- profile you are rated for (weight times change, in points of the rating). The biggest effect first; stats your
 -- profile does not count come last. { { key, name, old, new, d, weight, points, counted } }
 function LO.Breakdown(r, limit)
-    local w = LO.Weights()
+    local w = LO.Weights(nil, r.profile)
     local out = {}
     for _, key in ipairs(ORDER) do
         local old, new = (r.oldStats or {})[key] or 0, (r.newStats or {})[key] or 0
@@ -579,23 +638,31 @@ function LO:Tooltip(tt, data)
     if tt ~= GameTooltip and tt ~= ItemRefTooltip then return end   -- not on the comparison tooltips
     local _, link = tt:GetItem()
     if not link or ns.Secret(link) or isEquipped(link) then return end
-    local r = self:Compare(link)
+    local r, list = self:Rate(link)
     if not r then return end
-    local text, cr, cg, cb
-    if r.empty then
-        text, cr, cg, cb = L().LO_TT_EMPTY, 0.12, 1, 0
-    elseif not r.pct then
-        return
-    elseif r.pct >= 1 then
-        text, cr, cg, cb = r.pct > 300 and L().LO_TT_MUCH or L().LO_TT_BETTER:format(floor(r.pct + 0.5)), 0.12, 1, 0
-    elseif r.pct <= -1 then
-        text, cr, cg, cb = L().LO_TT_WORSE:format(floor(-r.pct + 0.5)), 1, 0.3, 0.3
-    else
-        text, cr, cg, cb = L().LO_TT_SAME, 0.7, 0.7, 0.7
+    local function verdict(x)
+        if x.empty then return L().LO_TT_EMPTY, 0.12, 1, 0 end
+        if not x.pct then return nil end
+        if x.pct >= 1 then return x.pct > 300 and L().LO_TT_MUCH or L().LO_TT_BETTER:format(floor(x.pct + 0.5)), 0.12, 1, 0 end
+        if x.pct <= -1 then return L().LO_TT_WORSE:format(floor(-x.pct + 0.5)), 1, 0.3, 0.3 end
+        return L().LO_TT_SAME, 0.7, 0.7, 0.7
     end
-    if r.level then text = text .. "  |cffff8040" .. L().LO_FROM_LEVEL:format(r.level) .. "|r" end
+    local lines = {}
+    for _, x in ipairs(list) do
+        local text, cr, cg, cb = verdict(x)
+        if text then
+            -- with dual spec each line names its spec: "Fire: +12 % better than what you wear"
+            if #list > 1 then text = "|cffffffff" .. LO.ProfileLabel(x.profile) .. ":|r " .. text end
+            lines[#lines + 1] = { text, cr, cg, cb }
+        end
+    end
+    if #lines == 0 then return end
+    if r.level then
+        if #lines == 1 then lines[1][1] = lines[1][1] .. "  |cffff8040" .. L().LO_FROM_LEVEL:format(r.level) .. "|r"
+        else lines[#lines + 1] = { L().LO_FROM_LEVEL:format(r.level), 1, 0.5, 0.25 } end
+    end
     -- shown in our own small tooltip right below the item's (see below): nothing mixes with other addons' lines
-    tt.fqpLoot = { text = text, r = cr, g = cg, b = cb, diffs = LO.Diffs(r, 8) }
+    tt.fqpLoot = { text = lines[1][1], r = lines[1][2], g = lines[1][3], b = lines[1][4], lines = lines, diffs = LO.Diffs(r, 8) }
 end
 
 -- a tiny font for the gap below the heading of our tooltip
@@ -634,7 +701,7 @@ local function place(tt)
     t:AddDoubleLine("|T" .. ns.Tex("icon") .. ":12:12:0:0|t " .. ns.title, " ", 0.8, 0.8, 0.8, 1, 1, 1)
     t:AddLine(" ")
     if line then
-        t:AddLine(line.text, line.r, line.g, line.b, true)
+        for _, l in ipairs(line.lines or { { line.text, line.r, line.g, line.b } }) do t:AddLine(l[1], l[2], l[3], l[4], true) end
         for _, d in ipairs(line.diffs or {}) do t:AddLine("   " .. d[1], d[2], d[3], d[4]) end
     end
     if de then
@@ -859,6 +926,19 @@ function LO:UpgradeFrame()
     f.arrow = atlas(f:CreateTexture(nil, "OVERLAY"), "upArrow", { "loottoast-arrow-green", "levelup-icon-arrow" })
     f.arrow:SetSize(18, 22)
     f.arrow:SetPoint("RIGHT", f.pct, "LEFT", -6, 1)
+    -- with dual spec: one percentage per spec, each with its name, in place of the single one
+    f.dual = {}
+    for n = 1, 2 do
+        local d = {}
+        d.pct = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        d.pct:SetPoint("TOPRIGHT", -24, -62 - (n - 1) * 26)
+        d.label = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        d.label:SetPoint("RIGHT", d.pct, "LEFT", -6, 0)
+        d.label:SetJustifyH("RIGHT")
+        d.label:SetWidth(100)
+        d.label:SetWordWrap(false)
+        f.dual[n] = d
+    end
     -- why it rates better: a small table of the stats that change (worn, new, change) with a bar for what each
     -- change is worth for your profile; below it the rating in points
     local COLS = { name = 28, old = 262, new = 322, d = 380, bar = 392, barW = 50 }
@@ -909,7 +989,7 @@ function LO:UpgradeFrame()
             if e.counted then
                 GameTooltip:AddLine(L().LO_ROW_SUM:format(signed(e.d, e.key), points(e.weight), (e.points >= 0 and "+" or "") .. points(e.points)), 1, 1, 1, true)
             else
-                GameTooltip:AddLine(L().LO_ROW_UNCOUNTED:format(LO.ProfileLabel(LO.Profile())), 0.7, 0.7, 0.7, true)
+                GameTooltip:AddLine(L().LO_ROW_UNCOUNTED:format(LO.ProfileLabel(f.profile or LO.Profile())), 0.7, 0.7, 0.7, true)
             end
             GameTooltip:Show()
         end)
@@ -1150,10 +1230,10 @@ function LO:Equip(link, slot)
     end)
 end
 
-function LO:ShowUpgrade(link, r)
+function LO:ShowUpgrade(link, r, list)
     local f = self:UpgradeFrame()
     f:Skin()
-    f.link, f.slot, f.result = link, r.slot, nil
+    f.link, f.slot, f.result, f.profile = link, r.slot, nil, r.profile
     f.title:SetText(L().LO_UP_TITLE)
     f.newRow:Set(link, L().LO_NEW)
     -- the glow around the new piece in its quality colour
@@ -1173,6 +1253,26 @@ function LO:ShowUpgrade(link, r)
         f.pct:SetText(pctText(r.pct))
     else
         f.pct:SetText("|cff20ff20" .. L().LO_NEW_SLOT .. "|r")
+    end
+    -- dual spec: both percentages, each named, the better one bright; the single one and its arrow make way
+    local dual = type(list) == "table" and #list > 1
+    f.pct:SetShown(not dual)
+    f.arrow:SetShown(not dual and not f.arrow.missing)
+    for n, d in ipairs(f.dual) do
+        local x = dual and list[n]
+        if x then
+            local v
+            if x.empty then v = "|cff20ff20" .. L().LO_NEW_SLOT .. "|r"
+            elseif not x.pct then v = "|cff8c8c8c–|r"
+            elseif x.pct >= 1 then v = pctText(x.pct)
+            elseif x.pct <= -1 then v = "|cffff5050" .. ("-" .. floor(-x.pct + 0.5) .. " %") .. "|r"
+            else v = "|cffb3b3b3± 0 %|r" end
+            d.pct:SetText(v)
+            d.label:SetText(LO.ProfileLabel(x.profile))
+            d.label:SetTextColor(x == r and 1 or 0.7, x == r and 0.82 or 0.7, x == r and 0 or 0.7)
+        end
+        d.pct:SetShown(x and true or false)
+        d.label:SetShown(x and true or false)
     end
     -- the table: header, one row per stat that changes, the bar showing each change's share of the rating
     local rows = LO.Breakdown(r, #f.rows)
@@ -1228,7 +1328,7 @@ function LO:ShowUpgrade(link, r)
     -- the rating in points: where the percentage comes from
     f.score:ClearAllPoints()
     f.score:SetPoint("TOP", 0, after - 8)
-    local profile = (UnitClass("player") or "?") .. ", " .. LO.ProfileLabel(LO.Profile())
+    local profile = (UnitClass("player") or "?") .. ", " .. LO.ProfileLabel(r.profile or LO.Profile())
     if r.oldLink and r.old then
         -- the game's font has no arrow sign: a small arrow texture in its place
         f.score:SetText((Lc.LO_SCORE:format(profile, points(r.old or 0), points(r.new or 0)):gsub("→", "|TInterface\\ChatFrame\\ChatFrameExpandArrow:12:12:0:0|t")))
@@ -1245,7 +1345,7 @@ function LO:ShowUpgrade(link, r)
     local was = f:IsShown()
     f:Show()
     -- counting up to "> 300 %" counts to 301
-    if not was then LO.Animate(f, r.pct and min(r.pct, 301), pctText) end
+    if not was then LO.Animate(f, not dual and r.pct and min(r.pct, 301) or nil, pctText) end
 end
 
 -- Development copy: the upgrade window with a piece from the bags (else a worn one) against what is worn there, to
@@ -1253,12 +1353,13 @@ end
 function LO:TestUpgrade()
     -- a piece from the bags that the optimizer can rate against what is worn in its slot; else a worn piece against
     -- itself (the percentage is made up then)
-    local link, r
+    local link, r, list
     for bag = 0, (NUM_BAG_SLOTS or 4) do
         for s = 1, ((C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerNumSlots(bag)) or 0) do
             local it = not r and C_Container.GetContainerItemInfo and C_Container.GetContainerItemInfo(bag, s)
-            local c = it and it.hyperlink and LO:Compare(it.hyperlink)
-            if c and c.slot then link, r = it.hyperlink, c end
+            local c, cl = nil, nil
+            if it and it.hyperlink then c, cl = LO:Rate(it.hyperlink) end
+            if c and c.slot then link, r, list = it.hyperlink, c, cl end
         end
     end
     if not r then
@@ -1272,9 +1373,17 @@ function LO:TestUpgrade()
             r.newStats = {}
             for k, v in pairs(r.oldStats) do r.newStats[k] = v * 1.3 + 1 end
             if not next(r.newStats) then r.newStats = { Stamina = 5, Strength = 3, Intellect = 3 } end
-            local w = LO.Weights()
-            r.old, r.new = score(r.oldStats, w), score(r.newStats, w)
-            r.pct = r.old > 0 and (r.new - r.old) / r.old * 100 or 42
+            -- with dual spec: the same made-up piece rated for each spec
+            list = {}
+            for n, p in ipairs(LO.DualProfiles() or { LO.Profile() }) do
+                local x = n == 1 and r or { slot = r.slot, oldLink = r.oldLink, oldStats = r.oldStats, newStats = r.newStats }
+                local w = LO.Weights(nil, p)
+                x.profile = p
+                x.old, x.new = score(x.oldStats, w), score(x.newStats, w)
+                x.pct = x.old > 0 and (x.new - x.old) / x.old * 100 or 42
+                list[n] = x
+            end
+            if list[2] and gain(list[2]) > gain(r) then r = list[2] end
         end
     end
     if not r then print("|cffffd100" .. ns.title .. "|r: " .. L().LO_NOTHING); return end
@@ -1282,7 +1391,7 @@ function LO:TestUpgrade()
     local f = self:UpgradeFrame()
     f:Hide()
     f.testing = true
-    self:ShowUpgrade(link, r)
+    self:ShowUpgrade(link, r, list)
 end
 
 
@@ -1315,8 +1424,9 @@ function LO:NextUpgrade()
     local nxt = table.remove(queue, 1)
     if not nxt then return end
     local key = itemKey(nxt)
-    local r = inBags(nxt) and not snoozed[key] and self:Compare(nxt)
-    if r and LO.Worth(r) and not r.level then self:ShowUpgrade(nxt, r)
+    local r, list
+    if inBags(nxt) and not snoozed[key] then r, list = self:Rate(nxt) end
+    if r and LO.Worth(r) and not r.level then self:ShowUpgrade(nxt, r, list)
     else queued[key] = nil; self:NextUpgrade() end
 end
 
@@ -1327,7 +1437,7 @@ function LO:Offer(link)
     local id = tonumber(link:match("item:(%d+)"))
     if (id and db().ignoreUpgrade[id]) or snoozed[key] or queued[key] then return end
     if self.up and self.up:IsShown() and self.up.link and itemKey(self.up.link) == key then return end
-    local r = self:Compare(link)
+    local r = self:Rate(link)
     if not r or r.level or not LO.Worth(r) then return end
     queued[key] = true
     queue[#queue + 1] = link

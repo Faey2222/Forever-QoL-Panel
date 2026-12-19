@@ -823,8 +823,19 @@ local PAGES = {
             buttons(L.LO_IGNORED_FULL, L.LO_IGNORED_FULL_TIP, { { L.LO_RESET, function() ns.LootOpt:ResetIgnored("full") end } }, O2),
             header(L.LO_SEC_RATING),
             choice(L.OPT_LO_SPEC, L.OPT_LO_SPEC_TIP, lootopt, "spec", specs, O2),
+            -- dual spec: each piece rated for two specs, both percentages shown
+            bind({ type = "check", label = L.OPT_LO_DUAL, tip = L.OPT_LO_DUAL_TIP, needs = O2 }, lootopt, "dual", function() O:Render(true) end),
             { type = "text", label = L.LO_WEIGHTS_TIP },
         }
+        if ns.db.lootopt.dual then
+            local function dualList(auto)
+                local t = { { "auto", auto } }
+                for _, p in ipairs(ns.LootOpt.Profiles()) do t[#t + 1] = { p.key, p.label } end
+                return t
+            end
+            table.insert(list, #list, choice(L.OPT_LO_DUAL_A, L.OPT_LO_DUAL_PICK_TIP, lootopt, "dualA", dualList(L.LO_DUAL_AUTO_A), O2, nil, true))
+            table.insert(list, #list, choice(L.OPT_LO_DUAL_B, L.OPT_LO_DUAL_PICK_TIP, lootopt, "dualB", dualList(L.LO_DUAL_AUTO_B), O2, nil, true))
+        end
         for _, s in ipairs(weightSpecs()) do list[#list + 1] = s end
         list[#list + 1] = buttons(L.LO_SHARE, L.LO_SHARE_TIP, {
             { L.LO_EXPORT, function()

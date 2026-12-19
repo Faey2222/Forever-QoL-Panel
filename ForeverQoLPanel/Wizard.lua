@@ -291,6 +291,10 @@ local PAGES = {
     { id = "togitems", icon = "Interface\\Icons\\INV_Misc_Bag_10", since = "2.0.0", title = "WZ_TOGITEMS", text = "WZ_TOGITEMS_TEXT", controls = {
         { "check", "OPT_TOG_ITEMS", function() return ns.db.together end, "questItems" },
     } },
+    { id = "lodual", icon = "Interface\\Icons\\INV_Misc_Bag_10_Blue", since = "2.2.0", title = "OPT_LO_DUAL", text = "WZ_LODUAL_TEXT", controls = {
+        { "check", "OPT_LO_DUAL", lo, "dual" },
+        { "button", "WZ_LO_OPEN", buttons = { { "WZ_LO_OPEN", function() ns.Wizard:Finish(); ns.Options:OpenPage("SEC_LOOTOPT", 2) end } } },
+    } },
     { id = "npcombo", icon = "Interface\\Icons\\Ability_Rogue_Eviscerate", since = "2.2.0", title = "SEC_NP_COMBO", text = "WZ_NPCOMBO_TEXT", controls = {
         { "check", "OPT_NP_COMBO", np, "combo", class = { ROGUE = true, DRUID = true } },
         { "check", "OPT_NP_COMBO_OTHERS", np, "comboOthers", class = { ROGUE = true, DRUID = true } },

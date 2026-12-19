@@ -334,6 +334,7 @@ ns.defaults = {
     -- loot optimizer (LootOpt.lua): weights / caps = own values per class (and talent tree), ignore = never offered
     -- to delete, ignoreUpgrade = never offered to put on
     lootopt = { enabled = true, tooltip = true, upgrade = true, bagsFull = true, threshold = 3, spec = "auto",
+        dual = false, dualA = "auto", dualB = "auto",
         weights = {}, caps = {}, ignore = {}, ignoreUpgrade = {},
         -- ignored loot (LootIgnore.lua): skip = { [key] = { id, name } }, skipMode "leave" / "delete"
         skip = {}, skipOn = true, skipMode = "leave", skipBagButton = true },

@@ -1859,6 +1859,44 @@ for i = 1, #ns.Options.PAGES do
             LO:Tooltip(GameTooltip); LO.Place(GameTooltip)
             GameTooltip.GetItem, GameTooltip.AddLine = realGet, realAdd
             assert(GameTooltip.fqpLoot and GameTooltip.fqpLoot.text:find("besser") and ForeverQoLPanelLootTip:IsShown(), "loot tooltip")
+            -- dual spec: rated for two specs, one percentage each in the tooltip and in the window
+            do
+                local d = ForeverQoLPanelDB.lootopt
+                d.dual, d.dualA, d.dualB = true, "arms", "protection"
+                local dp = LO.DualProfiles()
+                assert(dp and dp[1] == "arms" and dp[2] == "protection", "dual profiles")
+                local best, list = LO:Rate("new")
+                assert(best and #list == 2 and list[1].profile == "arms" and list[2].profile == "protection", "dual rating")
+                assert(list[1].pct ~= list[2].pct, "both specs rated the same")
+                GameTooltip.GetItem = function() return "New Chest", "new" end
+                LO:Tooltip(GameTooltip)
+                GameTooltip.GetItem = realGet
+                local ln = GameTooltip.fqpLoot.lines
+                assert(#ln == 2 and ln[1][1]:find(LO.ProfileLabel("arms"), 1, true) and ln[2][1]:find(LO.ProfileLabel("protection"), 1, true), "dual tooltip lines")
+                LO:ShowUpgrade("new", best, list)
+                local up = LO.up
+                assert(not up.pct:IsShown() and up.dual[1].pct:IsShown() and up.dual[2].pct:IsShown(), "dual percentages in the window")
+                assert(up.dual[1].label:GetText() == LO.ProfileLabel("arms") and up.dual[2].pct:GetText():find("%%"), "dual window texts")
+                -- automatic: the tree with the most points of each talent set
+                d.dualA, d.dualB = "auto", "auto"
+                local realSI, realT = C_SpecializationInfo, C_Traits
+                C_SpecializationInfo = { GetActiveSpecGroup = function() return 1 end, GetCombatConfigIDForSpecGroup = function(g) return g end }
+                C_Traits = {
+                    GetConfigInfo = function() return { treeIDs = { 99 } } end,
+                    GetGroupDisplayInfoByTreeID = function() return { { groupID = 1, displayName = "A", orderIndex = 0 },
+                        { groupID = 2, displayName = "B", orderIndex = 1 }, { groupID = 3, displayName = "C", orderIndex = 2 } } end,
+                    GetGroupCurrencyInfo = function(config) return { { traitNodeGroupID = 1, currencyInfos = { { spent = config == 1 and 20 or 0 } } },
+                        { traitNodeGroupID = 2, currencyInfos = { { spent = 0 } } }, { traitNodeGroupID = 3, currencyInfos = { { spent = config == 2 and 15 or 0 } } } } end,
+                }
+                dp = LO.DualProfiles()
+                assert(dp[1] == "arms" and dp[2] == "protection", "dual auto: " .. tostring(dp[1]) .. "/" .. tostring(dp[2]))
+                C_SpecializationInfo, C_Traits = realSI, realT
+                d.dual = false
+                up:Hide()
+                LO:ShowUpgrade("new", r)
+                assert(up.pct:IsShown() and not up.dual[1].pct:IsShown(), "single percentage back")
+                up:Hide()
+            end
             LO:ShowUpgrade("new", r)
             assert(LO.up:IsShown(), "upgrade window")
             -- why it is better: a row per changed stat (strength first: it counts most), and the rating in points
@@ -2661,7 +2699,7 @@ for i = 1, #ns.Options.PAGES do
         assert(#ns.Wizard.pages == ns.Wizard.NEWS_MAX + 1 and ns.Wizard.more > 0, "update pages: " .. #ns.Wizard.pages)
         assert(ns.Wizard.pages[2].id == "rename" and ns.Wizard.pages[3].id == "procs", "important first: " .. ns.Wizard.pages[2].id)
         for i = 1, #ns.Wizard.pages do ns.Wizard:Jump(i) end
-        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 4 and ns.Wizard.pages[2].id == "npcombo" and ns.Wizard.pages[3].id == "npthreat" and ns.Wizard.pages[4].id == "druidmana", "news pages: " .. #ns.Wizard.pages)
+        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 5 and ns.Wizard.pages[2].id == "lodual" and ns.Wizard.pages[3].id == "npcombo" and ns.Wizard.pages[4].id == "npthreat" and ns.Wizard.pages[5].id == "druidmana", "news pages: " .. #ns.Wizard.pages)
         ns.Wizard:Jump(2); ns.Wizard:Jump(3); ns.Wizard:Jump(4)
         -- the pages of 1.8.7 (seen coming from 1.8.6)
         ns.Wizard.NEWS_MAX = 50
