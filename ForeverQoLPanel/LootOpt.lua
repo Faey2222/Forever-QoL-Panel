@@ -606,7 +606,7 @@ end
 function LO.CompareFor(link, cls, role, gear, talents)
     local i = info(link)
     if not (i and i.equipLoc and SLOTS[i.equipLoc] and cls and data(cls)) then return nil end
-    if not canWear(i.classID, i.subID, cls) then return nil end
+    if not canWear(i.classID, i.subID, cls) then return false end   -- the class cannot wear it (shown as such)
     local newStats = LO.Stats(link)
     if not newStats then return nil end
     local profile = LO.ProfileForTalents(cls, talents) or LO.ProfileForRole(cls, role)

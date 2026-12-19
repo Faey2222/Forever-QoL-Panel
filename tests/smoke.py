@@ -2100,6 +2100,7 @@ for i = 1, #ns.Options.PAGES do
             local tabs = ns.WeightData.WARRIOR.tabs
             assert(LO.ProfileForTalents("WARRIOR", { 0, 5, 31 }) == tabs[3], "talents: the tree with the most points")
             assert(LO.ProfileForTalents("WARRIOR", { 0, 0, 0 }) == nil, "talents without points")
+            assert(LO.CompareFor("plate", "MAGE", "DAMAGER", {}) == false, "plate for a mage: not wearable")
             assert(LO.CompareFor("new", "WARRIOR", "TANK", { [5] = "old" }, { 31, 0, 0 }) ~= nil, "compare with talents")
             assert(LO:Compare("robe"), "cloth for a warrior")
             -- weapon skills: an axe only once one-handed axes are learned; nothing readable leaves nothing out
@@ -3154,6 +3155,13 @@ for i = 1, #ns.Options.PAGES do
             local a, b = order[1], order[2]
             assert(a and b and (a.roomBelow or 0) > 0, "no open list in the test")
             assert(b.y >= a.y + (a.roomBelow or 0), "the next card sits under an open list")
+            -- a list beside a card folded to its line hangs down: the next card makes room for it as well
+            o.opens = "right"
+            for _ = 1, 120 do F:Tick(0.05) end
+            for _, c in pairs(F.byDrop) do
+                local open = c.box:IsShown() and select(2, c.box:GetSize()) * (o.listScale or 1) or 0
+                assert((c.roomBelow or 0) >= open - (select(2, c:GetSize()) + 1) - 0.01, "a list beside hangs over the next card")
+            end
             o.details, o.opens, F.up = keepD, keepO, keepUp
         end
         R:EndTest()

@@ -147,6 +147,7 @@ function F.UpgradeOf(d, p)
         local role = UnitGroupRolesAssigned and UnitGroupRolesAssigned(unit) or "DAMAGER"
         local ok, pct = pcall(ns.LootOpt.CompareFor, d.link, p.class or select(2, UnitClass(unit)), role, gear, F.talents[guid])
         if not ok then ns.Debug.Set("rollUpgradeError", tostring(pct)) end
+        if ok and pct == false then d.upg[p.name] = "no" return "no" end   -- cannot wear it
         v = ok and pct or nil
         if v == nil then return nil end   -- asked again on the next refresh (the item's data may still be loading)
     end
@@ -155,6 +156,7 @@ function F.UpgradeOf(d, p)
 end
 local function upgradeText(v)
     if not v then return "" end
+    if v == "no" then return "|cff777777–|r" end
     if v == math.huge then return "|cff33ff66" .. L().ROLL_UP_EMPTY .. "|r" end
     local s = string.format("%+.0f%%", v)
     if v >= 0.5 then return "|cff33ff66" .. s .. "|r" elseif v <= -0.5 then return "|cffff5544" .. s .. "|r" end
@@ -897,9 +899,12 @@ function F.Animate(c, dt, now)
     F.PlayDice(c, dt)
     -- an open list above or below takes room in the stack: the cards next to it make way (see Tick)
     local open = a.unfold > 0.01 and fullH * ease(a.unfold) * listScale or 0
+    local cardH = winH + F.LINE * listScale
     c.roomAbove = way == "above" and open or 0
     c.roomBelow = way == "below" and open or 0
-    return winH + F.LINE * listScale
+    -- beside the card a list hangs down past a card folded to its line: that part takes room too
+    if way == "left" or way == "right" then c.roomBelow = math.max(0, open - cardH) end
+    return cardH
 end
 
 -- One picture of an atlas laid out as a grid of frames (the game's flip books)
