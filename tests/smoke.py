@@ -3058,7 +3058,8 @@ for i = 1, #ns.Options.PAGES do
             ForeverQoLPanelDB.rolls.upgrades = true
             local d = { link = "|cff0070dd|Hitem:6448::::::::|h[Tunic]|h|r", players = {} }
             F.UpgradeOf(d, { name = "Mira-Realm", class = "MAGE" })
-            F.UpgradeOf(d, { name = "Brakka", class = "WARRIOR" })
+            F.UpgradeOf(d, { name = "Brakka Steinfaust", guid = "G2", class = "WARRIOR" })   -- surname: found by GUID
+            assert(F.ShortName("Allería Aryona") == "Allería" and F.ShortName("Mira") == "Mira", "short names")
             F:InspectNext()
             assert(#asked == 1, "no inspect asked (realm in the name?)")
             now = now + 10                      -- no answer: the next one is asked

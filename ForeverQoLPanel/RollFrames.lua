@@ -108,15 +108,21 @@ end
 -- rated with our weights for the spec their group role suggests.
 F.gear = {}
 local inspectQueue, inspecting = {}, nil
-local function unitOf(name)
-    name = R.Plain(name)   -- names from the roll history may carry the realm
-    if not name then return end
-    if name == R.MyName() then return "player" end
+-- the group unit of a player in a roll: by the GUID the roll history gives, else by name (Forever's display names
+-- may carry a surname that the unit's name lacks, and names from the history may carry the realm)
+local function unitOf(p)
+    local units = {}
     local n = (GetNumGroupMembers and GetNumGroupMembers()) or 0
     local raid = IsInRaid and IsInRaid()
-    for i = 1, n do
-        local u = raid and ("raid" .. i) or ("party" .. i)
-        if R.Plain((UnitName(u))) == name then return u end
+    for i = 1, n do units[#units + 1] = raid and ("raid" .. i) or ("party" .. i) end
+    if p.guid and UnitGUID then
+        for _, u in ipairs(units) do if UnitGUID(u) == p.guid then return u end end
+    end
+    local name = R.Plain(p.name)
+    if not name then return end
+    for _, u in ipairs(units) do
+        local un = R.Plain((UnitName(u)))
+        if un and (un == name or name:sub(1, #un + 1) == un .. " " or un:sub(1, #name + 1) == name .. " ") then return u end
     end
 end
 function F.UpgradeOf(d, p)
@@ -128,7 +134,8 @@ function F.UpgradeOf(d, p)
         local ok, r = pcall(ns.LootOpt.Rate, ns.LootOpt, d.link)
         v = ok and r and r.pct or nil
     else
-        local unit = unitOf(p.name)
+        local unit = unitOf(p)
+        if not unit then ns.Debug.Set("rollNoUnit", tostring(p.name) .. " / " .. tostring(p.guid)) end
         local guid = unit and UnitGUID and UnitGUID(unit)
         local gear = guid and F.gear[guid]
         if not gear then
@@ -137,7 +144,9 @@ function F.UpgradeOf(d, p)
         end
         local role = UnitGroupRolesAssigned and UnitGroupRolesAssigned(unit) or "DAMAGER"
         local ok, pct = pcall(ns.LootOpt.CompareFor, d.link, p.class or select(2, UnitClass(unit)), role, gear)
+        if not ok then ns.Debug.Set("rollUpgradeError", tostring(pct)) end
         v = ok and pct or nil
+        if v == nil then return nil end   -- asked again on the next refresh (the item's data may still be loading)
     end
     d.upg[p.name] = v or false
     return v
@@ -260,7 +269,22 @@ local function newRow(box)
     r.up = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     r.up:SetPoint("RIGHT", -44, 0)
     r.up:SetJustifyH("RIGHT")
+    -- the full name (with a surname) and the wins in a tooltip; the row itself shows them short
+    r:EnableMouse(true)
+    r:SetScript("OnEnter", function(self)
+        if not self.fullName then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(self.fullName, self.cr or 1, self.cg or 1, self.cb or 1)
+        if self.wins and self.wins > 0 then GameTooltip:AddLine(L().ROLL_WON_N:format(self.wins), 0.8, 0.8, 0.8) end
+        GameTooltip:Show()
+    end)
+    r:SetScript("OnLeave", function() GameTooltip:Hide() end)
     return r
+end
+-- Forever's display names may carry a surname: the first name only, the rest in the row's tooltip
+function F.ShortName(name)
+    name = name or "?"
+    return name:match("^(%S+)") or name
 end
 
 local function smallButton(parent, icon, tip, onClick)
@@ -548,10 +572,12 @@ local function fillRow(r, d, p)
     r.kind:SetDesaturated(false)
     classIcon(r.cls, p.class)
     local cr, cg, cb = ccolor(p.class)
-    local name = p.name or "?"
+    local name = F.ShortName(p.name)
+    r.fullName, r.wins, r.cr, r.cg, r.cb = p.name or "?", 0, cr, cg, cb
     if db().wins then
         local n = R.WinsBefore(d, p.name)
-        if n > 0 then name = name .. " |cffaaaaaa(" .. L().ROLL_WON_N:format(n) .. ")|r" end
+        r.wins = n
+        if n > 0 then name = name .. " |cffaaaaaa" .. n .. "×|r" end
     end
     r.name:SetText(name)
     r.name:SetTextColor(cr, cg, cb)
