@@ -348,7 +348,9 @@ ns.defaults = {
         -- threat (ThreatPlates.lua): pos below / above / right of the level box, left of the bar; number pull / raw;
         -- colors normal / tank (reversed while your role is tank) / reversed
         threat = true, threatPos = "below", threatScale = 1, threatX = 0, threatY = 0, threatNumber = "pull",
-        threatColors = "tank", threatFill = true, threatWarn = true, threatWarnAt = 80, threatGroup = false },
+        threatColors = "tank", threatFill = true, threatWarn = true, threatWarnAt = 80, threatGroup = false,
+        -- health bar colour while the enemy is on you: for non-tanks, for tanks (each off by default)
+        threatTint = false, threatTintColor = { 0.75, 0.25, 1 }, threatTankTint = false, threatTankTintColor = { 0.2, 0.8, 0.3 } },
     -- druid mana in Cat and Bear Form (DruidMana.lua): number, cost line, low colour below the shift cost
     druidmana = { enabled = true, text = true, marker = true, low = true, lowColor = { 0.55, 0.6, 0.75 } },
     warnings = { enabled = true, classBuffs = true, food = true, weapon = true, expiring = true, sound = false,

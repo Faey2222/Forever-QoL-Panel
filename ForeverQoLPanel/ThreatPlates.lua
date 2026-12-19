@@ -8,7 +8,7 @@ local _, ns = ...
 -- In combat Forever may hide threat values from addons. Nothing here compares or calculates with them: the game
 -- writes the number (SetFormattedText), fills status bars from the threat state for the colours, and decides the
 -- pulse (a status bar's range, an alpha from a boolean).
-local T = { boxes = {} }
+local T = { boxes = {}, tints = {} }
 ns.ThreatPlates = T
 
 local function db() return ns.db.nameplates end
@@ -196,6 +196,63 @@ end
 
 local function plain(v) return v ~= nil and not secret(v) end
 
+-- Health bar colour while an enemy is on you: its own colour for non-tanks (a warning) and for tanks (all is well),
+-- each switched on and picked by itself. The game's plate is not touched: a bar of ours lies over its health bar,
+-- filled by the game from the unit's health (also hidden values) and shown by the game from "is it on you".
+-- nil when the colour for your role is off.
+function T.TintColor()
+    local d = db()
+    if T.IsTank() then return d.threatTankTint and d.threatTankTintColor or nil end
+    return d.threatTint and d.threatTintColor or nil
+end
+
+local FILL = "UI-HUD-CoolDownManager-Bar"
+-- the frame level for the tint: over the health bar's fill, under the plate's texts (name, health) where they sit on
+-- a frame above the bar; else at the bar's own level. What was found goes to the debug data.
+local function tintLevel(plate, health)
+    local base = tonumber(health.GetFrameLevel and health:GetFrameLevel()) or tonumber(plate:GetFrameLevel()) or 0
+    local function field(t, k) if type(t) == "table" then local v = rawget(t, k); if type(v) == "table" then return v end end end
+    local uf = field(plate, "UnitFrame")
+    local textAt
+    for _, fs in pairs({ field(uf, "name"), field(field(uf, "healthBar"), "text"), field(health, "text"), field(health, "TextString") }) do
+        local okP, owner = pcall(function() return fs:GetParent() end)
+        local lvl = okP and owner and owner.GetFrameLevel and owner:GetFrameLevel()
+        if type(lvl) == "number" and (not textAt or lvl < textAt) then textAt = lvl end
+    end
+    local at = (textAt and textAt > base + 1) and base + 1 or base
+    ns.Debug.Set("aggroTintLevel", { bar = base, text = textAt or "none", tint = at })
+    return at
+end
+
+function T.MakeTint(parent, health)
+    local b = CreateFrame("StatusBar", nil, parent)
+    b:SetAllPoints(health)
+    b:SetFrameLevel(tintLevel(parent, health))
+    if not (C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(FILL) and pcall(b.SetStatusBarTexture, b, FILL)) then
+        b:SetStatusBarTexture(WHITE)
+    end
+    b:Hide()
+    return b
+end
+
+-- the tint over a plate's health bar: the unit's health as the game has it, shown while the enemy is on you
+function T.Tint(plate, unit, tanking, col)
+    local b = T.tints[plate]
+    if not col then if b then b:Hide() end return end
+    local bar = ns.Nameplates.BarOf(plate)
+    local health = type(bar.healthBar) == "table" and bar.healthBar or bar
+    if not b then b = T.MakeTint(plate, health); T.tints[plate] = b end
+    b:SetStatusBarColor(col[1], col[2], col[3])
+    if not pcall(function() b:SetMinMaxValues(0, UnitHealthMax(unit)) end) then b:SetMinMaxValues(0, 1) end
+    if not pcall(function() b:SetValue(UnitHealth(unit)) end) then b:SetValue(1) end
+    if b.SetAlphaFromBoolean and pcall(b.SetAlphaFromBoolean, b, tanking, 1, 0) then
+        b:Show()
+    else
+        b:SetShown(plain(tanking) and tanking and true or false)
+        b:SetAlpha(1)
+    end
+end
+
 function T.Wanted()
     local d = db()
     if not d.threat then return false end
@@ -204,7 +261,8 @@ function T.Wanted()
 end
 
 function T:Update()
-    local seen = {}
+    local seen, tinted = {}, {}
+    local col = T.TintColor()
     if T.Wanted() and C_NamePlate and C_NamePlate.GetNamePlateForUnit then
         for unit in pairs(ns.Nameplates and ns.Nameplates.shown or {}) do
             local plate = C_NamePlate.GetNamePlateForUnit(unit)
@@ -212,6 +270,10 @@ function T:Update()
             local dead = UnitIsDead(unit)
             if plate and not (plain(can) and not can) and not (plain(dead) and dead) then
                 local what, value, status, tanking = T.Read(unit)
+                if what == "show" and col then
+                    T.Tint(plate, unit, tanking, col)
+                    tinted[plate] = true
+                end
                 if what == "show" then
                     local box = T.boxes[plate]
                     if not box then box = T.MakeBox(plate); T.boxes[plate] = box end
@@ -223,13 +285,17 @@ function T:Update()
         end
     end
     for _, box in pairs(T.boxes) do if not seen[box] and box:IsShown() then box:Hide() end end
+    for plate, b in pairs(T.tints) do if not tinted[plate] and b:IsShown() then b:Hide() end end
 end
 
--- the options' preview: 87 %, about to pull
+-- the options' preview: 87 %, about to pull; with the aggro colour for your role on, the enemy on you (100 %) and
+-- the colour it then takes (returned, for the preview's bar)
 function T.Preview(box, bar, level)
     T.Place(box, bar, level)
-    T.Show(box, 87, 2, nil)
+    local col = db().threat and T.TintColor()
+    if col then T.Show(box, 100, 3, true) else T.Show(box, 87, 2, nil) end
     box:SetShown(db().threat and true or false)
+    return col
 end
 
 ns.OnLogin(function()
@@ -241,7 +307,7 @@ ns.OnLogin(function()
     end
     for _, e in ipairs({ "UNIT_THREAT_LIST_UPDATE", "UNIT_THREAT_SITUATION_UPDATE", "NAME_PLATE_UNIT_ADDED",
         "NAME_PLATE_UNIT_REMOVED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "GROUP_ROSTER_UPDATE",
-        "PLAYER_ROLES_ASSIGNED", "PLAYER_ENTERING_WORLD" }) do
+        "PLAYER_ROLES_ASSIGNED", "PLAYER_ENTERING_WORLD", "UNIT_HEALTH", "UNIT_MAXHEALTH" }) do
         ns.On(e, later)
     end
     -- the percentages move without an event for each step: a quiet refresh while you fight

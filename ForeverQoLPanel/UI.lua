@@ -30,6 +30,8 @@ UI.NEED = {
     nameplates = { function() return ns.db.nameplates.enabled end, "OPT_NP" },
     npcombo = { function() return ns.db.nameplates.combo end, "OPT_NP_COMBO" },
     npthreat = { function() return ns.db.nameplates.threat end, "OPT_NP_THREAT" },
+    nptint = { function() return ns.db.nameplates.threatTint end, "OPT_NP_TINT" },
+    nptanktint = { function() return ns.db.nameplates.threatTankTint end, "OPT_NP_TANKTINT" },
     npthreatwarn = { function() return ns.db.nameplates.threatWarn end, "OPT_NP_THREAT_WARN" },
     combo = { function() local c = select(2, UnitClass("player")); return c == "ROGUE" or c == "DRUID" end, "NEED_COMBO" },
     druid = { function() return select(2, UnitClass("player")) == "DRUID" end, "NEED_DRUID" },
@@ -1549,7 +1551,8 @@ function Window:Render(specs, onChange)
             w.combo = w.combo or CP.MakeRow(w.plate)
             CP.Preview(w.combo, w.bar)
             w.threat = w.threat or ns.ThreatPlates.MakeBox(w.plate)
-            ns.ThreatPlates.Preview(w.threat, w.bar, w.level)
+            local tint = ns.ThreatPlates.Preview(w.threat, w.bar, w.level)
+            if tint then w.fill:SetVertexColor(tint[1], tint[2], tint[3]) else w.fill:SetVertexColor(1, 0, 0) end
             y = y + 120 + GAP
         elseif s.type == "manapreview" then
             closeCard()

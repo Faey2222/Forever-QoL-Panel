@@ -1158,6 +1158,16 @@ do
     T:Update()
     assert(not box:IsShown(), "only in a group")
     ns.db.nameplates.threatGroup = false
+    -- aggro colour: a bar of ours over the health bar while the enemy is on you (non-tank colour), none when off
+    ns.db.nameplates.threatTint = true
+    UnitDetailedThreatSituation = function(_, u) if u == "nameplate1" then return true, 3, 100, 110 end return nil, nil, nil, nil end
+    T:Update()
+    local tint = T.tints[plate]
+    assert(tint and tint:IsShown() and T.TintColor() == ns.db.nameplates.threatTintColor, "aggro colour on the enemy")
+    assert(not T.tints[other], "aggro colour off the threat list")
+    ns.db.nameplates.threatTint = false
+    T:Update()
+    assert(not tint:IsShown() and T.TintColor() == nil, "aggro colour while off")
     UnitDetailedThreatSituation, C_NamePlate.GetNamePlateForUnit, UnitCanAttack, ns.Nameplates.shown = realUDTS, realNP, realUCA, realShown
 end
 -- druid mana: in Cat Form the frame art swaps to the one with a third slot, the bar fills it; grey below the cost
