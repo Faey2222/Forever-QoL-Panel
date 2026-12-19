@@ -187,7 +187,7 @@ function O.ProcSpecs(cls)
     local Np = { "procs" }
     cls = cls or select(2, UnitClass("player"))
     local list = Pr.List(cls)
-    local out = { { type = "text", label = L.PROCS_TEXT } }
+    local out = { { type = "text", label = L.PROCS_TEXT }, { type = "procpreview" } }
     out[#out + 1] = header(L.SEC_PROC_LIST)
     if #list == 0 then out[#out + 1] = { type = "note", label = L.PROCS_NONE } end
     local tiles = O.ProcTiles(cls)
@@ -1174,6 +1174,7 @@ local PAGES = {
         master = { gameplay, "lootText", tip = "OPT_GP_LOOTTEXT", needs = { "gameplay" } }, build = function()
         local T = { "gameplay", "lootText" }
         return {
+            { type = "lootpreview" },
             header(L.SEC_LOOK),
             choice(L.OPT_WARN_SHAPE, nil, gameplay, "lootShape", SHAPES(), T),
             slider(L.OPT_WARN_SCALE, nil, "lootScale", 0.5, 2, 0.05, "x", T, gameplay),

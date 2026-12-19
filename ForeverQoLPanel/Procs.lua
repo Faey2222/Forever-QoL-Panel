@@ -270,6 +270,90 @@ function P:Layout(h)
     h.count = #list
 end
 
+-- The preview in the options: a piece of screen around your character, scaled down; your procs that are switched
+-- on take turns in their place, size, transparency, pulse and countdown as set.
+P.PREVIEW_H = 230
+function P.MakePreview(parent)
+    local v = CreateFrame("Frame", nil, parent)
+    v.bg = v:CreateTexture(nil, "BACKGROUND")
+    v.bg:SetAllPoints()
+    v.bg:SetColorTexture(0, 0, 0, 0.35)
+    v.centre = CreateFrame("Frame", nil, v)
+    v.centre:SetSize(1, 1)
+    -- your character: the class crest in the middle
+    v.me = v:CreateTexture(nil, "BORDER")
+    v.me:SetSize(30, 30)
+    v.me:SetTexture("Interface\\TargetingFrame\\UI-Classes-Circles")
+    v.me:SetAlpha(0.8)
+    v.art = {}
+    for i = 1, 2 do
+        local t = v:CreateTexture(nil, "ARTWORK")
+        t:SetBlendMode("BLEND")
+        v.art[i] = t
+    end
+    v.timer = v:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+    v.name = v:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.name:SetPoint("BOTTOM", 0, 6)
+    v.none = v:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+    v.none:SetPoint("CENTER")
+    v:SetScript("OnUpdate", function(self, elapsed)
+        self.t = (self.t or 0) + elapsed
+        if self.t >= 3 then self.t = 0; self.n = (self.n or 0) + 1; P.FillPreview(self) end
+        if self.list and #self.list > 0 then
+            local left = math.max(0, 9 - self.t * 3)
+            self.timer:SetText(db().countdown ~= false and (left >= 10 and ("%d"):format(left) or ("%.1f"):format(left)) or "")
+            local a = db().alpha or 0.8
+            if db().pulse ~= false then a = a * (0.75 + 0.25 * math.cos(self.t * math.pi * 4 / 3)) end
+            for i = 1, 2 do self.art[i]:SetAlpha(a) end
+        end
+    end)
+    return v
+end
+function P.FillPreview(v, width)
+    width = width or v.width or 392
+    v.width = width
+    local h = P.PREVIEW_H
+    local list = {}
+    for _, p in ipairs(P.List()) do if P.Enabled(p) then list[#list + 1] = p end end
+    v.list = list
+    local c = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[class()]
+    if c then v.me:SetTexCoord(c[1], c[2], c[3], c[4]) end
+    v.centre:ClearAllPoints()
+    v.centre:SetPoint("CENTER", v, "CENTER", 0, 8)
+    v.me:ClearAllPoints()
+    v.me:SetPoint("CENTER", v.centre, "CENTER")
+    v.none:SetShown(#list == 0)
+    v.none:SetText(#list == 0 and ns.L.PROCS_NONE or "")
+    for i = 1, 2 do v.art[i]:Hide() end
+    v.timer:SetText("")
+    v.name:SetText("")
+    if #list == 0 then return end
+    local p = list[((v.n or 0) % #list) + 1]
+    local place, shape = P.PlaceOf(p)
+    -- the whole layout scaled to the preview: the outer edge of the pictures fits its height
+    local s = db().scale or 1
+    local reach = (shape == "side") and (256 * s) or (128 * s * 2.5)
+    local k = math.min(1, (h - 40) / math.max(1, reach))
+    local f = p.stacks and p.stacks[#p.stacks] or file(p.art)
+    for i, d in ipairs(boxes(place, shape)) do
+        local t = v.art[i]
+        t:ClearAllPoints()
+        t:SetPoint("CENTER", v.centre, "CENTER", d[1] * k, d[2] * k)
+        t:SetSize(d[3] * k, d[4] * k)
+        t:SetTexture(f)
+        texCoords(t, d[5], d[6])
+        t:Show()
+        if i == 1 then
+            v.timer:ClearAllPoints()
+            v.timer:SetPoint("CENTER", t, "CENTER")
+        end
+    end
+    P.StyleText(v.timer)
+    local fontFile, size, flags = v.timer:GetFont()
+    if fontFile and size then pcall(v.timer.SetFont, v.timer, fontFile, math.max(8, size * k), flags) end
+    v.name:SetText(P.NameOf(p))
+end
+
 -- the game's number formatter for the stack count (a plain whole number); nil where the client has none
 function P.CountFormatter()
     if not (C_StringUtil and C_StringUtil.CreateNumericRuleFormatter and Enum and Enum.NumericRuleFormatRounding) then return end

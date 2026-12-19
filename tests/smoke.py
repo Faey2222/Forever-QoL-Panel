@@ -1118,6 +1118,16 @@ do
     for i, p in ipairs(ns.Options.PAGES) do if p.title == "SEC_WARNINGS" then ns.Options:Show(i) end end
     local wp = ns.Options.frame.previewPanel.pool.warnpreview
     assert(ns.Options.frame.previewPanel:IsShown() and wp and wp[1] and wp[1].stage.rows[2] and wp[1].stage.rows[2]:IsShown(), "notices preview")
+    -- loot text and procs: animated examples in the set look
+    for i, p in ipairs(ns.Options.PAGES) do if p.title == "SEC_LOOTTEXT" then ns.Options:Show(i) end end
+    local lp = ns.Options.frame.previewPanel.pool.lootpreview
+    assert(lp and lp[1] and lp[1]:IsShown(), "loot text preview")
+    lp[1].scripts.OnUpdate(lp[1], 1)
+    assert(lp[1].lines[1]:IsShown(), "loot line rises")
+    for i, p in ipairs(ns.Options.PAGES) do if p.title == "SEC_PROCS" then ns.Options:Show(i) end end
+    local pp = ns.Options.frame.previewPanel.pool.procpreview
+    assert(pp and pp[1] and pp[1]:IsShown(), "proc preview")
+    pp[1].scripts.OnUpdate(pp[1], 3.1)
     for i, p in ipairs(ns.Options.PAGES) do if p.title == "SEC_TOGETHER" then ns.Options:Show(i) end end
     local sp = ns.Options.frame.previewPanel.pool.shotpreview
     assert(ns.Options.frame.previewPanel:IsShown() and sp and sp[1] and sp[1]:IsShown(), "questing together preview")

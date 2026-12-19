@@ -356,6 +356,68 @@ local function floatText(text, icon)
     end)
 end
 
+-- The preview in the options: example lines rising and fading in turn, in the set shape and size.
+G.PREVIEW_H = 130
+local SAMPLES = function()
+    return {
+        { "+" .. ns.Money(12345), MONEY_ICON.gold },
+        { "+2 " .. ns.L.LOOT_SAMPLE_ITEM, "Interface\\Icons\\INV_Misc_Herb_10" },
+        { "+" .. ns.Money(87), MONEY_ICON.silver },
+    }
+end
+function G.MakePreview(parent)
+    local v = CreateFrame("Frame", nil, parent)
+    v.bg = v:CreateTexture(nil, "BACKGROUND")
+    v.bg:SetAllPoints()
+    v.bg:SetColorTexture(0, 0, 0, 0.35)
+    v.stage = CreateFrame("Frame", nil, v)
+    v.stage:SetSize(280, 40)
+    v.lines = {}
+    for i = 1, 3 do
+        local f = CreateFrame("Frame", nil, v.stage)
+        f:SetSize(280, LOOT_ICON + 4)
+        f.icon = f:CreateTexture(nil, "ARTWORK")
+        f.icon:SetSize(LOOT_ICON, LOOT_ICON)
+        f.ring = f:CreateTexture(nil, "OVERLAY")
+        f.text = f:CreateFontString(nil, "OVERLAY")
+        f.text:SetFont(ns.FontFile(), 15, "OUTLINE")
+        f.text:SetPoint("LEFT", f.icon, "RIGHT", 6, 0)
+        f:Hide()
+        v.lines[i] = f
+    end
+    v.n, v.t = 0, 0.8
+    v:SetScript("OnUpdate", function(self, elapsed)
+        self.t = self.t + elapsed
+        if self.t >= 0.9 then
+            self.t = 0
+            self.n = self.n + 1
+            local s = SAMPLES()
+            local f = self.lines[(self.n - 1) % #self.lines + 1]
+            local d = s[(self.n - 1) % #s + 1]
+            setLine(f, d[1], d[2])
+            f.age = 0
+            f:Show()
+        end
+        local still = ns.Motion and ns.Motion() == "off"
+        for _, f in ipairs(self.lines) do
+            if f:IsShown() then
+                f.age = f.age + elapsed
+                local k = f.age / 2.6
+                f:ClearAllPoints()
+                f:SetPoint("CENTER", self.stage, "CENTER", 0, -20 + (still and 0 or 60 * k))
+                f:SetAlpha(f.age < 0.2 and f.age / 0.2 or (k > 0.7 and math.max(0, (1 - k) / 0.3) or 1))
+                if k >= 1 then f:Hide() end
+            end
+        end
+    end)
+    return v
+end
+function G.FillPreview(v, width)
+    v.stage:ClearAllPoints()
+    v.stage:SetPoint("CENTER", v, "CENTER", 0, -6)
+    v.stage:SetScale(math.max(0.5, math.min(1.6, db().lootScale or 1)))
+end
+
 -- move mode: blue box with example lines, drag it, right-click finishes
 function G:SetLootMoving(on)
     if on and InCombatLockdown() then return end
