@@ -1170,6 +1170,47 @@ do
     assert(not tint:IsShown() and T.TintColor() == nil, "aggro colour while off")
     UnitDetailedThreatSituation, C_NamePlate.GetNamePlateForUnit, UnitCanAttack, ns.Nameplates.shown = realUDTS, realNP, realUCA, realShown
 end
+-- quick emotes: the key opens the wheel with the five default emotes; letting go over one does it, the middle
+-- cancels; a short tap leaves it open; the options' count changes the wheel
+do
+    local E = ns.EmoteWheel
+    local realGCP, realCI, realTime = GetCursorPosition, C_ChatInfo, GetTime
+    local done = {}
+    C_ChatInfo = { PerformEmote = function(t) done[#done + 1] = t end }
+    local now = 100
+    GetTime = function() return now end
+    local cx, cy = 0, 0
+    GetCursorPosition = function() return cx, cy end
+    E:Frame()
+    E.catcher.wheel.GetCenter = function() return 500, 400 end
+    E.catcher.wheel.GetEffectiveScale = function() return 1 end
+    ForeverQoLPanel_EmoteWheel("down")
+    assert(E:IsOpen() and E.count == 5 and E.slots[1].token == "HELLO" and E.slots[5].token == "BYE", "emote wheel opened")
+    assert(E.slots[4].token == "SIT" and E.slots[3].token == "LAUGH" and E.slots[2].token == "THANK", "default emotes")
+    cx, cy = 500, 500   -- straight up: the first emote
+    now = now + 0.5
+    ForeverQoLPanel_EmoteWheel("up")
+    assert(not E:IsOpen() and done[1] == "HELLO", "emote not done: " .. tostring(done[1]))
+    -- a short tap in the middle: stays open; a click in the middle cancels
+    cx, cy = 500, 400
+    now = now + 1
+    ForeverQoLPanel_EmoteWheel("down"); ForeverQoLPanel_EmoteWheel("up")
+    assert(E:IsOpen(), "a tap closed the wheel")
+    E.catcher.scripts.OnMouseDown(E.catcher, "LeftButton")
+    assert(not E:IsOpen() and #done == 1, "the middle did an emote")
+    -- eight emotes; switched off, the key does nothing
+    ForeverQoLPanelDB.emotes.count = 8
+    E:Open(false)
+    assert(E.count == 8 and E.slots[8]:IsShown(), "eight emotes")
+    E:Close()
+    ForeverQoLPanelDB.emotes.count = 5
+    ForeverQoLPanelDB.emotes.enabled = false
+    ForeverQoLPanel_EmoteWheel("down")
+    assert(not E:IsOpen(), "wheel while off")
+    ForeverQoLPanelDB.emotes.enabled = true
+    assert(BINDING_NAME_FOREVERQOLPANEL_EMOTES, "binding name")
+    GetCursorPosition, C_ChatInfo, GetTime = realGCP, realCI, realTime
+end
 -- druid mana: in Cat Form the frame art swaps to the one with a third slot, the bar fills it; grey below the cost
 do
     local D, realClass, realPT = ns.DruidMana, UnitClass, UnitPowerType
@@ -2709,7 +2750,7 @@ for i = 1, #ns.Options.PAGES do
         assert(#ns.Wizard.pages == ns.Wizard.NEWS_MAX + 1 and ns.Wizard.more > 0, "update pages: " .. #ns.Wizard.pages)
         assert(ns.Wizard.pages[2].id == "rename" and ns.Wizard.pages[3].id == "procs", "important first: " .. ns.Wizard.pages[2].id)
         for i = 1, #ns.Wizard.pages do ns.Wizard:Jump(i) end
-        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 5 and ns.Wizard.pages[2].id == "lodual" and ns.Wizard.pages[3].id == "npcombo" and ns.Wizard.pages[4].id == "npthreat" and ns.Wizard.pages[5].id == "druidmana", "news pages: " .. #ns.Wizard.pages)
+        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 6 and ns.Wizard.pages[2].id == "emotes" and ns.Wizard.pages[3].id == "lodual" and ns.Wizard.pages[4].id == "npcombo" and ns.Wizard.pages[5].id == "npthreat" and ns.Wizard.pages[6].id == "druidmana", "news pages: " .. #ns.Wizard.pages)
         ns.Wizard:Jump(2); ns.Wizard:Jump(3); ns.Wizard:Jump(4)
         -- the pages of 1.8.7 (seen coming from 1.8.6)
         ns.Wizard.NEWS_MAX = 50

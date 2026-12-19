@@ -36,6 +36,7 @@ UI.NEED = {
     combo = { function() local c = select(2, UnitClass("player")); return c == "ROGUE" or c == "DRUID" end, "NEED_COMBO" },
     druid = { function() return select(2, UnitClass("player")) == "DRUID" end, "NEED_DRUID" },
     dmana = { function() return ns.db.druidmana.enabled end, "OPT_DM" },
+    emotes = { function() return ns.db.emotes.enabled end, "SEC_EMOTES" },
     dmlow = { function() return ns.db.druidmana.low end, "OPT_DM_LOW" },
     warnings = { function() return ns.db.warnings.enabled end, "OPT_WARNINGS" },
     tooltip = { function() return ns.db.tooltip.enabled end, "OPT_TOOLTIP" },

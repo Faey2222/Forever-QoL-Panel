@@ -903,8 +903,18 @@ function R:ClearBinding(kind)
 end
 
 function R:CaptureBinding(kind, done)
-    if InCombatLockdown() then return end
     kind = kind or "stealth"
+    self:CaptureKey(function(combo)
+        R:ClearBinding(kind)
+        if SetBindingClick then SetBindingClick(combo, KINDS[kind].button, "LeftButton") end
+        saveBindings()
+        if done then done() end
+    end)
+end
+
+-- the next key pressed (with Shift / Ctrl / Alt) handed to onKey as "ALT-CTRL-SHIFT-KEY"; Esc cancels
+function R:CaptureKey(onKey)
+    if InCombatLockdown() then return end
     local c = self.capture
     if not c then
         c = CreateFrame("Frame", "ForeverQoLPanelKeyCapture", UIParent, "BackdropTemplate")
@@ -926,10 +936,7 @@ function R:CaptureBinding(kind, done)
         frame:Hide()
         if key == "ESCAPE" then return end
         local combo = (IsAltKeyDown() and "ALT-" or "") .. (IsControlKeyDown() and "CTRL-" or "") .. (IsShiftKeyDown() and "SHIFT-" or "") .. key
-        R:ClearBinding(kind)
-        if SetBindingClick then SetBindingClick(combo, KINDS[kind].button, "LeftButton") end
-        saveBindings()
-        if done then done() end
+        onKey(combo)
     end)
     c:Show()
 end

@@ -291,6 +291,11 @@ local PAGES = {
     { id = "togitems", icon = "Interface\\Icons\\INV_Misc_Bag_10", since = "2.0.0", title = "WZ_TOGITEMS", text = "WZ_TOGITEMS_TEXT", controls = {
         { "check", "OPT_TOG_ITEMS", function() return ns.db.together end, "questItems" },
     } },
+    { id = "emotes", icon = "Interface\\Icons\\Spell_Holy_Renew", since = "2.2.0", title = "SEC_EMOTES", text = "WZ_EM_TEXT", controls = {
+        { "check", "SEC_EMOTES", function() return ns.db.emotes end, "enabled" },
+        { "button", "OPT_EM_TRY", buttons = { { "OPT_EM_TRY_BTN", function() ns.EmoteWheel:Open(false) end } } },
+        { "button", "WZ_EM_OPEN", buttons = { { "WZ_EM_OPEN", function() ns.Wizard:Finish(); ns.Options:OpenPage("SEC_EMOTES") end } } },
+    } },
     { id = "lodual", icon = "Interface\\Icons\\INV_Misc_Bag_10_Blue", since = "2.2.0", title = "OPT_LO_DUAL", text = "WZ_LODUAL_TEXT", controls = {
         { "check", "OPT_LO_DUAL", lo, "dual" },
         { "button", "WZ_LO_OPEN", buttons = { { "WZ_LO_OPEN", function() ns.Wizard:Finish(); ns.Options:OpenPage("SEC_LOOTOPT", 2) end } } },

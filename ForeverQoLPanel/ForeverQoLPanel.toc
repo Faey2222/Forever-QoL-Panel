@@ -26,6 +26,7 @@ Nameplates.lua
 ComboPlates.lua
 ThreatPlates.lua
 DruidMana.lua
+EmoteWheel.lua
 Gameplay.lua
 Mail.lua
 Warnings.lua

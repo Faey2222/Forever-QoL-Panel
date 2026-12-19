@@ -22,6 +22,7 @@ MOCK_SetText = function(self, t)
 end
 MOCK_GetText = function(self) return self._text end
 MOCK_CreateMaskTexture = function() return obj("Mask") end
+MOCK_CreateLine = function() return obj("Line") end
 MOCK_CreateAnimationGroup = function() return obj("AnimGroup") end
 MOCK_CreateAnimation = function() return obj("Anim") end
 MOCK_GetStringWidth = function() return 40 end

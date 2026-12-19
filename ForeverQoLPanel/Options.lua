@@ -24,6 +24,7 @@ local radar = db("radar")
 local together = db("together")
 local procs = db("procs")
 local druidmana = db("druidmana")
+local emotes = db("emotes")
 local procOn = function() return ns.db.procs.on end
 local procPlace = function() return ns.db.procs.place end
 -- a colour setting: tbl()[key] = { r, g, b }
@@ -890,6 +891,32 @@ local PAGES = {
         }
     end },
     -- Group: questing together ----------------------------------------------------------------------------------
+    -- quick emotes: a wheel on a key, in the look of the game's ping wheel
+    { group = "NAV_GROUP", icon = "Interface\\Icons\\Spell_Holy_Renew", title = "SEC_EMOTES",
+        master = { emotes, "enabled", tip = "OPT_EM_TIP" }, build = function()
+        local Em = { "emotes" }
+        local E = ns.EmoteWheel
+        local list = {
+            { type = "text", label = L.WZ_EM_TEXT },
+            buttons(L.OPT_EM_KEY:format(E.BindingText()), L.OPT_EM_KEY_TIP, {
+                { L.KEY_SET, function() E:CaptureBinding(function() O:Render(true) end) end },
+                { L.KEY_CLEAR, function() E:ClearBinding(); O:Render(true) end } }, Em),
+            buttons(L.OPT_EM_TRY, nil, { { L.OPT_EM_TRY_BTN, function() E:Open(false) end } }, Em),
+            check(L.OPT_EM_HOLD, L.OPT_EM_HOLD_TIP, emotes, "hold", Em),
+            check(L.OPT_EM_CURSOR, nil, emotes, "atCursor", Em),
+            slider(L.OPT_EM_SCALE, nil, "scale", 0.6, 1.6, 0.05, "x", Em, emotes),
+            header(L.SEC_EM_SLOTS),
+            bind({ type = "slider", label = L.OPT_EM_COUNT, min = E.MIN, max = E.MAX, step = 1, suffix = "", needs = Em }, emotes, "count",
+                function() O:Render(true) end),
+        }
+        local choices = E.Choices()
+        for n = 1, E.Count() do
+            list[#list + 1] = { type = "choice", label = L.OPT_EM_SLOT:format(n), values = choices, needs = Em,
+                get = function() return (ns.db.emotes.slots or {})[n] or E.LIST[n].token end,
+                set = function(v) ns.db.emotes.slots = ns.db.emotes.slots or {}; ns.db.emotes.slots[n] = v end }
+        end
+        return list
+    end },
     { group = "NAV_GROUP", icon = "Interface\\Icons\\INV_Misc_Book_08", title = "SEC_TOGETHER", tabsByHeader = true,
         master = { together, "enabled", tip = "OPT_TOG_TIP" },
         -- the test with a made-up partner (development copy only; the rest of the tests are in the dev tools)
