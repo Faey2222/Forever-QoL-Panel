@@ -11,6 +11,7 @@
 Core.lua
 Locale.lua
 Debug.lua
+Errors.lua
 Theme.lua
 ShotsData.lua
 XPBar.lua

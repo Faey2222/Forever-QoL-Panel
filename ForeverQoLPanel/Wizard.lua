@@ -291,6 +291,12 @@ local PAGES = {
     { id = "togitems", icon = "Interface\\Icons\\INV_Misc_Bag_10", since = "2.0.0", title = "WZ_TOGITEMS", text = "WZ_TOGITEMS_TEXT", controls = {
         { "check", "OPT_TOG_ITEMS", function() return ns.db.together end, "questItems" },
     } },
+    { id = "errors", icon = "Interface\\Icons\\Trade_Engineering", since = "2.2.0", title = "SEC_ERRORS", text = "WZ_ERR_TEXT", controls = {
+        { "check", "SEC_ERRORS", function() return ns.db.errors end, "enabled" },
+        { "check", "OPT_ERR_SOUND", function() return ns.db.errors end, "sound" },
+        { "check", "OPT_ERR_MARK", function() return ns.db.errors end, "mark" },
+        { "button", "WZ_ERR_OPEN", buttons = { { "WZ_ERR_OPEN", function() ns.Wizard:Finish(); ns.Options:OpenPage("SEC_ERRORS") end } } },
+    } },
     { id = "emotes", icon = "Interface\\Icons\\Spell_Holy_Renew", since = "2.2.0", title = "SEC_EMOTES", text = "WZ_EM_TEXT", controls = {
         { "check", "SEC_EMOTES", function() return ns.db.emotes end, "enabled" },
         { "button", "OPT_EM_TRY", buttons = { { "OPT_EM_TRY_BTN", function() ns.EmoteWheel:Open(false) end } } },

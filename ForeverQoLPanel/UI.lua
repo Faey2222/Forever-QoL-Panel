@@ -75,6 +75,8 @@ UI.NEED = {
     warlock = { function() return select(2, UnitClass("player")) == "WARLOCK" end, "NEED_WARLOCK" },
     flask = { function() return ns.db.warnings.flask end, "OPT_WARN_FLASK" },
     wclass = { function() return ns.db.warnings.classBuffs end, "OPT_WARN_CLASS" },
+    errors = { function() return ns.db.errors.enabled end, "SEC_ERRORS" },
+    errsound = { function() return ns.db.errors.sound end, "OPT_ERR_SOUND" },
     wexpiring = { function() return ns.db.warnings.expiring end, "OPT_WARN_EXPIRING" },
     wweapon = { function() return ns.db.warnings.weapon end, "OPT_WARN_WEAPON" },
     ammo = { function() return ns.db.warnings.ammo end, "OPT_WARN_AMMO" },
@@ -1902,6 +1904,15 @@ function Window:Render(specs, onChange)
                 w:SetPoint("TOPLEFT", math.floor((width - iw - 8) / 2), -y)
                 y = y + ih + 8 + ch + 10
             end
+        elseif s.type == "custom" then
+            -- a widget of its own (s.make(parent) once, s.fill(w, width) -> its height every time)
+            closeCard()
+            local w = take(f, "custom_" .. s.key, function() return s.make(f.content) end)
+            w:SetWidth(width)
+            w:SetPoint("TOPLEFT", 0, -y)
+            local h = s.fill(w, width) or 40
+            w:SetHeight(h)
+            y = y + h + GAP
         elseif s.type == "toggles" then
             -- switches as tiles: icon, name, on / off below it; lit when on, a click switches
             closeCard()

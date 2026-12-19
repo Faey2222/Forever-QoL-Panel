@@ -1164,6 +1164,34 @@ do
     f.railRows[ci].scripts.OnClick(f.railRows[ci])
     assert(O.index == dm, "last page of a section not kept: " .. tostring(O.index) .. " vs " .. tostring(dm) .. " " .. tostring(O.PAGES[dm].title))
 end
+-- Lua errors: caught (ours and others'), counted up when the same again, the mark shown, listed with the full text
+do
+    local E = ns.Errors
+    E.Clear()
+    local played = {}
+    local realPS = ns.Warnings.PlaySound
+    ns.Warnings.PlaySound = function(c) played[#played + 1] = c end
+    pcall(E.handler, "Interface/AddOns/ForeverQoLPanel/XPBar.lua:12: attempt to index a nil value")
+    pcall(E.handler, "Interface/AddOns/ForeverQoLPanel/XPBar.lua:12: attempt to index a nil value")
+    pcall(E.handler, "Interface/AddOns/OtherThing/Main.lua:3: boom")
+    local list = ns.db.errors.list
+    assert(#list == 2 and list[2].count == 2 and E.IsOurs(list[2].addon) and list[1].addon == "OtherThing", "errors caught")
+    assert(#played == 1 and played[1] == "questFail", "error sound once: " .. #played)
+    assert(E.mark and E.mark:IsShown(), "error mark")
+    local all, ours = E.Counts()
+    assert(all == 2 and ours == 1, "error counts")
+    assert(E.Report(list[2]):find("attempt to index", 1, true), "error report")
+    ns.Options:OpenPage("SEC_ERRORS")
+    local v = ns.Options.frame.pool.custom_errors
+    assert(v and v[1] and v[1].rows[1]:IsShown() and v[1].rows[2]:IsShown() and v[1].report, "error list in the options")
+    -- switched off: nothing caught
+    ns.db.errors.enabled = false
+    pcall(E.handler, "Interface/AddOns/OtherThing/Main.lua:9: again")
+    assert(#ns.db.errors.list == 2 and #played == 1, "off: nothing caught")
+    ns.db.errors.enabled = true
+    E.Clear()
+    ns.Warnings.PlaySound = realPS
+end
 -- combo points: a row at the target's plate, each point a bar over i-1..i fed with the plain value
 do
     local C, realClass, realGCP, realUIU, realUCA = ns.ComboPlates, UnitClass, GetComboPoints, UnitIsUnit, UnitCanAttack
@@ -2831,7 +2859,7 @@ for i = 1, #ns.Options.PAGES do
         assert(#ns.Wizard.pages == ns.Wizard.NEWS_MAX + 1 and ns.Wizard.more > 0, "update pages: " .. #ns.Wizard.pages)
         assert(ns.Wizard.pages[2].id == "rename" and ns.Wizard.pages[3].id == "procs", "important first: " .. ns.Wizard.pages[2].id)
         for i = 1, #ns.Wizard.pages do ns.Wizard:Jump(i) end
-        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 6 and ns.Wizard.pages[2].id == "emotes" and ns.Wizard.pages[3].id == "lodual" and ns.Wizard.pages[4].id == "npcombo" and ns.Wizard.pages[5].id == "npthreat" and ns.Wizard.pages[6].id == "druidmana", "news pages: " .. #ns.Wizard.pages)
+        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 7 and ns.Wizard.pages[2].id == "errors" and ns.Wizard.pages[3].id == "emotes" and ns.Wizard.pages[4].id == "lodual" and ns.Wizard.pages[5].id == "npcombo" and ns.Wizard.pages[6].id == "npthreat" and ns.Wizard.pages[7].id == "druidmana", "news pages: " .. #ns.Wizard.pages)
         ns.Wizard:Jump(2); ns.Wizard:Jump(3); ns.Wizard:Jump(4)
         -- the pages of 1.8.7 (seen coming from 1.8.6)
         ns.Wizard.NEWS_MAX = 50

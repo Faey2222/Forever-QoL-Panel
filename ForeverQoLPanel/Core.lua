@@ -355,6 +355,7 @@ ns.defaults = {
     druidmana = { enabled = true, text = true, marker = true, low = true, lowColor = { 0.55, 0.6, 0.75 } },
     -- quick emotes (EmoteWheel.lua): count 2-8, slots the emote tokens in wheel order (clockwise from the top),
     -- hold: let go of the key to do the pointed emote; atCursor: open at the mouse instead of the screen's middle
+    errors = { enabled = true, sound = true, soundChoice = "questFail", mark = true, list = {} },
     emotes = { enabled = true, count = 5, slots = { "HELLO", "THANK", "LAUGH", "SIT", "BYE", "WAVE", "CHEER", "DANCE" },
         hold = true, atCursor = false, scale = 1 },
     warnings = { enabled = true, classBuffs = true, food = true, weapon = true, expiring = true, sound = false,

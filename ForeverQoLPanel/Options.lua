@@ -25,6 +25,7 @@ local together = db("together")
 local procs = db("procs")
 local druidmana = db("druidmana")
 local emotes = db("emotes")
+local errors = db("errors")
 local procOn = function() return ns.db.procs.on end
 local procPlace = function() return ns.db.procs.place end
 -- a colour setting: tbl()[key] = { r, g, b }
@@ -1160,6 +1161,31 @@ local PAGES = {
         master = { procs, "enabled", tip = "OPT_PROCS_TIP" }, build = function() return O.ProcSpecs() end },
     { group = "NAV_MORE", icon = "Interface\\Icons\\INV_Misc_Ticket_Darkmoon_01", title = "SEC_MORE_ADDONS",
         build = function() return O.MoreAddons() end },
+    -- Lua errors: caught from every addon, listed with their source, the text to copy and share
+    { group = "NAV_MORE", icon = "Interface\\Icons\\Trade_Engineering", title = "SEC_ERRORS",
+        master = { errors, "enabled", tip = "OPT_ERR_TIP" },
+        -- a test error (development copy only)
+        action = function()
+            if ns.name ~= "ForeverQoLPanel_Dev" then return nil end
+            return { L.ERR_TEST_BTN, function() ns.Errors.Test() end, L.ERR_TEST_TIP }
+        end, build = function()
+        local Ed = { "errors" }
+        local sounds = {}
+        for _, k in ipairs(ns.Warnings.SOUND_ORDER) do sounds[#sounds + 1] = { k, L["SND_" .. k:upper()] } end
+        local all, ours = ns.Errors.Counts()
+        return {
+            { type = "text", label = L.ERR_TEXT },
+            header(L.ERR_SEC_NOTIFY),
+            check(L.OPT_ERR_SOUND, nil, errors, "sound", Ed),
+            choice(L.OPT_WARN_SOUND_CAT, nil, errors, "soundChoice", sounds, { "errors", "errsound" },
+                function() ns.Warnings.PlaySound(ns.db.errors.soundChoice) end, true),
+            check(L.OPT_ERR_MARK, L.OPT_ERR_MARK_TIP, errors, "mark", Ed),
+            header(L.ERR_SEC_LIST),
+            { type = "note", label = all == 0 and L.ERR_COUNT_NONE or L.ERR_COUNT:format(all, ours) },
+            { type = "custom", key = "errors", make = ns.Errors.MakeView, fill = ns.Errors.FillView },
+            buttons(L.ERR_CLEAR, nil, { { L.ERR_CLEAR_BTN, function() ns.Errors.Clear(); O:Render(true) end } }),
+        }
+    end },
 }
 O.PAGES = PAGES
 
