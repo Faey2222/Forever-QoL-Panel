@@ -330,6 +330,7 @@ local T = {
     SEC_START = { "For your class", "Für deine Klasse", "Pour ta classe", "Para tu clase", "Для твоего класса", "适合你的职业" },
     START_TEXT = { "The settings that matter most for your %s, and the way to everything else.", "Die wichtigsten Einstellungen für deinen %s und der Weg zu allem anderen.", "Les réglages les plus importants pour ton %s, et le chemin vers tout le reste.", "Los ajustes más importantes para tu %s y el camino a todo lo demás.", "Самые важные настройки для класса «%s» и путь ко всему остальному.", "你的%s最重要的设置，以及通往其他设置的入口。" },
     START_SEC_CLASS = { "%s", "%s", "%s", "%s", "%s", "%s" },
+    START_SEC_QUICK = { "Quick settings", "Schnelleinstellungen", "Réglages rapides", "Ajustes rápidos", "Быстрые настройки", "快速设置" },
     START_SEC_JUMP = { "Go to", "Springe zu", "Aller à", "Ir a", "Перейти", "跳转到" },
     START_GO = { "Open", "Öffnen", "Ouvrir", "Abrir", "Открыть", "打开" },
     SEC_PROCS = { "Proc alerts", "Proc-Anzeige", "Alertes de proc", "Avisos de proc", "Оповещения о проках", "触发提示" },

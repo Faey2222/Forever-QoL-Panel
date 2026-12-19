@@ -435,17 +435,29 @@ end
 
 -- search field on top of the list; onSearch(text) on every change
 function Window:EnableSearch(onSearch)
-    local ok, box = pcall(CreateFrame, "EditBox", nil, self.nav, "SearchBoxTemplate")
-    if not ok or not box then box = CreateFrame("EditBox", nil, self.nav, "InputBoxTemplate") end
+    -- in the header, left of the close button
+    local ok, box = pcall(CreateFrame, "EditBox", nil, self, "SearchBoxTemplate")
+    if not ok or not box then box = CreateFrame("EditBox", nil, self, "InputBoxTemplate") end
     box:SetHeight(22)
-    box:SetPoint("TOPLEFT", 14, -8)
-    box:SetPoint("TOPRIGHT", -10, -8)
+    box:SetWidth(240)
+    box:SetPoint("TOPRIGHT", -46, -18)
     box:SetAutoFocus(false)
     box:HookScript("OnTextChanged", function(b) onSearch(strtrim(b:GetText() or "")) end)
     box:SetScript("OnEscapePressed", function(b) b:SetText(""); b:ClearFocus() end)
     self.search = box
-    self.navTop = 38
-    self.navScroll:SetPoint("TOPLEFT", 0, -36)
+end
+
+-- the page list shown or not (a main section with a single page has none): the body takes its place
+function Window:ShowNav(on)
+    on = on and true or false
+    if self.navOn == on then return end
+    self.navOn = on
+    self.nav:SetShown(on)
+    self.body:ClearAllPoints()
+    if on then self.body:SetPoint("TOPLEFT", self.nav, "TOPRIGHT", 8, 0)
+    else self.body:SetPoint("TOPLEFT", 14 + (self.railWidth or 0), -66) end
+    self.body:SetPoint("BOTTOMRIGHT", -14, 46)
+    self:Layout()
 end
 
 -- scrolls the list to y (clamped) and places the position bar
@@ -478,7 +490,7 @@ end
 -- widths follow the window; the owner re-renders its page (throttled to one layout per frame while dragging)
 function Window:Layout()
     local w = self:GetWidth() or 0
-    self.bodyWidth = w - self.navWidth - 26 - (self.railWidth or 0)
+    self.bodyWidth = w - (self.navOn == false and -8 or self.navWidth) - 26 - (self.railWidth or 0)
     self.contentWidth = self.bodyWidth - 34 - 32
     self.content:SetWidth(self.bodyWidth - 34)
     if not self.onLayout or self.layoutPending then return end
@@ -976,6 +988,61 @@ end
 
 -- a tile (the "More addons" page), upright: the logo on top, name, a few lines about it, a status line at the bottom
 local TILE_H, TILE_COLS = 236, 3
+function MAKE.hero(f)
+    local w = newCard(f)
+    w.glow = w:CreateTexture(nil, "BACKGROUND", nil, 2)
+    w.glow:SetPoint("TOPLEFT", 1, -1)
+    w.glow:SetPoint("BOTTOMRIGHT", -1, 1)
+    w.glow:SetColorTexture(1, 1, 1, 1)
+    paint(w.glow, function(t) local h = th("hi"); gradient(t, "HORIZONTAL", h, 0.16, h, 0) end)
+    w.crest = w:CreateTexture(nil, "ARTWORK")
+    w.crest:SetSize(64, 64)
+    w.crest:SetPoint("LEFT", 18, 0)
+    w.name = w:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+    w.name:SetPoint("TOPLEFT", w.crest, "TOPRIGHT", 16, -6)
+    w.text = w:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    w.text:SetPoint("TOPLEFT", w.name, "BOTTOMLEFT", 0, -8)
+    w.text:SetJustifyH("LEFT")
+    w.text:SetTextColor(0.82, 0.82, 0.82)
+    return w
+end
+
+function MAKE.jump(f)
+    local ok, w = pcall(CreateFrame, "Button", nil, f.content, "BackdropTemplate")
+    if not ok or not w then w = CreateFrame("Button", nil, f.content) end
+    if w.SetBackdrop then
+        w:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+        paint(w, function(x)
+            local m, l = th("mfill"), th("line")
+            x:SetBackdropColor(m[1] * 1.35, m[2] * 1.35, m[3] * 1.35, 0.8)
+            x:SetBackdropBorderColor(l[1], l[2], l[3], math.min(1, l[4] * 1.6))
+        end)
+    end
+    w:SetFrameLevel(f.content:GetFrameLevel() + 1)
+    listTextures(w)
+    w.sel:Hide()
+    w.icon = w:CreateTexture(nil, "ARTWORK")
+    w.icon:SetSize(34, 34)
+    w.icon:SetPoint("LEFT", 12, 0)
+    w.ring = w:CreateTexture(nil, "OVERLAY")
+    UI.StyleIcon(w, w.icon, w.ring, 34)
+    w.title = w:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    w.title:SetPoint("TOPLEFT", w.icon, "TOPRIGHT", 12, -1)
+    w.title:SetJustifyH("LEFT")
+    w.title:SetWordWrap(false)
+    w.sub = w:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    w.sub:SetPoint("TOPLEFT", w.title, "BOTTOMLEFT", 0, -4)
+    w.sub:SetJustifyH("LEFT")
+    w.sub:SetWordWrap(false)
+    -- an arrow on the right: it leads somewhere
+    w.arrow = w:CreateTexture(nil, "OVERLAY")
+    w.arrow:SetSize(14, 14)
+    w.arrow:SetPoint("RIGHT", -10, 0)
+    w.arrow:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow")
+    w.arrow:SetAlpha(0.7)
+    return w
+end
+
 function MAKE.tile(f)
     local w = newCard(f)
     w.glow = w:CreateTexture(nil, "BACKGROUND", nil, 2)
@@ -1818,6 +1885,36 @@ function Window:Render(specs, onChange)
                 w:SetPoint("TOPLEFT", math.floor((width - iw - 8) / 2), -y)
                 y = y + ih + 8 + ch + 10
             end
+        elseif s.type == "hero" then
+            -- the start page's head: the class crest, the class name in its colour, a line below
+            closeCard()
+            local w = take(f, "hero", function() return MAKE.hero(f) end)
+            w:SetSize(width, 92)
+            w:SetPoint("TOPLEFT", 0, -y)
+            w.crest:SetTexture(s.icon)
+            if s.coords then w.crest:SetTexCoord(unpack(s.coords)) else w.crest:SetTexCoord(0, 1, 0, 1) end
+            w.name:SetText(s.title)
+            w.text:SetWidth(width - 120)
+            w.text:SetText(s.label or "")
+            y = y + 92 + GAP
+        elseif s.type == "jumps" then
+            -- tiles to other pages: icon, page, what there is for you; a click opens it
+            closeCard()
+            local cols = width >= 560 and 3 or 2
+            local tw = (width - (cols - 1) * 10) / cols
+            for i, j in ipairs(s.items) do
+                local w = take(f, "jump", function() return MAKE.jump(f) end)
+                local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
+                w:SetSize(tw, 54)
+                w:SetPoint("TOPLEFT", col * (tw + 10), -(y + row * 64))
+                w.icon:SetTexture(j.icon)
+                w.title:SetWidth(tw - 64)
+                w.title:SetText(j.title)
+                w.sub:SetWidth(tw - 64)
+                w.sub:SetText(j.sub or "")
+                w:SetScript("OnClick", function() click(); j.onClick() end)
+            end
+            y = y + math.ceil(#s.items / cols) * 64 - 10 + GAP
         elseif s.type == "text" then
             closeCard()
             local w = take(f, "text", function() return MAKE.text(f) end)

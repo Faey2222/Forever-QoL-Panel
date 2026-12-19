@@ -381,9 +381,12 @@ function O.StartSpecs(cls)
     local col = RAID_CLASS_COLORS and RAID_CLASS_COLORS[cls or ""]
     local shown = col and col.colorStr and ("|c" .. col.colorStr .. (cname or "") .. "|r") or (cname or "")
     local entry = O.CLASS_START[cls or ""] or {}
-    local out = { { type = "text", label = L.START_TEXT:format(shown) } }
+    -- the head: the class crest, the name in its colour, what the page is for
+    local coords = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[cls or ""]
+    local out = { { type = "hero", icon = coords and "Interface\\TargetingFrame\\UI-Classes-Circles" or "Interface\\Icons\\INV_Misc_Book_09",
+        coords = coords and { coords[1], coords[2], coords[3], coords[4] }, title = shown, label = L.START_TEXT:format(shown) } }
     -- your procs: on / off at once, a test, the way to all their settings
-    out[#out + 1] = header(L.START_SEC_CLASS:format(cname or ""))
+    out[#out + 1] = header(L.START_SEC_QUICK)
     local m = check(L.SEC_PROCS, L.OPT_PROCS_TIP, procs, "enabled")
     out[#out + 1] = procSet(m)
     for _, p in ipairs(ns.Procs.List(cls)) do
@@ -398,10 +401,16 @@ function O.StartSpecs(cls)
     local jumps = { { "SEC_PROCS" } }
     for _, j in ipairs(entry.jumps or {}) do jumps[#jumps + 1] = j end
     for _, j in ipairs({ { "SEC_PANEL" }, { "SEC_TOGETHER" }, { "SEC_LOOTOPT" } }) do jumps[#jumps + 1] = j end
+    -- as tiles: the page's icon and name, below it the tab it opens (else the section it is in)
+    local tiles = {}
     for _, j in ipairs(jumps) do
-        local label = L[j[1]] .. (j[3] and (" – " .. L[j[3]]) or "")
-        out[#out + 1] = buttons(label, nil, { { L.START_GO, jump(j[1], j[2]) } })
+        local i = pageIndex(j[1])
+        local p = i and O.PAGES[i]
+        if p then
+            tiles[#tiles + 1] = { icon = p.icon, title = L[j[1]], sub = j[3] and L[j[3]] or L[p.group], onClick = jump(j[1], j[2]) }
+        end
     end
+    out[#out + 1] = { type = "jumps", items = tiles }
     -- the colours and the setup wizard: often looked for first
     out[#out + 1] = header(L.SEC_GENERAL)
     out[#out + 1] = choice(L.OPT_THEME, L.OPT_THEME_TIP, root, "theme", { { "forever", L.THEME_FOREVER }, { "readycheck", L.THEME_READYCHECK } })
@@ -1182,6 +1191,10 @@ function O:Render(keepScroll)
         if not target then for i, p in ipairs(PAGES) do if p.group == g then target = i break end end end
         O:Show(target)
     end)
+    -- a section with a single page has no list: its page takes the width
+    local count = 0
+    for _, p in ipairs(PAGES) do if p.group == current then count = count + 1 end end
+    f:ShowNav(count > 1)
     local nav, map = {}, {}
     nav[1] = { header = L[current] }
     for i, p in ipairs(PAGES) do

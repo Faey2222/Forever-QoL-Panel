@@ -1139,6 +1139,15 @@ do
     O:Show(dm)
     f.railRows[1].scripts.OnClick(f.railRows[1])
     f.railRows[ci].scripts.OnClick(f.railRows[ci])
+    -- the start section has one page: no list, the page takes the width; a class head and tiles to other pages
+    f.railRows[1].scripts.OnClick(f.railRows[1])
+    assert(not f.nav:IsShown() and f.navOn == false, "start page without a list")
+    local hero, tiles = f.pool.hero, f.pool.jump
+    assert(hero and hero[1] and hero[1]:IsShown() and tiles and tiles[1] and tiles[1]:IsShown(), "start page head and tiles")
+    tiles[1].scripts.OnClick(tiles[1])
+    assert(O.PAGES[O.index].title == "SEC_PROCS" and f.nav:IsShown(), "start tile opens its page")
+    assert(f.search:GetParent() == f, "search in the header")
+    f.railRows[ci].scripts.OnClick(f.railRows[ci])
     assert(O.index == dm, "last page of a section not kept: " .. tostring(O.index) .. " vs " .. tostring(dm) .. " " .. tostring(O.PAGES[dm].title))
 end
 -- combo points: a row at the target's plate, each point a bar over i-1..i fed with the plain value
