@@ -126,11 +126,15 @@ function W.Series(keys, unit, now)
     return list
 end
 
--- the characters, richest first: { key, entry, gold now }
+-- the characters of the realm you are on (both factions), richest first: { key, entry, gold now }
+local function here(e)
+    local realm = ns.Realm()
+    return not realm or realm == "" or e.realm == realm
+end
 function W.Characters()
     local out = {}
     for key, e in pairs(store()) do
-        out[#out + 1] = { key = key, e = e, gold = e.pts[#e.pts] or 0 }
+        if here(e) then out[#out + 1] = { key = key, e = e, gold = e.pts[#e.pts] or 0 } end
     end
     table.sort(out, function(a, b) return a.gold > b.gold end)
     return out
@@ -143,7 +147,7 @@ function W.Picked()
 end
 function W.Since()
     local first
-    for _, e in pairs(store()) do if e.pts[1] and (not first or e.pts[1] < first) then first = e.pts[1] end end
+    for _, e in pairs(store()) do if here(e) and e.pts[1] and (not first or e.pts[1] < first) then first = e.pts[1] end end
     return first
 end
 
@@ -380,7 +384,7 @@ function W.FillView(v, width)
         local e = ch2.e
         local cc = RAID_CLASS_COLORS and RAID_CLASS_COLORS[e.class or ""]
         local nm = (cc and cc.colorStr) and ("|c" .. cc.colorStr .. (e.name or "?") .. "|r") or (e.name or "?")
-        r.name:SetText(nm .. " |cff808080" .. (ns.ShortRealm(e.realm) or "") .. "|r")
+        r.name:SetText(nm)
         r.name:Show(); r.gold:Show()
         local col2, row = (i - 1) % 2, math.floor((i - 1) / 2)
         r:ClearAllPoints()
