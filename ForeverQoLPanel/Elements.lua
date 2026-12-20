@@ -869,7 +869,7 @@ def("wim", {
         if obj and obj.OnTooltipShow then
             pcall(obj.OnTooltipShow, tt)
         else
-            header(tt, "WIM")
+            header(tt, L.ITEM_wim)
         end
         if W and #W.Notifications == 0 then tt:AddLine(L.WIM_NONE, 0.82, 0.82, 0.82) end
         hint(tt, L.CLICK_WIM)
