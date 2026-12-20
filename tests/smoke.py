@@ -3311,6 +3311,15 @@ for i = 1, #ns.Options.PAGES do
             assert(ns.Options.PAGES[ns.Options.index].title == "SEC_WEALTH", k .. " click opens wealth")
         end
         ForeverQoLPanelDB.wealth[key] = nil
+        -- a new character: gold that comes in right after the first point keeps that point, and today shows the change
+        local nk = Wl.Key("Realm", "Alliance", "New")
+        local t1 = math.floor(now / 600) * 600
+        Wl.Add(nk, "Realm", "Alliance", "New", 20000, t1)
+        Wl.Add(nk, "Realm", "Alliance", "New", 25000, t1 + 60)
+        assert(#ForeverQoLPanelDB.wealth[nk].pts == 4, "first point kept")
+        local today = Wl.Series({ nk }, "day", t1 + 120)
+        assert(today[#today].change == 5000, "today's change: " .. tostring(today[#today].change))
+        ForeverQoLPanelDB.wealth[nk] = nil
     """)
     dock = lua.globals().ForeverQoLPanelDock
     assert dock.width and dock.width > 300, dock.width

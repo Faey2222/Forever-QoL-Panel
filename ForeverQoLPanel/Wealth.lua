@@ -25,8 +25,8 @@ function W.Add(key, realm, faction, name, copper, t)
     local p = e.pts
     local n = #p
     if n >= 2 and p[n] == copper then return end
-    -- in the same ten minutes as the last point: that one moves on
-    if n >= 2 and math.floor(t / W.STEP) == math.floor(p[n - 1] / W.STEP) then p[n - 1], p[n] = t, copper return end
+    -- in the same ten minutes as the last point: that one moves on (never the first: it is where the change starts)
+    if n >= 4 and math.floor(t / W.STEP) == math.floor(p[n - 1] / W.STEP) then p[n - 1], p[n] = t, copper return end
     p[n + 1], p[n + 2] = t, copper
 end
 
@@ -62,7 +62,7 @@ function W.Seed()
         for faction, chars in pairs(factions) do
             for name, e in pairs(chars) do
                 local key = W.Key(realm, faction, name)
-                if not s[key] and type(e.money) == "number" then W.Add(key, realm, faction, name, e.money) end
+                if not s[key] and realm ~= "" and type(e.money) == "number" then W.Add(key, realm, faction, name, e.money) end
                 if s[key] then s[key].class = e.class end
             end
         end
@@ -109,18 +109,20 @@ function W.Series(keys, unit, now)
     local edges = W.Edges(unit, now)
     local list = {}
     local s = store()
-    local function total(t)
+    -- upTo: a character first recorded before then counts from its first point (the change starts there)
+    local function total(t, upTo)
         local sum, any = 0, false
         for _, key in ipairs(keys) do
             local e = s[key]
             local v = e and at(e.pts, t)
+            if not v and upTo and e and e.pts[1] and e.pts[1] <= upTo then v = e.pts[2] end
             if v then sum, any = sum + v, true end
         end
         return any and sum or nil
     end
     for i = 1, #edges - 1 do
         local a, b = edges[i], edges[i + 1]
-        local va, vb = total(a), total(b)
+        local va, vb = total(a, b), total(b)
         list[i] = { from = a, to = b, value = vb, change = (va and vb) and (vb - va) or (vb and 0 or nil), known = vb ~= nil }
     end
     return list
