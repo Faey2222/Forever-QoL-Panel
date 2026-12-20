@@ -123,7 +123,12 @@ function W.Series(keys, unit, now)
     for i = 1, #edges - 1 do
         local a, b = edges[i], edges[i + 1]
         local va, vb = total(a, b), total(b)
-        list[i] = { from = a, to = b, value = vb, change = (va and vb) and (vb - va) or (vb and 0 or nil), known = vb ~= nil }
+        local parts = {}
+        for _, key in ipairs(keys) do
+            local e = s[key]
+            parts[key] = e and at(e.pts, b) or nil
+        end
+        list[i] = { from = a, to = b, value = vb, change = (va and vb) and (vb - va) or (vb and 0 or nil), known = vb ~= nil, parts = parts }
     end
     return list
 end
@@ -181,6 +186,22 @@ local function toggle(parent, text, onClick)
     return b
 end
 
+-- A colour per character: its class colour; a second, third ... of the same class a darker shade of it
+function W.Colors(chars)
+    local out, seen = {}, {}
+    for _, c in ipairs(chars) do
+        local cls = c.e.class or "?"
+        local k = seen[cls] or 0
+        seen[cls] = k + 1
+        local cc = RAID_CLASS_COLORS and RAID_CLASS_COLORS[cls]
+        local r, g, b = 0.6, 0.6, 0.6
+        if cc then r, g, b = cc.r, cc.g, cc.b end
+        local f = math.max(0.35, 1 - 0.3 * k)
+        out[c.key] = { r * f, g * f, b * f }
+    end
+    return out
+end
+
 function W.MakeView(parent)
     local v = CreateFrame("Frame", nil, parent)
     v:SetSize(500, 400)
@@ -201,6 +222,16 @@ function W.MakeView(parent)
     v.none:SetPoint("TOPRIGHT", 0, 0)
     v.all = toggle(v, "", function() ns.db.wealthOff = {}; W.FillView(v, v.width) end)
     v.all:SetPoint("RIGHT", v.none, "LEFT", -4, 0)
+    -- bars (the gold of each character stacked) or lines (the sum and each character)
+    v.kinds = {}
+    local after
+    for _, k in ipairs({ "line", "bars" }) do
+        local b = toggle(v, "", function() ns.db.wealthChart = k; W.FillView(v, v.width) end)
+        b.kind = k
+        if after then b:SetPoint("RIGHT", after, "LEFT", -4, 0) else b:SetPoint("TOPRIGHT", 0, -28) end
+        v.kinds[#v.kinds + 1] = b
+        after = b
+    end
     v.sum = v:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     v.sum:SetPoint("TOPLEFT", 0, -32)
     v.sum:SetJustifyH("LEFT")
@@ -212,7 +243,7 @@ function W.MakeView(parent)
     v.chart.zero = v.chart:CreateTexture(nil, "BORDER")
     v.chart.zero:SetColorTexture(1, 1, 1, 0.25)
     v.chart.zero:SetHeight(1)
-    v.grid, v.ylab, v.xlab, v.bars, v.lines, v.dots, v.hits = {}, {}, {}, {}, {}, {}, {}
+    v.grid, v.ylab, v.xlab, v.bars, v.lines, v.dots, v.hits, v.area = {}, {}, {}, {}, {}, {}, {}, {}
     v.empty = v.chart:CreateFontString(nil, "OVERLAY", "GameFontDisable")
     v.empty:SetPoint("CENTER")
     v.rows = {}
@@ -247,71 +278,124 @@ function W.FillView(v, width)
     end
     local col = change > 0 and "|cff1eff00+" or (change < 0 and "|cffff3030" or "|cffa0a0a0")
     v.sum:SetText(L().WEALTH_TOTAL:format(money(now)) .. "     " .. L().WEALTH_CHANGE:format(col .. money(change) .. "|r"))
-    -- the chart
+    local kind = ns.db.wealthChart or "bars"
+    for _, b in ipairs(v.kinds) do
+        b:SetText(b.kind == "bars" and L().WEALTH_BARS or L().WEALTH_LINE)
+        if b.SetSelected then b:SetSelected(b.kind == kind) end
+        b:SetAlpha(b.kind == kind and 1 or 0.6)
+    end
+    -- the picked characters in the order of the list (richest first: at the bottom of a bar), with their colours
+    local chars, picked = {}, {}
+    for _, k in ipairs(keys) do picked[k] = true end
+    local all = W.Characters()
+    local colors = W.Colors(all)
+    for _, c in ipairs(all) do if picked[c.key] then chars[#chars + 1] = c end end
+    -- the chart: 0 at the bottom, the highest sum at the top
     local c = v.chart
     local cw, ch = width - 50, W.CHART_H
     c:SetSize(cw, ch)
-    local lo, hi = 0, 0
-    local maxChange = 1
-    for _, s in ipairs(series) do
-        if s.known then
-            lo, hi = math.min(lo, s.value), math.max(hi, s.value)
-            maxChange = math.max(maxChange, math.abs(s.change or 0))
-        end
-    end
-    if hi <= lo then hi = lo + 10000 end
+    local hi = 0
+    for _, s in ipairs(series) do if s.known then hi = math.max(hi, s.value) end end
+    if hi <= 0 then hi = 10000 end
+    hi = hi * 1.05
     local n = #series
     local slot = cw / n
-    -- the gold as a line (scale hi..lo), the change as bars from the middle (scale maxChange)
-    local function yValue(val) return (val - lo) / (hi - lo) * (ch - 16) + 8 end
-    local mid = ch * 0.5
+    local function yOf(val) return val / hi * (ch - 8) end
     c.zero:ClearAllPoints()
-    c.zero:SetPoint("LEFT", c, "BOTTOMLEFT", 0, mid)
-    c.zero:SetPoint("RIGHT", c, "BOTTOMRIGHT", 0, mid)
+    c.zero:SetPoint("LEFT", c, "BOTTOMLEFT", 0, 0)
+    c.zero:SetPoint("RIGHT", c, "BOTTOMRIGHT", 0, 0)
     for i = 1, 3 do
         local g = pool(v.grid, function() local t = c:CreateTexture(nil, "BORDER"); t:SetColorTexture(1, 1, 1, 0.06); t:SetHeight(1); return t end, i)
-        local yy = 8 + (i - 1) / 2 * (ch - 16)
+        local val = hi / 1.05 * (i - 1) / 2
+        local yy = yOf(val)
         g:ClearAllPoints()
         g:SetPoint("LEFT", c, "BOTTOMLEFT", 0, yy)
         g:SetPoint("RIGHT", c, "BOTTOMRIGHT", 0, yy)
         local yl = pool(v.ylab, function() local f = v:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); f:SetJustifyH("RIGHT"); return f end, i)
         yl:ClearAllPoints()
         yl:SetPoint("RIGHT", c, "BOTTOMLEFT", -4, yy)
-        yl:SetText(money(lo + (hi - lo) * (i - 1) / 2, true))
+        yl:SetText(money(val, true))
     end
-    local prevX, prevY
-    local lineN, labelN = 0, 0
+    local barN, lineN, areaN, dotN, labelN = 0, 0, 0, 0, 0
+    local function bar(x, y0, y1, w, col, a)
+        barN = barN + 1
+        local t = pool(v.bars, function() return c:CreateTexture(nil, "ARTWORK") end, barN)
+        t:ClearAllPoints()
+        t:SetColorTexture(col[1], col[2], col[3], a)
+        t:SetSize(w, math.max(1, y1 - y0))
+        t:SetPoint("BOTTOM", c, "BOTTOMLEFT", x, y0)
+    end
+    local function line(x0, y0, x1, y1, col, thick)
+        lineN = lineN + 1
+        local l = pool(v.lines, function() return c:CreateLine(nil, "OVERLAY") end, lineN)
+        l:SetColorTexture(col[1], col[2], col[3], 1)
+        l:SetThickness(thick)
+        l:SetStartPoint("BOTTOMLEFT", c, x0, y0)
+        l:SetEndPoint("BOTTOMLEFT", c, x1, y1)
+    end
+    local GOLD = { 1, 0.82, 0.2 }
+    if kind == "bars" then
+        -- per step one bar: each character's gold stacked in its colour
+        for i, s in ipairs(series) do
+            if s.known then
+                local x, base = (i - 0.5) * slot, 0
+                for _, cc in ipairs(chars) do
+                    local val = s.parts[cc.key]
+                    if val and val > 0 then
+                        local y0, y1 = yOf(base), yOf(base + val)
+                        bar(x, y0, y1, math.max(2, slot * 0.7), colors[cc.key], 0.85)
+                        base = base + val
+                    end
+                end
+            end
+        end
+    else
+        -- the sum as a gold line with a soft area below it, each character as a thin line in its colour
+        local pts = {}
+        for i, s in ipairs(series) do if s.known then pts[#pts + 1] = { (i - 0.5) * slot, yOf(s.value) } end end
+        if #pts == 1 then pts[2] = { cw, pts[1][2] }; pts[1] = { math.max(0, pts[1][1] - slot * 0.5), pts[1][2] } end
+        for j = 1, #pts - 1 do
+            local a, b = pts[j], pts[j + 1]
+            -- the area: thin columns under the segment
+            local x = a[1]
+            while x < b[1] do
+                local w = math.min(3, b[1] - x)
+                local y = a[2] + (b[2] - a[2]) * ((x + w / 2 - a[1]) / (b[1] - a[1]))
+                areaN = areaN + 1
+                local t = pool(v.area, function() local t = c:CreateTexture(nil, "ARTWORK"); t:SetColorTexture(1, 0.82, 0.2, 0.12); return t end, areaN)
+                t:ClearAllPoints()
+                t:SetSize(w, math.max(1, y))
+                t:SetPoint("BOTTOMLEFT", c, "BOTTOMLEFT", x, 0)
+                x = x + w
+            end
+        end
+        if #chars > 1 then
+            for _, cc in ipairs(chars) do
+                local px, py
+                for i, s in ipairs(series) do
+                    local val = s.parts[cc.key]
+                    if val then
+                        local x, y = (i - 0.5) * slot, yOf(val)
+                        if px then line(px, py, x, y, colors[cc.key], 1.5) end
+                        px, py = x, y
+                    end
+                end
+            end
+        end
+        for j = 1, #pts - 1 do line(pts[j][1], pts[j][2], pts[j + 1][1], pts[j + 1][2], GOLD, 2.5) end
+        for i, s in ipairs(series) do
+            if s.known then
+                dotN = dotN + 1
+                local dot = pool(v.dots, function() local t = c:CreateTexture(nil, "OVERLAY"); t:SetTexture("Interface\\Buttons\\WHITE8x8"); t:SetVertexColor(1, 0.82, 0.2); t:SetSize(4, 4); return t end, dotN)
+                dot:ClearAllPoints()
+                dot:SetPoint("CENTER", c, "BOTTOMLEFT", (i - 0.5) * slot, yOf(s.value))
+            end
+        end
+    end
+    -- the labels below, counted from the right so the newest always has one and none run into another
     local every = math.max(1, math.ceil(n / 8))
     for i, s in ipairs(series) do
-        local x = (i - 0.5) * slot
-        local bar = pool(v.bars, function() return c:CreateTexture(nil, "ARTWORK") end, i)
-        bar:ClearAllPoints()
-        local h = s.known and math.abs(s.change or 0) / maxChange * (ch * 0.45) or 0
-        bar:SetWidth(math.max(2, slot * 0.6))
-        bar:SetHeight(math.max(1, h))
-        if (s.change or 0) >= 0 then
-            bar:SetColorTexture(0.12, 1, 0, s.known and 0.45 or 0)
-            bar:SetPoint("BOTTOM", c, "BOTTOMLEFT", x, mid)
-        else
-            bar:SetColorTexture(1, 0.19, 0.19, 0.5)
-            bar:SetPoint("TOP", c, "BOTTOMLEFT", x, mid)
-        end
-        if s.known then
-            local y = yValue(s.value)
-            if prevX then
-                lineN = lineN + 1
-                local ln = pool(v.lines, function() local l = c:CreateLine(nil, "OVERLAY"); l:SetColorTexture(1, 0.82, 0.2, 1); l:SetThickness(2); return l end, lineN)
-                ln:SetStartPoint("BOTTOMLEFT", c, prevX, prevY)
-                ln:SetEndPoint("BOTTOMLEFT", c, x, y)
-            end
-            local dot = pool(v.dots, function() local t = c:CreateTexture(nil, "OVERLAY"); t:SetTexture("Interface\\Buttons\\WHITE8x8"); t:SetVertexColor(1, 0.82, 0.2); t:SetSize(4, 4); return t end, i)
-            dot:ClearAllPoints()
-            dot:SetPoint("CENTER", c, "BOTTOMLEFT", x, y)
-            prevX, prevY = x, y
-        elseif v.dots[i] then
-            v.dots[i]:Hide()
-        end
-        -- pointing at a step: when, how much, the change
+        -- pointing at a step: when, each character's gold, the sum and the change
         local hit = pool(v.hits, function()
             local b = CreateFrame("Frame", nil, c)
             b:EnableMouse(true)
@@ -325,6 +409,15 @@ function W.FillView(v, width)
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                 GameTooltip:SetText(label(self.unit, d.from) .. " – " .. label(self.unit, d.to))
                 if d.known then
+                    if #self.chars > 1 then
+                        for _, cc in ipairs(self.chars) do
+                            local val = d.parts[cc.key]
+                            if val then
+                                local col = self.colors[cc.key]
+                                GameTooltip:AddDoubleLine(cc.e.name or "?", money(val), col[1], col[2], col[3], 1, 1, 1)
+                            end
+                        end
+                    end
                     GameTooltip:AddDoubleLine(L().WEALTH_GOLD, money(d.value), 1, 0.82, 0, 1, 1, 1)
                     local chg = d.change or 0
                     GameTooltip:AddDoubleLine(L().WEALTH_DELTA, (chg >= 0 and "+" or "") .. money(chg), 1, 0.82, 0,
@@ -337,23 +430,24 @@ function W.FillView(v, width)
             b:SetScript("OnLeave", function(self) self.hl:Hide(); GameTooltip:Hide() end)
             return b
         end, i)
-        hit.data, hit.unit = s, unit
+        hit.data, hit.unit, hit.chars, hit.colors = s, unit, chars, colors
         hit:ClearAllPoints()
         hit:SetPoint("TOPLEFT", c, "TOPLEFT", (i - 1) * slot, 0)
         hit:SetSize(slot, ch)
-        if (i - 1) % every == 0 or i == n then
+        if (n - i) % every == 0 then
             labelN = labelN + 1
             local xl = pool(v.xlab, function() return v:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall") end, labelN)
             xl:ClearAllPoints()
-            xl:SetPoint("TOP", c, "BOTTOMLEFT", x, -3)
+            xl:SetPoint("TOP", c, "BOTTOMLEFT", (i - 0.5) * slot, -3)
             xl:SetText(label(unit, s.from))
         end
     end
-    for i = n + 1, #v.bars do v.bars[i]:Hide() end
+    for i = barN + 1, #v.bars do v.bars[i]:Hide() end
     for i = n + 1, #v.hits do v.hits[i]:Hide() end
     for i = lineN + 1, #v.lines do v.lines[i]:Hide() end
+    for i = areaN + 1, #v.area do v.area[i]:Hide() end
     for i = labelN + 1, #v.xlab do v.xlab[i]:Hide() end
-    for i = n + 1, #v.dots do v.dots[i]:Hide() end
+    for i = dotN + 1, #v.dots do v.dots[i]:Hide() end
     local since = W.Since()
     v.empty:SetText(#keys == 0 and L().WEALTH_PICK or "")
     -- the characters: a box each to pick it, its gold now
@@ -369,8 +463,11 @@ function W.FillView(v, width)
         local r = pool(v.rows, function()
             local b = CreateFrame("CheckButton", nil, v, "UICheckButtonTemplate")
             b:SetSize(22, 22)
+            b.swatch = v:CreateTexture(nil, "OVERLAY")
+            b.swatch:SetSize(10, 10)
+            b.swatch:SetPoint("LEFT", b, "RIGHT", 2, 0)
             b.name = v:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-            b.name:SetPoint("LEFT", b, "RIGHT", 2, 0)
+            b.name:SetPoint("LEFT", b.swatch, "RIGHT", 5, 0)
             b.name:SetJustifyH("LEFT")
             b.gold = v:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
             b.gold:SetJustifyH("RIGHT")
@@ -387,7 +484,9 @@ function W.FillView(v, width)
         local cc = RAID_CLASS_COLORS and RAID_CLASS_COLORS[e.class or ""]
         local nm = (cc and cc.colorStr) and ("|c" .. cc.colorStr .. (e.name or "?") .. "|r") or (e.name or "?")
         r.name:SetText(nm)
-        r.name:Show(); r.gold:Show()
+        local sc = colors[ch2.key] or { 0.6, 0.6, 0.6 }
+        r.swatch:SetColorTexture(sc[1], sc[2], sc[3], off[ch2.key] and 0.3 or 1)
+        r.name:Show(); r.gold:Show(); r.swatch:Show()
         local col2, row = (i - 1) % 2, math.floor((i - 1) / 2)
         r:ClearAllPoints()
         r:SetPoint("TOPLEFT", v, "TOPLEFT", col2 * colW, -(y + row * 24))
@@ -396,7 +495,7 @@ function W.FillView(v, width)
         r.gold:SetText(money(ch2.gold))
     end
     local count = #W.Characters()
-    for i = count + 1, #v.rows do v.rows[i]:Hide(); v.rows[i].name:Hide(); v.rows[i].gold:Hide() end
+    for i = count + 1, #v.rows do v.rows[i]:Hide(); v.rows[i].name:Hide(); v.rows[i].gold:Hide(); v.rows[i].swatch:Hide() end
     return y + math.ceil(count / 2) * 24 + 8
 end
 

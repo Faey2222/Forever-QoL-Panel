@@ -3296,7 +3296,15 @@ for i = 1, #ns.Options.PAGES do
         assert(#ForeverQoLPanelDB.wealth[key].pts <= 6, "thinned")
         ns.Options:OpenPage("SEC_WEALTH")
         assert(ns.Options.PAGES[ns.Options.index].group == "NAV_GENERAL", "wealth under general")
-        for _, u in ipairs({ "hour", "day", "week", "month" }) do ForeverQoLPanelDB.wealthUnit = u; ns.Options:Render(true) end
+        for _, kind in ipairs({ "bars", "line" }) do
+            ForeverQoLPanelDB.wealthChart = kind
+            for _, u in ipairs({ "hour", "day", "week", "month" }) do ForeverQoLPanelDB.wealthUnit = u; ns.Options:Render(true) end
+        end
+        ForeverQoLPanelDB.wealthChart = nil
+        assert(days[30].parts[key] == 31000, "a character's part of the sum")
+        -- two of a class: two colours
+        local cols = Wl.Colors({ { key = "a", e = { class = "MAGE" } }, { key = "b", e = { class = "MAGE" } } })
+        assert(cols.a[1] ~= cols.b[1] or cols.a[2] ~= cols.b[2], "a colour per character")
         -- the realm's gold tooltip: also this session
         local lines = {}
         local tt = { AddLine = function(_, t) lines[#lines + 1] = tostring(t) end, AddDoubleLine = function(_, a) lines[#lines + 1] = tostring(a) end }
