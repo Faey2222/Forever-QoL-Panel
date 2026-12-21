@@ -2601,6 +2601,38 @@ for i = 1, #ns.Options.PAGES do
                 local _, t, tip = ML.State(d)
                 assert(t and tip and ML.Label(d), "overview: a row without text " .. d.label)
             end
+            -- every row leads to a page (and tab) that exists
+            for _, d in ipairs(ML.LIST) do
+                local page
+                for _, p in ipairs(ns.Options.PAGES) do if p.title == d.page then page = p end end
+                assert(page and (not d.tab or page.tabs and page.tabs[d.tab]), "overview: no page " .. d.page)
+            end
+            -- the menu of a row changes things right there: set free, the bar gets its box and is picked
+            do
+                local function def(id) for _, d in ipairs(ML.LIST) do if d.id == id then return d end end end
+                local old, entries = MenuUtil, nil
+                local function node()
+                    return { CreateTitle = function() end, CreateDivider = function() end,
+                        CreateButton = function(_, t, fn) entries[t] = fn end,
+                        CreateCheckbox = function(_, t, is, fn) entries[t] = fn; entries.checked = is() end,
+                        CreateRadio = function(_, t, is, fn) entries[t] = fn; if is() then entries.chosen = t end end }
+                end
+                MenuUtil = { CreateContextMenu = function(_, gen) entries = {}; gen(nil, node()) end }
+                ML:Menu(ML.frame, def("xpPos"))
+                assert(entries.chosen == ns.L.PLACE_PANEL and entries[ns.L.MOVE_SETTINGS .. "..."], "menu: place or settings missing")
+                entries[ns.L.PLACE_FREE]()
+                assert(db.panel.xpPlace == "free" and st("xpPos") == true, "menu: XP bar not free")
+                assert(ns.Mover.selected and ns.Mover.selected.opts.id == "xpPos", "menu: freed bar not picked")
+                ML:Menu(ML.frame, def("xpPos")); entries[ns.L.PLACE_PANEL]()
+                assert(st("xpPos") == false and not ns.Mover.selected, "menu: XP bar not back on the panel")
+                ML:Menu(ML.frame, def("loottext")); entries[ns.L.OPT_ENABLED]()
+                assert(db.gameplay.lootText == false and st("loottext") == false, "menu: not switched off")
+                ML:Menu(ML.frame, def("loottext")); assert(entries.checked == false); entries[ns.L.OPT_ENABLED]()
+                assert(st("loottext") == true, "menu: not switched on again")
+                for _, d in ipairs(ML.LIST) do ML:Menu(ML.frame, d) end
+                MenuUtil = old
+                ns.Mover:Select(nil)
+            end
             -- a click on a movable row picks its box
             local r
             for _, x in ipairs(ML.frame.rows) do if x.def and x.def.id == "loottext" then r = x end end

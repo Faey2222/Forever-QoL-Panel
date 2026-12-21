@@ -1,7 +1,7 @@
 ### Readycheck 2.3.0 – What can be moved, combo points below the cast bar
 
 #### New
-- **What can be moved?** With the game's Edit Mode a small window opens that lists everything of ours with a place on the screen, and whether it can be moved right now. If not, it says why: switched off, a fixed place chosen, or nothing to show. A click on a movable one picks it, on any other opens its settings; set free there, it can be moved at once. The window can be dragged, folded and closed
+- **What can be moved?** With the game's Edit Mode a small window opens that lists everything of ours with a place on the screen, and whether it can be moved right now. If not, it says why: switched off, a fixed place chosen, or nothing to show. A click on a movable one picks it; the arrow on the right changes its place or switches it on and off right there, and set free it can be moved at once. The window can be dragged, folded and closed
 - The preview of the nameplates now shows the enemy's cast bar too, the way you set it in the game's options
 
 #### Changed

@@ -2,15 +2,23 @@ local _, ns = ...
 
 -- The overview beside the game's Edit Mode: a small window that lists everything of ours that has a place on the screen
 -- and says whether it can be moved there right now, and if not, why (switched off, a fixed place chosen, nothing to show).
--- A click on a movable one picks its box, a click on any other opens its settings. It follows changes while it is open:
+-- A click on a movable one picks its box; a click on any other, or on the right end of a row, opens a menu that changes
+-- it right here: on / off, its place, locked. It follows changes while it is open:
 -- something set free in the settings meanwhile gets its box and its tick at once.
 local M = ns.Mover
 local ML = {}
 ns.MoverList = ML
 
-local WIDTH, ROW, HEAD = 390, 20, 40
+local WIDTH, ROW, HEAD = 410, 20, 40
 
 local function L() return ns.L end
+
+-- where a setting lives: the table and its key
+local function panel() return ns.db.panel end
+local function castbar() return ns.db.castbar end
+local function radar() return ns.db.radar end
+local function together() return ns.db.together end
+local CAST = { { "default", "CB_DEFAULT" }, { "hide", "CB_HIDE" }, { "free", "PLACE_FREE" } }
 
 local XP_PLACE = { panel = "PLACE_PANEL", minimap = "PLACE_MINIMAP" }
 local REP_PLACE = { attach = "REP_ATTACH", below = "REP_BELOW", minimap = "PLACE_MINIMAP" }
@@ -33,57 +41,73 @@ local function isHunter() return select(2, UnitClass("player")) == "HUNTER" end
 
 -- id: the box (opts.id of M:Register), page (and tab): its settings, state(): why it has no box - "off", "fixed" with the
 -- chosen place, "drag" (moved with the mouse, not in Edit Mode), "locked"; nil: it could be moved, but is not shown now
+-- for the menu: on = { table, key, parent key } its switch (none while the parent is off), place = { table, key, values },
+-- lock = { table, key, label }
 ML.LIST = {
-    { label = "SEC_PANEL", page = "SEC_PANEL", tip = "MOVE_TIP_PANEL", state = function()
+    { label = "SEC_PANEL", page = "SEC_PANEL", tip = "MOVE_TIP_PANEL",
+        place = { panel, "position", { { "top", "POS_TOP" }, { "bottom", "POS_BOTTOM" } } }, state = function()
         if not ns.db.panel.enabled then return "off" end
         return "fixed", ns.db.panel.position == "bottom" and "POS_BOTTOM" or "POS_TOP"
     end },
-    { id = "xpPos", label = "MOVE_XPBAR", page = "SEC_XPBAR", state = function()
+    { id = "xpPos", label = "MOVE_XPBAR", page = "SEC_BARS", tab = 1, on = { panel, "xpbar", "enabled" },
+        place = { panel, "xpPlace", { { "panel", "PLACE_PANEL" }, { "free", "PLACE_FREE" }, { "minimap", "PLACE_MINIMAP" } } }, state = function()
         local p = ns.db.panel
         if not (p.enabled and p.xpbar) then return "off" end
         if ns.XP.AtMaxLevel() then return nil end
         local m = ns.Dock:XPPlace()
         if m ~= "free" then return "fixed", XP_PLACE[m] end
     end },
-    { id = "repPos", label = "MOVE_REPBAR", page = "SEC_REP", state = function()
+    { id = "repPos", label = "MOVE_REPBAR", page = "SEC_BARS", tab = 2, on = { panel, "repBar", "enabled" },
+        place = { panel, "repPlace", { { "attach", "REP_ATTACH" }, { "below", "REP_BELOW" }, { "free", "PLACE_FREE" },
+            { "minimap", "PLACE_MINIMAP" } } }, state = function()
         local p = ns.db.panel
         if not (p.enabled and p.repBar) then return "off" end
         local m = ns.Dock:RepMode()
         if m ~= "free" then return "fixed", REP_PLACE[m] end
     end },
-    { id = "petPos", label = "MOVE_PETBAR", page = "SEC_PET", has = isHunter, state = function()
+    { id = "petPos", label = "MOVE_PETBAR", page = "SEC_BARS", tab = 3, has = isHunter, on = { panel, "petBar", "enabled" },
+        place = { panel, "petPlace", { { "side", "PET_SIDE" }, { "attach", "PET_ATTACH" }, { "minimap", "PLACE_MINIMAP" },
+            { "free", "PLACE_FREE" }, { "portrait", "PET_PORTRAIT" } } }, state = function()
         local p = ns.db.panel
         if not (p.enabled and p.petBar) then return "off" end
         local m = ns.Dock:PetMode()
         if m and m ~= "free" then return "fixed", PET_PLACE[m] end
     end },
-    { id = "warnbuffs", label = "SEC_WARNINGS", sub = "WARN_GROUP_BUFFS", page = "SEC_WARNINGS", state = warnState },
-    { id = "warncons", label = "SEC_WARNINGS", sub = "WARN_GROUP_CONS", page = "SEC_WARNINGS", state = warnState },
-    { id = "loottext", label = "SEC_LOOTTEXT", page = "SEC_LOOTTEXT", state = function()
+    { id = "warnbuffs", label = "SEC_WARNINGS", sub = "WARN_GROUP_BUFFS", page = "SEC_WARNINGS",
+        on = { function() return ns.db.warnings end, "enabled" }, state = warnState },
+    { id = "warncons", label = "SEC_WARNINGS", sub = "WARN_GROUP_CONS", page = "SEC_WARNINGS",
+        on = { function() return ns.db.warnings end, "enabled" }, state = warnState },
+    { id = "loottext", label = "SEC_LOOTTEXT", page = "SEC_LOOTTEXT",
+        on = { function() return ns.db.gameplay end, "lootText", "enabled" }, state = function()
         local g = ns.db.gameplay
         if not (g.enabled and g.lootText) then return "off" end
     end },
-    { id = "rolls", label = "SEC_ROLLS", page = "SEC_ROLLS", state = function()
+    { id = "rolls", label = "SEC_ROLLS", page = "SEC_ROLLS", on = { function() return ns.db.rolls end, "enabled" },
+        place = { function() return ns.db.rolls end, "spot", { { "loot", "ROLLS_SPOT_LOOT" }, { "free", "ROLLS_SPOT_FREE" } } }, state = function()
         if not ns.db.rolls.enabled then return "off" end
     end },
-    { id = "casttarget", label = "CB_TARGET", page = "SEC_CASTBAR", state = castState("target") },
-    { id = "castfocus", label = "CB_FOCUS", page = "SEC_CASTBAR", has = function() return ns.CastBar.Has("focus") end,
+    { id = "casttarget", label = "CB_TARGET", page = "SEC_CASTBAR", place = { castbar, "target", CAST }, state = castState("target") },
+    { id = "castfocus", label = "CB_FOCUS", page = "SEC_CASTBAR", place = { castbar, "focus", CAST }, has = function() return ns.CastBar.Has("focus") end,
         state = castState("focus") },
-    { id = "radarstealth", label = "RADAR_STEALTH_TITLE", page = "SEC_RADAR", state = radarState },
-    { id = "radartarget", label = "RADAR_TARGET_TITLE", page = "SEC_RADAR", state = radarState },
-    { label = "SEC_RADAR", sub = "SEC_RADAR_LIST", page = "SEC_RADAR", state = function()
+    { id = "radarstealth", label = "RADAR_STEALTH_TITLE", page = "SEC_RADAR", on = { radar, "enabled" }, state = radarState },
+    { id = "radartarget", label = "RADAR_TARGET_TITLE", page = "SEC_RADAR", on = { radar, "enabled" }, state = radarState },
+    { label = "SEC_RADAR", sub = "SEC_RADAR_LIST", page = "SEC_RADAR", on = { radar, "enabled" },
+        place = { radar, "listFree", { { false, "PLACE_PANEL" }, { true, "PLACE_FREE_SHORT" } } }, state = function()
         local d = ns.db.radar
         if not d.enabled then return "off" end
         if d.listFree then return "drag" end
         return "fixed", "PLACE_PANEL"
     end },
-    { label = "SEC_TOGETHER", page = "SEC_TOGETHER", state = function()
+    { label = "SEC_TOGETHER", page = "SEC_TOGETHER", on = { together, "window", "enabled" },
+        place = { together, "place", { { "window", "TOG_PLACE_WINDOW" }, { "tracker", "TOG_PLACE_TRACKER" } } },
+        lock = { together, "locked", "OPT_TOG_LOCKED" }, state = function()
         local d = ns.db.together
         if not (d.enabled and d.window) then return "off" end
         if ns.Together.AsTracker() then return "fixed", "TOG_PLACE_TRACKER" end
         return d.locked and "locked" or "drag"
     end },
-    { label = "SEC_GROUPXP", page = "SEC_TOGETHER", has = function() return ns.db.together.xpSeparate end, state = function()
+    { label = "SEC_GROUPXP", page = "SEC_TOGETHER", has = function() return ns.db.together.xpSeparate end,
+        on = { together, "xpWindow", "enabled" }, lock = { together, "xpLocked", "OPT_TOG_XPLOCKED" }, state = function()
         local d = ns.db.together
         if not (d.enabled and d.xpWindow) then return "off" end
         return d.xpLocked and "locked" or "drag"
@@ -119,6 +143,61 @@ end
 local function saved()
     ns.db.moveList = type(ns.db.moveList) == "table" and ns.db.moveList or {}
     return ns.db.moveList
+end
+
+-- a setting changed from the menu: everything follows at once; what just became movable is picked, ready to drag
+function ML:Change(def, set, key, value)
+    local before = ML.State(def)
+    set()[key] = value
+    ns.Refresh()
+    if not M.active then return end
+    M:Sync()
+    M:ShowItems()
+    self:Update()
+    local now, _, _, it = ML.State(def)
+    if now and not before then M:Select(it) end
+end
+
+local function openPage(def)
+    if ns.Options then ns.Options:OpenPage(def.page, def.tab) end
+end
+
+function ML:Menu(owner, def)
+    if not (MenuUtil and MenuUtil.CreateContextMenu) then openPage(def) return end
+    GameTooltip:Hide()
+    local l = L()
+    -- the menu closes after a choice: the row it hangs on may move to another place in the list
+    local done = MenuResponse and MenuResponse.CloseAll
+    MenuUtil.CreateContextMenu(owner, function(_, root)
+        root:CreateTitle(ML.Label(def))
+        local on, place, lock = def.on, def.place, def.lock
+        if on and on[3] and not on[1]()[on[3]] then on, place, lock = nil, nil, nil end
+        if on then
+            root:CreateCheckbox(l.OPT_ENABLED, function() return on[1]()[on[2]] and true or false end, function()
+                ML:Change(def, on[1], on[2], not on[1]()[on[2]])
+                return done
+            end)
+        end
+        -- a switched off one: first the switch, its place after that
+        if place and (not on or on[1]()[on[2]]) then
+            if on then root:CreateDivider() end
+            for _, v in ipairs(place[3]) do
+                root:CreateRadio(l[v[2]], function() return place[1]()[place[2]] == v[1] end, function()
+                    ML:Change(def, place[1], place[2], v[1])
+                    return done
+                end)
+            end
+        end
+        if lock and (not on or on[1]()[on[2]]) then
+            root:CreateDivider()
+            root:CreateCheckbox(l[lock[3]], function() return lock[1]()[lock[2]] and true or false end, function()
+                ML:Change(def, lock[1], lock[2], not lock[1]()[lock[2]])
+                return done
+            end)
+        end
+        root:CreateDivider()
+        root:CreateButton(l.MOVE_SETTINGS .. "...", function() openPage(def) end)
+    end)
 end
 
 function ML:Frame()
@@ -186,8 +265,7 @@ local function row(f, i)
     r.icon:SetSize(14, 14)
     r.icon:SetPoint("LEFT", 4, 0)
     r.state = r:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    r.state:SetPoint("RIGHT", -4, 0)
-    r.state:SetWidth(170)
+    r.state:SetPoint("RIGHT", -20, 0)
     r.state:SetJustifyH("RIGHT")
     r.state:SetWordWrap(false)
     r.name = r:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
@@ -195,6 +273,20 @@ local function row(f, i)
     r.name:SetPoint("RIGHT", r.state, "LEFT", -6, 0)
     r.name:SetJustifyH("LEFT")
     r.name:SetWordWrap(false)
+    -- the right end (state and arrow) always opens the menu
+    r.more = CreateFrame("Button", nil, r)
+    r.more:SetPoint("TOPRIGHT")
+    r.more:SetPoint("BOTTOMRIGHT")
+    r.more:SetPoint("LEFT", r.state, "LEFT", -4, 0)
+    r.more:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    r.more.arrow = r.more:CreateTexture(nil, "ARTWORK")
+    r.more.arrow:SetSize(14, 14)
+    r.more.arrow:SetPoint("RIGHT", -2, 0)
+    r.more.arrow:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow")
+    r.more:SetScript("OnEnter", function() r:LockHighlight(); r:GetScript("OnEnter")(r) end)
+    r.more:SetScript("OnLeave", function() r:UnlockHighlight(); GameTooltip:Hide() end)
+    r.more:SetScript("OnClick", function() ML:Menu(r, r.def) end)
+    r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     r:SetScript("OnEnter", function(s)
         GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
         GameTooltip:SetText(s.name:GetText() or "")
@@ -203,8 +295,8 @@ local function row(f, i)
         GameTooltip:Show()
     end)
     r:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    r:SetScript("OnClick", function(s)
-        if s.item then M:Select(s.item) elseif ns.Options then ns.Options:OpenPage(s.def.page) end
+    r:SetScript("OnClick", function(s, button)
+        if s.item and button ~= "RightButton" then M:Select(s.item) else ML:Menu(s, s.def) end
     end)
     f.rows[i] = r
     return r
