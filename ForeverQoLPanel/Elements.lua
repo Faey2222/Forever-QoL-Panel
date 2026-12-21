@@ -102,7 +102,7 @@ local function store()
     ns.db.gold[realm][faction] = ns.db.gold[realm][faction] or {}
     -- also the character list of the mail recipient picker (Mail.lua); full = the name mail needs
     ns.db.gold[realm][faction][me] = { money = m, class = select(2, UnitClass("player")), level = UnitLevel("player"),
-        full = ns.FullName() }
+        full = ns.FullName(), guid = ns.CharKey() }
     if lastMoney then
         local d = m - lastMoney
         local s = S()

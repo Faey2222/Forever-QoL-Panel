@@ -222,7 +222,7 @@ end
 -- New spells: the spellbook compared with what this character has seen before (on the very first run everything
 -- counts as seen, so nothing is moved around).
 function AB:Scan()
-    local key = (UnitName("player") or "?") .. "-" .. (GetRealmName() or "?")
+    local key = ns.CharKey()
     local seen = db().seen[key]
     local book = scanBook()
     if not seen then

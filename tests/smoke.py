@@ -3269,6 +3269,33 @@ for i = 1, #ns.Options.PAGES do
         assert(ns.Options.PAGES[ns.Options.index].group == "NAV_LOOT", "rolls in the loot section")
         ForeverQoLPanel_Rolls("lists"); ForeverQoLPanel_Rolls("lists")
     """)
+    # new spells: two characters with the same first name (the game answers "" for the realm) keep lists of their own
+    lua.execute("""
+        local keep = { UnitGUID, GetRealmName, C_SpellBook, Enum, ns.ActionBar.Handle, C_Spell, InCombatLockdown }
+        local guid, book, got = "Player-1-A", { 100, 101, 102 }, {}
+        UnitGUID = function() return guid end
+        GetRealmName = function() return "" end
+        InCombatLockdown = function() return false end
+        Enum = setmetatable({ SpellBookSpellBank = { Player = 0 }, SpellBookItemType = { Spell = 1 } }, { __index = keep[4] })
+        C_SpellBook = { GetNumSpellBookSkillLines = function() return 1 end,
+            GetSpellBookSkillLineInfo = function() return { itemIndexOffset = 0, numSpellBookItems = #book } end,
+            GetSpellBookItemInfo = function(i) return { itemType = 1, spellID = book[i] } end }
+        ns.ActionBar.Handle = function(_, id) got[#got + 1] = id end
+        ns.ActionBar:Scan()                              -- the high character: knows all three
+        guid, book = "Player-1-B", { 100 }
+        ns.ActionBar:Scan()                              -- the low one of the same name: its first run
+        assert(#got == 0, "nothing new on a first run")
+        book = { 100, 101 }
+        ns.ActionBar:Scan()
+        assert(#got == 1 and got[1] == 101, "a spell the other one knows is still new here")
+        local a = ns.Session()
+        guid = "Player-1-A"
+        assert(ns.Session() ~= a, "sessions apart")
+        for _, k in ipairs({ "Player-1-A", "Player-1-B" }) do
+            ForeverQoLPanelDB.actionbar.seen[k], ForeverQoLPanelDB.session[k] = nil, nil
+        end
+        UnitGUID, GetRealmName, C_SpellBook, Enum, ns.ActionBar.Handle, C_Spell, InCombatLockdown = unpack(keep, 1, 7)
+    """)
     # wealth: points over time, the chart's steps, picking characters, the page; the realm's gold tooltip has the session
     lua.execute("""
         local Wl = ns.Wealth

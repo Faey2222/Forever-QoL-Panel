@@ -95,6 +95,13 @@ function ns.ServerID()
     local g = UnitGUID and plainName(UnitGUID("player"))
     return g and g:match("^Player%-(%d+)%-") or nil
 end
+-- The key a character's own data is kept under: its GUID. First name and realm are not enough - the game answers ""
+-- for the realm, so two characters with the same first name shared one entry (the new one's spells counted as seen).
+function ns.OldCharKey() return (UnitName("player") or "?") .. "-" .. (GetRealmName and GetRealmName() or "?") end
+function ns.CharKey()
+    local g = UnitGUID and plainName(UnitGUID("player"))
+    return g and g:match("^Player%-") and g or ns.OldCharKey()
+end
 local function learn(r)
     local sid = ns.ServerID()
     if not (r and sid and ns.db) then return end
@@ -237,11 +244,14 @@ end
 -- Forgets a character that no longer exists: gold overview (also the mail list), bag counts, session, action bar.
 function ns.RemoveCharacter(realm, faction, name)
     local g = ns.db.gold and ns.db.gold[realm]
+    local guid = g and g[faction] and g[faction][name] and g[faction][name].guid
     if g and g[faction] then g[faction][name] = nil end
     if ns.db.items and ns.db.items[realm] then ns.db.items[realm][faction .. ":" .. name] = nil end
-    local key = name .. "-" .. realm
-    if ns.db.session then ns.db.session[key] = nil end
-    if ns.db.actionbar and ns.db.actionbar.seen then ns.db.actionbar.seen[key] = nil end
+    for _, key in ipairs({ name .. "-" .. realm, guid }) do
+        if ns.db.session then ns.db.session[key] = nil end
+        if ns.db.actionbar and ns.db.actionbar.seen then ns.db.actionbar.seen[key] = nil end
+        if ns.db.beasts and ns.db.beasts.known then ns.db.beasts.known[key] = nil end
+    end
 end
 
 -- Money with coin icons ("9 [silver] 20 [copper]"), like the game shows it. Forever has no GetCoinTextureString, so
@@ -487,7 +497,7 @@ function ns.ResetSession(s)
 end
 
 function ns.Session()
-    local key = (UnitName("player") or "?") .. "-" .. (GetRealmName() or "?")
+    local key = ns.CharKey()
     local s = ns.db.session[key]
     if not s or not s.startMoney then
         s = {}

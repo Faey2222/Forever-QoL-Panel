@@ -25,7 +25,19 @@ local function on()
     local t = ns.db.tooltip
     return t.enabled and t.beasts and select(2, UnitClass("player")) == "HUNTER"
 end
-local function charKey() return (UnitName("player") or "?") .. "-" .. (GetRealmName() or "?") end
+local function charKey() return ns.CharKey() end
+-- what this character knows; kept under the first name before 2.2.1 - taken over if only one character has that name
+local function knownHere()
+    local b = ns.db.beasts
+    if not b then return nil end
+    local key, old = ns.CharKey(), ns.OldCharKey()
+    if not b.known[key] and b.known[old] then
+        local n = 0
+        for _, c in ipairs(ns.Characters()) do if c[3] == UnitName("player") then n = n + 1 end end
+        if n <= 1 then b.known[key], b.known[old] = b.known[old], nil end
+    end
+    return b.known[key]
+end
 
 local function norm(s) return s and tostring(s):lower():gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "") end
 
@@ -191,8 +203,7 @@ function B:ReadPetBook()
 end
 
 local function known(key)
-    local b = ns.db.beasts
-    local mine = b and b.known[charKey()]
+    local mine = knownHere()
     if not mine then return nil end   -- never opened the window: unknown
     return mine[key] or 0
 end
