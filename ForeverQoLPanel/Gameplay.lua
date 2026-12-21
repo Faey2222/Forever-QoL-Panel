@@ -274,6 +274,7 @@ local function lootAnchor()
     a:EnableMouse(false)
     -- moved in the game's Edit Mode (Mover.lua), while the loot text is on
     ns.Mover:Register(a, {
+        id = "loottext",
         label = function() return ns.L.SEC_LOOTTEXT end,
         save = function(x, y) db().lootPos = { x, y }; G:PlaceLoot() end,
         reset = function() G:ResetLootPosition() end,

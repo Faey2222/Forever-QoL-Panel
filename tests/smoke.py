@@ -51,6 +51,21 @@ def main() -> int:
         chunk("ForeverQoLPanel", ns)
     lua.globals().ns = ns
     lua.execute("""
+        -- 2.3.0: an older save gets upgrade % switched on once; combo points at the old default height follow the cast bar
+        do
+            local old = ForeverQoLPanelDB
+            ForeverQoLPanelDB = { version = 6, rolls = { upgrades = false }, nameplates = { comboY = 0 } }
+            MOCK_fire("ADDON_LOADED", "ForeverQoLPanel")
+            local d = ForeverQoLPanelDB
+            assert(d.rolls.upgrades == true and d.nameplates.comboY == nil and d.version == 7, "2.3.0 migration")
+            d.rolls.upgrades, d.nameplates.comboY = false, 7
+            MOCK_fire("ADDON_LOADED", "ForeverQoLPanel")
+            assert(d.rolls.upgrades == false and d.nameplates.comboY == 7, "own choice not kept after the migration")
+            ForeverQoLPanelDB = { version = 6, nameplates = { comboY = -9 } }
+            MOCK_fire("ADDON_LOADED", "ForeverQoLPanel")
+            assert(ForeverQoLPanelDB.nameplates.comboY == -9, "own height lost in the migration")
+            ForeverQoLPanelDB = old
+        end
         MOCK_fire("ADDON_LOADED", "ForeverQoLPanel")
         MOCK_fire("PLAYER_LOGIN")
         MOCK_runTimers()
@@ -1113,7 +1128,7 @@ do
         -- the preview in the window beside the options, not in the page
         local panel = ns.Options.frame.previewPanel
         local pv = panel and panel.pool.nppreview
-        assert(panel:IsShown() and pv and pv[1] and pv[1]:IsShown() and pv[1].mark and pv[1].combo and pv[1].threat and pv[1].threat:IsShown(), "nameplate preview on tab " .. tab)
+        assert(panel:IsShown() and pv and pv[1] and pv[1]:IsShown() and pv[1].mark and pv[1].combo and pv[1].threat and pv[1].threat:IsShown() and pv[1].cast and pv[1].cast:IsShown(), "nameplate preview on tab " .. tab)
         local inPage = ns.Options.frame.pool.nppreview
         assert(not (inPage and inPage.n and inPage.n > 0), "preview in the page")
     end
@@ -2568,6 +2583,60 @@ for i = 1, #ns.Options.PAGES do
         assert(tostring(op:GetAttribute("_onclick")):find("em:Show()", 1, true), "opener does not show Edit Mode")
         op.scripts.OnLeave(op); assert(not op:IsShown(), "opener stays after the mouse left")
         EditModeManagerFrame = nil
+        -- the overview beside Edit Mode: what can be moved now, and why not; the roll windows before the first roll too
+        do
+            local db, ML = ForeverQoLPanelDB, ns.MoverList
+            local keep = { db.panel.xpPlace, db.castbar.target, db.gameplay.lootText, db.rolls.enabled, db.rolls.spot }
+            db.panel.xpPlace, db.castbar.target, db.gameplay.lootText, db.rolls.enabled, db.rolls.spot = "panel", "default", true, true, "loot"
+            ns.Refresh()
+            ns.Mover:Toggle(true)
+            local function st(id) for _, d in ipairs(ML.LIST) do if d.id == id then return ML.State(d) end end end
+            assert(ML.frame and ML.frame:IsShown() and ML.frame.rows[1]:IsShown(), "no overview with Edit Mode")
+            assert(st("rolls") == true, "roll windows without a box before the first roll")
+            assert(st("loottext") == true and st("warnbuffs") == true, "overview: loot text or warnings not movable")
+            local ok, text = st("xpPos")
+            assert(ok == false and text:find(ns.L.PLACE_PANEL, 1, true), "overview: XP bar's fixed place not named: " .. tostring(text))
+            assert(st("casttarget") == false, "overview: cast bar as in the game counts as movable")
+            for _, d in ipairs(ML.LIST) do
+                local _, t, tip = ML.State(d)
+                assert(t and tip and ML.Label(d), "overview: a row without text " .. d.label)
+            end
+            -- a click on a movable row picks its box
+            local r
+            for _, x in ipairs(ML.frame.rows) do if x.def and x.def.id == "loottext" then r = x end end
+            r.scripts.OnClick(r); assert(ns.Mover.selected == r.item and r.item, "overview: click did not pick")
+            -- switched off / on while Edit Mode is open: box and row follow
+            db.gameplay.lootText = false; ns.Mover:Sync(); ns.Mover:ShowItems()
+            local ok2, text2 = st("loottext")
+            assert(ok2 == false and text2 == ns.L.MOVE_ST_OFF and not ns.Mover.selected, "overview: switched off not seen")
+            -- folded: only the title
+            ML.frame.fold.scripts.OnClick(ML.frame.fold)
+            assert(not ML.frame.rows[1]:IsShown(), "overview not folded")
+            ML.frame.fold.scripts.OnClick(ML.frame.fold)
+            ns.Mover:Toggle(false)
+            assert(not ML.frame:IsShown() and not ns.RollFrames.moving and not ns.RollFrames.stack:IsShown(), "overview or rolls stay after Edit Mode")
+            db.panel.xpPlace, db.castbar.target, db.gameplay.lootText, db.rolls.enabled, db.rolls.spot = unpack(keep, 1, 5)
+            ns.Refresh()
+        end
+        -- combo points keep clear of the enemy's cast bar at every size and style of the game's plates
+        do
+            local np, CP, N = ForeverQoLPanelDB.nameplates, ns.ComboPlates, ns.Nameplates
+            local oldC, oldY, oldPos = C_CVar, np.comboY, np.comboPos
+            local size, style = "2", "2"
+            C_CVar = { GetCVar = function(n) return n == "nameplateSize" and size or n == "nameplateStyle" and style or "1" end,
+                GetCVarBitfield = function(_, i) return i == 1 end }
+            np.comboPos, np.comboY = "below", nil
+            assert(CP.OffsetY() == -17, "default height: " .. CP.OffsetY())
+            for sz = 1, 5 do for sy = 0, 6 do
+                size, style = tostring(sz), tostring(sy)
+                assert(3 - CP.OffsetY() >= N.CastInfo().depth + 2 and CP.OffsetY() >= -40, "points over the cast bar " .. sz .. "/" .. sy)
+            end end
+            size, style = "2", "2"
+            local i = N.CastInfo(); assert(i.name and not i.hasIcon and not i.target and i.height == 16, "cast bar options not read")
+            np.comboY = 5; assert(CP.OffsetY() == 5, "own height ignored")
+            np.comboY = nil; np.comboPos = "above"; assert(CP.OffsetY() == 0, "above needs no offset")
+            C_CVar, np.comboY, np.comboPos = oldC, oldY, oldPos
+        end
         ns.Mail:Alts(); ns.FullName()
         -- removing a character that no longer exists
         local before = #ns.Characters()
@@ -3072,15 +3141,15 @@ for i = 1, #ns.Options.PAGES do
             assert(looted == 2, "fishing: catch not looted")
             GetCVar, SetCVar, GetBindingKey, InCombatLockdown, IsFishingLoot, GetNumLootItems, LootSlot, GetCVarBool = unpack(keep)
         end
-        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 11 and ns.Wizard.pages[2].id == "rolls" and ns.Wizard.pages[3].id == "wealth" and ns.Wizard.pages[4].id == "editmode" and ns.Wizard.pages[5].id == "fishing" and ns.Wizard.pages[6].id == "errors" and ns.Wizard.pages[7].id == "emotes" and ns.Wizard.pages[8].id == "lodual" and ns.Wizard.pages[9].id == "npcombo" and ns.Wizard.pages[10].id == "npthreat" and ns.Wizard.pages[11].id == "druidmana", "news pages: " .. #ns.Wizard.pages)
+        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 4 and ns.Wizard.pages[2].id == "movelist" and ns.Wizard.pages[3].id == "rollpct" and ns.Wizard.pages[4].id == "npcast", "news pages: " .. #ns.Wizard.pages)
         -- a news page whose feature has a preview shows it beside the window; one without hides it
         do
             local Wz = ns.Wizard
-            Wz:Jump(2); assert(Wz.pages[2].id == "rolls")
+            Wz:Jump(3); assert(Wz.pages[3].id == "rollpct")
             local pp = Wz.frame.previewPanel
             assert(pp and pp:IsShown() and pp.specs[1].type == "rollpreview", "news: no preview beside the rolls page")
-            Wz:Jump(3)
-            assert(not pp:IsShown(), "news: a preview beside the wealth page")
+            Wz:Jump(2)
+            assert(not pp:IsShown(), "news: a preview beside the Edit Mode page")
             Wz:Jump(1)
         end
         ns.Wizard:Jump(2); ns.Wizard:Jump(3); ns.Wizard:Jump(4)

@@ -751,6 +751,7 @@ function R:AlertFrame(kind)
     f:Hide()
     if ns.Mover then
         ns.Mover:Register(f, {
+            id = "radar" .. kind,
             label = function() return ns.L[k.title] end,
             save = function(x, y) db()[k.pos] = { x, y }; R:PlaceAlert(kind) end,
             reset = function() db()[k.pos] = nil; R:PlaceAlert(kind) end,

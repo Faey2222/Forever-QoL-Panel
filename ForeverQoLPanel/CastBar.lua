@@ -47,6 +47,7 @@ local function holderFor(def)
     h:SetClampedToScreen(true)
     h:Hide()
     ns.Mover:Register(h, {
+        id = "cast" .. def.key,
         label = function() return ns.L[def.label] end,
         save = function(x, y) db()[def.key .. "Pos"] = { x, y }; CB:Apply(def) end,
         reset = function() db()[def.key .. "Pos"] = nil; CB:Apply(def) end,

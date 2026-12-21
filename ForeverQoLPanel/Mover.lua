@@ -149,7 +149,7 @@ function M:UpdateLook(it)
     ov.label:SetShown(self.selected == it or ov.over)
 end
 
--- opts: label() its name, save(x, y) after a drop, reset() back to its first place, movable() (default: always),
+-- opts: id (its entry in the overview, MoverList.lua), label() its name, save(x, y) after a drop, reset() back to its first place, movable() (default: always),
 -- page: the options page of its settings, hint() text in its window, drag = { start(frame), stop(frame) } to drag it
 -- in a way of its own (the warnings: two boxes that move as a group)
 function M:Register(frame, opts)
@@ -202,6 +202,14 @@ end
 
 function M:ShowItems()
     for _, it in ipairs(self.items) do
+        -- below the game's Edit Mode window (DIALOG) meanwhile, on the level of the game's own boxes; back afterwards
+        if self.active and not it.strata then
+            it.strata = it.frame:GetFrameStrata()
+            it.frame:SetFrameStrata("MEDIUM")
+        elseif not self.active and it.strata then
+            it.frame:SetFrameStrata(it.strata)
+            it.strata = nil
+        end
         local on = self.active and it.frame:IsShown() and (not it.opts.movable or it.opts.movable())
         it.ov:SetShown(on and true or false)
         it.ov:EnableMouse(on and true or false)
@@ -332,6 +340,32 @@ end
 
 -- Switching ----------------------------------------------------------------------------------------------------------
 
+-- What only shows while something happens (warnings, loot text, enemy alerts, roll windows) shows samples while Edit Mode
+-- is open and it is switched on
+function M:Sync()
+    local d = ns.db
+    local function set(mod, method, want)
+        want = self.active and want and true or false
+        if mod and mod[method] and (mod.moving and true or false) ~= want then mod[method](mod, want) end
+    end
+    set(ns.Warnings, "SetMoving", d.warnings.enabled)
+    set(ns.Gameplay, "SetLootMoving", d.gameplay.enabled and d.gameplay.lootText)
+    set(ns.Radar, "SetMoving", d.radar.enabled)
+    set(ns.RollFrames, "SetMoving", d.rolls.enabled)
+end
+
+-- while Edit Mode is open: settings changed meanwhile take effect on the boxes and in the overview
+local watch = CreateFrame("Frame")
+local waited = 0
+local function watching(_, dt)
+    waited = waited + dt
+    if waited < 0.4 or M.dragged then return end
+    waited = 0
+    M:Sync()
+    M:ShowItems()
+    if ns.MoverList and ns.MoverList.frame and ns.MoverList.frame:IsShown() then ns.MoverList:Update() end
+end
+
 -- on with the game's Edit Mode, off with it
 function M:Toggle(on)
     if on == nil then on = not self.active end
@@ -348,24 +382,11 @@ function M:Toggle(on)
         self:Select(nil)
         self:StopDrag()
     end
-    local w, g = ns.db.warnings, ns.db.gameplay
-    if ns.Warnings and ns.Warnings.SetMoving and (not self.active or w.enabled) then ns.Warnings:SetMoving(self.active) end
-    if ns.Gameplay and ns.Gameplay.SetLootMoving and (not self.active or (g.enabled and g.lootText)) then
-        ns.Gameplay:SetLootMoving(self.active)
-    end
-    if ns.Radar and ns.Radar.SetMoving and (not self.active or ns.db.radar.enabled) then ns.Radar:SetMoving(self.active) end
-    -- below the game's Edit Mode window (DIALOG) meanwhile, on the level of the game's own boxes; back afterwards
-    for _, it in ipairs(self.items) do
-        local f = it.frame
-        if self.active then
-            it.strata = it.strata or f:GetFrameStrata()
-            f:SetFrameStrata("MEDIUM")
-        elseif it.strata then
-            f:SetFrameStrata(it.strata)
-            it.strata = nil
-        end
-    end
+    self:Sync()
     self:ShowItems()
+    waited = 0
+    watch:SetScript("OnUpdate", self.active and watching or nil)
+    if ns.MoverList then ns.Debug.Call("MoverList", ns.MoverList.Toggle, ns.MoverList, self.active) end
     if not self.active and self.reopenOptions then
         self.reopenOptions = false
         if ns.Options and ns.Options.Open then ns.Options:Open() end

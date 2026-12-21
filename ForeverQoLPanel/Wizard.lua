@@ -291,6 +291,15 @@ local PAGES = {
     { id = "togitems", icon = "Interface\\Icons\\INV_Misc_Bag_10", since = "2.0.0", title = "WZ_TOGITEMS", text = "WZ_TOGITEMS_TEXT", controls = {
         { "check", "OPT_TOG_ITEMS", function() return ns.db.together end, "questItems" },
     } },
+    { id = "movelist", icon = "Interface\\Icons\\INV_Misc_Wrench_01", since = "2.3.0", title = "WZ_MOVELIST", text = "WZ_MOVELIST_TEXT", controls = {
+        { "button", "OPT_MOVE", buttons = { { "OPT_WARN_MOVE_BTN", ns.Mover.OpenEdit } } },
+    } },
+    { id = "rollpct", icon = "Interface\\Buttons\\UI-GroupLoot-Dice-Up", since = "2.3.0", title = "WZ_ROLLPCT", text = "WZ_ROLLPCT_TEXT", controls = {
+        { "check", "OPT_ROLLS_UPGRADES", function() return ns.db.rolls end, "upgrades" },
+    } },
+    { id = "npcast", icon = "Interface\\Icons\\Ability_Rogue_Eviscerate", since = "2.3.0", title = "WZ_NPCAST", text = "WZ_NPCAST_TEXT", controls = {
+        { "button", "WZ_NP_OPEN", buttons = { { "WZ_NP_OPEN", function() ns.Wizard:Finish(); ns.Options:OpenPage("SEC_NAMEPLATES", 2) end } } },
+    } },
     { id = "rolls", icon = "Interface\\Buttons\\UI-GroupLoot-Dice-Up", since = "2.2.0", important = true, title = "SEC_ROLLS", text = "WZ_ROLLS_TEXT", controls = {
         { "choice", "OPT_ROLLS_PICKED", function() return ns.db.rolls end, "picked", { { "keep", "ROLLS_PICKED_KEEP" }, { "shrink", "ROLLS_PICKED_SHRINK" }, { "hide", "ROLLS_PICKED_HIDE" } } },
         { "choice", "OPT_ROLLS_LOOK", function() return ns.db.rolls end, "look", { { "modern", "ROLLS_LOOK_MODERN" }, { "classic", "ROLLS_LOOK_CLASSIC" } } },
@@ -613,7 +622,7 @@ end
 
 -- The preview beside the window for a page whose feature has one (as in the options): page id -> preview
 Wz.PREVIEWS = {
-    rolls = { type = "rollpreview" }, emotes = { type = "emotepreview" }, druidmana = { type = "manapreview" },
+    rolls = { type = "rollpreview" }, rollpct = { type = "rollpreview" }, npcast = { type = "nppreview" }, emotes = { type = "emotepreview" }, druidmana = { type = "manapreview" },
     npcombo = { type = "nppreview" }, npthreat = { type = "nppreview" }, nameplates = { type = "nppreview" },
     warnings = { type = "warnpreview" }, warnlook = { type = "warnpreview" }, warnbag = { type = "warnpreview" },
     warngammo = { type = "warnpreview" }, ammo = { type = "warnpreview" }, warnsounds = { type = "warnpreview" },

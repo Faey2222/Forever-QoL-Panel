@@ -239,6 +239,94 @@ function N.PreviewSize(scale)
     return 166, 20, 28, 25, 1
 end
 
+-- The cast bar of the game's plates as set in the game's options (Options > Nameplates): its size follows the plates' size
+-- and style, and what it shows (name, icon, target, highlights) is chosen there. Numbers from the game's layout.
+-- depth: how far it reaches below the health bar.
+local SIZES = { 0.8, 1, 1.25, 1.4, 1.6 }
+local BLOCK, CASTFOCUS, CLASSIC_STYLE = 2, 4, 6
+function N.CastInfo()
+    local function num(name, default)
+        local get = C_CVar and C_CVar.GetCVar or GetCVar
+        local ok, v = pcall(function() return tonumber(get(name)) end)
+        return ok and v or default
+    end
+    local function shows(i)
+        local ok, v = pcall(function() return C_CVar.GetCVarBitfield("nameplateCastBarDisplay", i) end)
+        if not ok or v == nil then return i <= 2 end
+        return v and true or false
+    end
+    local s = SIZES[num("nameplateSize", 2)] or 1
+    local style = num("nameplateStyle", BLOCK)
+    local classic = style == CLASSIC_STYLE
+    local inside = classic or style == BLOCK or style == CASTFOCUS   -- the spell's name inside the bar, else below it
+    local info = { gap = (classic and 4 or 2) * s, height = (classic and 10 or inside and 16 or 6) * s,
+        icon = 10 * s, font = 10 * s, inside = inside,
+        name = shows(1), hasIcon = shows(2), target = shows(3), important = shows(4), onYou = shows(5) }
+    -- the classic bar's border stands out below it
+    info.depth = info.gap + info.height + (classic and 3 * s or inside and 0 or info.icon)
+    return info
+end
+
+-- the preview's cast bar: an enemy's cast on you, drawn like the game's (its own option preview shows the same)
+function N.MakeCast(parent)
+    local c = CreateFrame("StatusBar", nil, parent)
+    c:SetFrameLevel(parent:GetFrameLevel() + 3)
+    c:SetMinMaxValues(0, 1)
+    if not pcall(c.SetStatusBarTexture, c, "ui-castingbar-full-standard") then c:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8") end
+    c:SetValue(0.65)
+    c.bg = c:CreateTexture(nil, "BACKGROUND")
+    c.bg:SetPoint("TOPLEFT", 1, 0)
+    c.bg:SetPoint("BOTTOMRIGHT", -1, 0)
+    if not ns.SetAtlas(c.bg, "npPreviewCastBg", { "ui-castingbar-background" }) then c.bg:SetColorTexture(0, 0, 0, 0.7) end
+    c.spark = c:CreateTexture(nil, "OVERLAY")
+    if not ns.SetAtlas(c.spark, "npPreviewCastPip", { "ui-castingbar-pip" }) then c.spark:SetColorTexture(1, 1, 1, 0.8) end
+    c.important = c:CreateTexture(nil, "OVERLAY")
+    c.important.ok = ns.SetAtlas(c.important, "npPreviewCastImp", { "ui-hud-nameplates-importantcast" })
+    c.important:SetPoint("TOPLEFT", -26, 3)
+    c.important:SetPoint("BOTTOMRIGHT", 25, -3)
+    c.onYou = c:CreateTexture(nil, "OVERLAY")
+    c.onYou.ok = ns.SetAtlas(c.onYou, "npPreviewCastYou", { "ui-hud-nameplates-targetedbyenemy" })
+    c.onYou:SetPoint("TOPLEFT", -4, 4)
+    c.onYou:SetPoint("BOTTOMRIGHT", 4, -4)
+    c.icon = c:CreateTexture(nil, "OVERLAY", nil, 1)
+    c.icon:SetTexture("Interface\\Icons\\Spell_Fire_FlameBolt")
+    for _, k in ipairs({ "name", "target" }) do
+        c[k] = c:CreateFontString(nil, "OVERLAY")
+        if not (rawget(_G, "SystemFont_NamePlateCastBar") and pcall(c[k].SetFontObject, c[k], "SystemFont_NamePlateCastBar")) then
+            c[k]:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+        end
+        c[k]:SetTextColor(1, 1, 1)
+    end
+    return c
+end
+
+function N.PlaceCast(c, bar)
+    local i = N.CastInfo()
+    c:ClearAllPoints()
+    c:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, -i.gap)
+    c:SetPoint("TOPRIGHT", bar, "BOTTOMRIGHT", 0, -i.gap)
+    c:SetHeight(i.height)
+    c.spark:SetSize(4, i.height + 2)
+    c.spark:ClearAllPoints()
+    c.spark:SetPoint("CENTER", c, "LEFT", 0.65 * (bar:GetWidth() or 166), 0)
+    c.icon:SetSize(i.icon, i.icon)
+    c.icon:ClearAllPoints()
+    if i.inside then c.icon:SetPoint("LEFT", c, "LEFT", 1, 0) else c.icon:SetPoint("TOPLEFT", c, "BOTTOMLEFT", 0, 0) end
+    c.icon:SetShown(i.hasIcon)
+    c.important:SetShown(i.important and c.important.ok and true or false)
+    c.onYou:SetShown(i.onYou and c.onYou.ok and true or false)
+    c.name:ClearAllPoints()
+    c.name:SetPoint("LEFT", c.icon, "RIGHT", 2, 0)
+    c.target:ClearAllPoints()
+    if i.inside then c.target:SetPoint("RIGHT", c, "RIGHT", -4, 0) else c.target:SetPoint("TOPRIGHT", c, "BOTTOMRIGHT", -4, 0) end
+    for _, k in ipairs({ "name", "target" }) do if c[k].SetTextHeight then c[k]:SetTextHeight(i.font) end end
+    c.name:SetText(ns.L.NP_PREVIEW_SPELL)
+    c.target:SetText(UnitName("player") or "")
+    c.name:SetShown(i.name)
+    c.target:SetShown(i.target)
+    return i
+end
+
 function N:Update(unit)
     local plate = C_NamePlate and C_NamePlate.GetNamePlateForUnit and C_NamePlate.GetNamePlateForUnit(unit)
     if not plate then return end

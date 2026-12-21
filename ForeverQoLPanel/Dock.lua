@@ -664,6 +664,7 @@ function Dock:NewHolder(name, key, label)
     h.S = self:NewSet(h.rim, h)
     h:Hide()
     ns.Mover:Register(h, {
+        id = key,
         label = function() return ns.L[label] end,
         save = function(x, y) ns.db.panel[key] = { x, y }; self:PlaceHolder(h) end,
         reset = function() ns.db.panel[key] = nil; self:PlaceHolder(h) end,

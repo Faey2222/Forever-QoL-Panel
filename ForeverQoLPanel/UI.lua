@@ -1563,7 +1563,7 @@ end
 
 -- The previews (nameplates, druid mana, action buttons, the emote wheel): made once, filled for a width. Shown in
 -- the preview window beside the options (see UI.PreviewPanel), in a page only where there is none.
-UI.PREVIEW_H = { nppreview = 120, manapreview = 96, buttonpreview = 96, emotepreview = 330, warnpreview = 130,
+UI.PREVIEW_H = { nppreview = 160, manapreview = 96, buttonpreview = 96, emotepreview = 330, warnpreview = 130,
     shotpreview = 0, errorcode = 440, procpreview = 230, lootpreview = 130,
     radarpreview = 300, togpreview = 300, rollpreview = 230 }
 -- a window wider than the previews' (the error text) and its own title
@@ -1573,8 +1573,10 @@ local FILL = {}
 function FILL.nppreview(w, width)
     -- the plate at the size the game draws it now (as last seen, else its layout numbers)
     local pw, ph, lw, lh, k = ns.Nameplates.PreviewSize(w:GetEffectiveScale())
+    -- room above for the quest mark, below for the enemy's cast bar and the combo points
+    local above, below = 34, ns.Nameplates.CastInfo().depth + 6 + (ns.db.nameplates.comboSize or 20)
     -- the whole sample plate at the real plates' scale, so its extras keep their real proportions
-    k = math.max(0.5, math.min(k, (width - 140) / (pw + lw + 40), 100 / (ph + 70)))
+    k = math.max(0.5, math.min(k, (width - 140) / (pw + lw + 40), 140 / (above + ph + below)))
     w.plate:SetScale(k)
     w.plate:SetSize(pw, ph)
     w.level:SetSize(lw, lh)
@@ -1586,10 +1588,13 @@ function FILL.nppreview(w, width)
     w.frameArt:SetPoint("TOPLEFT", w.bar, "TOPLEFT", -2, 3)
     w.frameArt:SetPoint("BOTTOMRIGHT", w.bar, "BOTTOMRIGHT", 6, -6)
     w.plate:ClearAllPoints()
-    w.plate:SetPoint("CENTER", w, "CENTER", -(lw + 6) / 2, 4 / k)
+    w.plate:SetPoint("CENTER", w, "CENTER", -(lw + 6) / 2, (below - above) / 2 + 4 / k)
     w.name:SetText(L.NP_PREVIEW_NAME)
     w.label:SetText(L.NP_PREVIEW)
     local NP, CP = ns.Nameplates, ns.ComboPlates
+    -- the enemy's cast bar, as set in the game's options
+    w.cast = w.cast or NP.MakeCast(w.plate)
+    NP.PlaceCast(w.cast, w.bar)
     w.mark = w.mark or NP.MakeMark(w.plate)
     NP.PlaceOn(w.mark, w.bar, w.level)
     NP.SetIcon(w.mark, "kill")

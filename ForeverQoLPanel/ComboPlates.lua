@@ -106,14 +106,22 @@ function C.Style(row, count, sockets)
     end
 end
 
+-- the height offset: the one set by hand, else (below the bar) as far down as the enemy's cast bar reaches, so the
+-- points lie below it: that depends on the size and style of the nameplates set in the game
+function C.DefaultY()
+    if db().comboPos == "above" then return 0 end
+    return 1 - math.ceil(ns.Nameplates.CastInfo().depth)
+end
+function C.OffsetY() return db().comboY or C.DefaultY() end
+
 -- the row's place at a health bar: centred above or below it, moved by the offsets
 function C.PlaceAt(row, bar)
     local d = db()
     row:ClearAllPoints()
     if d.comboPos == "above" then
-        row:SetPoint("BOTTOM", bar, "TOP", d.comboX or 0, 3 + (d.comboY or 0))
+        row:SetPoint("BOTTOM", bar, "TOP", d.comboX or 0, 3 + C.OffsetY())
     else
-        row:SetPoint("TOP", bar, "BOTTOM", d.comboX or 0, -3 + (d.comboY or 0))
+        row:SetPoint("TOP", bar, "BOTTOM", d.comboX or 0, -3 + C.OffsetY())
     end
 end
 

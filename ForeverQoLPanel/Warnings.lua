@@ -471,6 +471,7 @@ local function createFrame(group)
     -- moved in the game's Edit Mode (Mover.lua): both boxes move as a group until Shift-dragged apart
     f:EnableMouse(false)
     ns.Mover:Register(f, {
+        id = "warn" .. group,
         label = function() return group == "buffs" and L.WARN_GROUP_BUFFS or L.WARN_GROUP_CONS end,
         hint = function() return L.WARN_MOVE_HINT end,
         drag = { start = startDrag, stop = stopDrag },

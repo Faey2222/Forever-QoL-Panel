@@ -52,6 +52,7 @@ LootIgnore.lua
 Abandon.lua
 Disenchant.lua
 Mover.lua
+MoverList.lua
 CastBar.lua
 Dock.lua
 UI.lua

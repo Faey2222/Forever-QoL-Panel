@@ -5,7 +5,7 @@ ns.title = "Readycheck"                              -- short, in chat lines and
 ns.fullTitle = "Readycheck – Quality of Life Tools"
 ns.subtitle = "Quality of Life Tools"   -- formerly "Forever QoL Panel" (folder and saved data keep that name)
 ns.WEBSITE = "www.readycheck.org"
-ns.VERSION = "2.2.0"   -- the setup wizard shows the pages of features newer than the last version seen
+ns.VERSION = "2.3.0"   -- the setup wizard shows the pages of features newer than the last version seen
 ns.MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\media\\"
 
 function ns.Tex(name)
@@ -375,8 +375,8 @@ ns.defaults = {
     fishing = { enabled = true, loud = true, volume = 100, loot = true, hideNames = true },
     -- nameplates (Nameplates.lua: quest marks; ComboPlates.lua: combo points of rogues and druids in Cat Form)
     nameplates = { enabled = true, position = "left", progress = true, size = 20, x = 0, y = 0,
-        combo = true, comboStyle = "rogue", comboPos = "below", comboSize = 20, comboGap = 2, comboX = 0, comboY = 0,
-        comboOthers = true,
+        combo = true, comboStyle = "rogue", comboPos = "below", comboSize = 20, comboGap = 2, comboX = 0,
+        comboOthers = true,   -- comboY: set by hand; without it the row keeps clear of the enemy's cast bar (ComboPlates.lua)
         -- threat (ThreatPlates.lua): pos below / above / right of the level box, left of the bar; number pull / raw;
         -- colors normal / tank (reversed while your role is tank) / reversed
         threat = true, threatPos = "below", threatScale = 1, threatX = 0, threatY = 0, threatNumber = "pull",
@@ -408,7 +408,7 @@ ns.defaults = {
         announceMine = true, announceGroup = true, announcePick = true, announceHide = true },   -- done quests said in the group chat   -- autoAccept: quests shared through the addon are accepted   -- Blizzard's quest tracker folds up while most of the group uses the addon   -- xpPos when the XP window is moved
     -- loot rolls (Rolls.lua, RollFrames.lua, RollBook.lua): run = this dungeon's or raid's wins and log
     rolls = { enabled = true, look = "modern", spot = "loot", scale = 1, listScale = 1, picked = "shrink", linger = 10,
-        details = "hover", opens = "below", spec = true, ah = false, boe = true, upgrades = false, fun = true, rightMin = true,
+        details = "hover", opens = "below", spec = true, ah = false, boe = true, upgrades = true, fun = true, rightMin = true,
         combatWait = false, hideSpam = false, wins = true, share = true },
     -- enemy radar (Radar.lua): sounds, the stealth warning, the list below the element; stealthPos when moved
     radar = { enabled = true, sound = "fsEnemy", stealthSound = "fsAlarm", stealthWarning = true, stealthTime = 6,
@@ -606,7 +606,13 @@ ns.On("ADDON_LOADED", function(_, name)
     if db.version < 4 and db.panel and db.panel.items then db.panel.items.ammo = true end
     -- 6 (2.0.0): proc pictures are drawn over the scene now (no longer added to it): the default opacity 0.8
     if db.version < 6 and db.procs and (db.procs.alpha == 0.85 or db.procs.alpha == 0.6) then db.procs.alpha = 0.8 end
-    db.version = 6
+    -- 7 (2.3.0): upgrade % in the roll list on once for everyone. Combo points still at the old default height (0) move
+    -- below the enemy's cast bar
+    if db.version < 7 then
+        if db.rolls then db.rolls.upgrades = true end
+        if db.nameplates and db.nameplates.comboY == 0 then db.nameplates.comboY = nil end
+    end
+    db.version = 7
     -- elements added in a later version join the saved order next to their default neighbour
     local order, defaults = db.panel.order, ns.defaults.panel.order
     for i, key in ipairs(defaults) do

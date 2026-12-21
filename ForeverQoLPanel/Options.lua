@@ -806,7 +806,16 @@ local PAGES = {
             slider(L.OPT_NP_SIZE, nil, "comboSize", 8, 30, 1, " px", Cb, nameplates),
             slider(L.OPT_NP_COMBO_GAP, nil, "comboGap", 0, 12, 1, " px", Cb, nameplates),
             slider(L.OPT_NP_X, L.OPT_NP_OFFSET_TIP, "comboX", -60, 60, 1, " px", Cb, nameplates),
-            slider(L.OPT_NP_Y, L.OPT_NP_OFFSET_TIP, "comboY", -40, 40, 1, " px", Cb, nameplates),
+            -- untouched (or back at that value) it follows the enemy's cast bar: see ComboPlates.lua
+            (function()
+                local s = slider(L.OPT_NP_Y, L.OPT_NP_COMBO_Y_TIP, "comboY", -40, 40, 1, " px", Cb, nameplates)
+                s.get = ns.ComboPlates.OffsetY
+                s.set = function(v)
+                    if v == ns.ComboPlates.DefaultY() then v = nil end
+                    ns.db.nameplates.comboY = v
+                end
+                return s
+            end)(),
         }
     end },
     { title = "SEC_NP_THREAT", master = { nameplates, "threat", tip = "OPT_NP_THREAT_TIP" }, build = function()

@@ -1033,18 +1033,21 @@ local function stack()
     s:Hide()
     F.stack = s
     if ns.Mover and ns.Mover.Register then
-        ns.Mover:Register(s, { label = function() return L().SEC_ROLLS end,
+        ns.Mover:Register(s, { id = "rolls", label = function() return L().SEC_ROLLS end,
             save = function(x, y) db().pos = { x, y }; db().spot = "free"; F:Place() end,
             reset = function() db().pos = nil; db().spot = "loot"; F:Place() end,
             page = "SEC_ROLLS" })
-        -- the move mode: the stack shows (empty) so it can be dragged
-        hooksecurefunc(ns.Mover, "Toggle", function()
-            if ns.Mover.active and db().enabled then s:Show(); ns.Mover:ShowItems() else F:Changed() end
-        end)
     end
     F:Place()
     return s
 end
+-- Edit Mode: the stack shows (empty) so it can be dragged, also before the first roll of the session and while it sits
+-- where the game shows its windows (dragged, it is placed freely from then on)
+function F:SetMoving(on)
+    self.moving = on and true or false
+    if on then stack():Show() else self:Changed() end
+end
+
 -- where the stack sits: where the game shows its roll windows, or where you moved it. In the lower half of the screen
 -- the stack grows upward, in the upper half downward.
 function F:Place()
