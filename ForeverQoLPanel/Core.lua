@@ -5,7 +5,7 @@ ns.title = "Readycheck"                              -- short, in chat lines and
 ns.fullTitle = "Readycheck – Quality of Life Tools"
 ns.subtitle = "Quality of Life Tools"   -- formerly "Forever QoL Panel" (folder and saved data keep that name)
 ns.WEBSITE = "www.readycheck.org"
-ns.VERSION = "2.3.0"   -- the setup wizard shows the pages of features newer than the last version seen
+ns.VERSION = "2.4.0"   -- the setup wizard shows the pages of features newer than the last version seen
 ns.MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\media\\"
 
 function ns.Tex(name)
@@ -326,6 +326,7 @@ ns.defaults = {
         -- the hunter pet's XP bar (PetXP.lua): side / attach / minimap / free / portrait; petPos when free
         petBar = false, petPlace = "attach", petSide = "right", petSideWidth = 25, petWidth = 85,
         petFreeWidth = 160, petFreeHeight = 10, petColor = "orange", petTicks = 10,
+        petLevel = "beside",     -- the pet's level: beside (round box left of the bar), on (the bar), off
         petPortraitWidth = 0, petPortraitHeight = 10, petPortraitX = 0, petPortraitY = 0,   -- below the pet's portrait (width 0 = its frame's)   -- the reputation ring (repPlace "minimap"): to the XP ring or the map
         xpPlace = "panel",       -- panel or free; xpPos / repPos: centre offsets of bars set free        -- its width in % of the XP bar, tick marks
         repText = true, repTextName = true, repTextStanding = true, repTextValues = false, repTextPercent = false,

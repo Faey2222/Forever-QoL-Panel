@@ -8,6 +8,7 @@ ns.PetXP = Pet
 
 local fmt, floor, max, min = string.format, math.floor, math.max, math.min
 local TWEEN = 0.6
+local BADGE_TEX = 128 / 60   -- the badge textures' size to the diameter of their line (tools/gen_badge.py)
 
 -- the fill in a colour of Forever's reputation art (rounded ends built in), flat colours in the modern skin
 local ATLAS = {
@@ -69,6 +70,15 @@ local function crop(tex, key, a, b)
     end
 end
 
+-- The round box with the level left of the bar: its diameter for a bar h high, how far it reaches out to the left, and
+-- how much of the bar's left end lies under it. hang: the bar hangs from another one, the box hangs with it.
+function Pet.Badge(h, hang)
+    if (db().petLevel or "beside") ~= "beside" then return nil end
+    local d = max(16, h + (hang and 6 or 8))
+    local over = floor(h * 0.6 + 0.5)
+    return d, d - over, over
+end
+
 function Pet:Create(parent)
     for key, names in pairs(ATLAS) do
         local _, info = ns.ResolveAtlas("pet-" .. key, names)
@@ -104,6 +114,24 @@ function Pet:Create(parent)
         t.light:SetWidth(1)
         f.ticks[i] = t
     end
+    -- the level: in the round box beside the bar, or on the bar. The box takes no mouse (it can lie on the pet's portrait)
+    local b = CreateFrame("Frame", nil, f)
+    b.fill = b:CreateTexture(nil, "ARTWORK")
+    b.fill:SetTexture(ns.Tex("badge-fill"))
+    b.fill:SetVertexColor(0.045, 0.04, 0.035, 1)
+    b.ring = b:CreateTexture(nil, "OVERLAY")
+    b.ring:SetPoint("CENTER")
+    b.fill:SetPoint("CENTER")
+    b.text = b:CreateFontString(nil, "OVERLAY", nil, 7)
+    b.text:SetFont(ns.FontFile(), 9, "OUTLINE")
+    b.text:SetTextColor(1, 0.82, 0)
+    b.text:SetPoint("CENTER", 0.5, 0)
+    b:Hide()
+    f.badge = b
+    f.level = f:CreateFontString(nil, "OVERLAY", nil, 7)
+    f.level:SetFont(ns.FontFile(), 9, "OUTLINE")
+    f.level:SetPoint("CENTER")
+    f.level:Hide()
     f:EnableMouse(true)
     f:SetScript("OnEnter", function(s) Pet:ShowTooltip(s) end)
     f:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -123,8 +151,34 @@ function Pet:ApplySkin(modern)
     self.shown = nil
 end
 
--- ctx: the frame the bar sits in (a holder), nil = the panel; no size hides the bar
-function Pet:SetGeometry(x, y, w, h, ctx)
+-- the box at the bar's left end; hanging, its top (mirrored: its bottom) is level with the bar's
+function Pet:PlaceBadge(h, ctx, hang)
+    local f = self.frame
+    local b = f.badge
+    local d, _, over = Pet.Badge(h, hang)
+    self.inset = d and over or 0
+    if not d then b:Hide() return end
+    local dy = 0
+    if hang then
+        dy = -(d - h) / 2
+        if not ctx and db().position == "bottom" then dy = -dy end
+    end
+    b:ClearAllPoints()
+    b:SetSize(d, d)
+    b:SetPoint("CENTER", f, "LEFT", over - d / 2, dy)
+    -- classic: above the bar's border, below the one it hangs from; modern: the bar's border lies higher
+    b:SetFrameLevel(f:GetFrameLevel() + (self.modern and 4 or 2))
+    local tex, tint = ns.Dock:BadgeArt()
+    b.ring:SetTexture(ns.Tex(tex))
+    b.ring:SetVertexColor(unpack(tint))
+    b.ring:SetSize(d * BADGE_TEX, d * BADGE_TEX)
+    b.fill:SetSize(d * BADGE_TEX, d * BADGE_TEX)
+    b.text:SetFont(ns.FontFile(), floor(d * 0.56 + 0.5), "OUTLINE")
+    b:Show()
+end
+
+-- ctx: the frame the bar sits in (a holder), nil = the panel; no size hides the bar; hang: see Pet.Badge
+function Pet:SetGeometry(x, y, w, h, ctx, hang)
     local f = self.frame
     if not f then return end
     if not w then f:Hide() return end
@@ -138,13 +192,15 @@ function Pet:SetGeometry(x, y, w, h, ctx)
     self:SetShadow(false)
     f:SetSize(w, h)
     self.w, self.h = w, h
+    self:PlaceBadge(h, ctx, hang)
+    f.level:SetFont(ns.FontFile(), max(8, min(12, h)), "OUTLINE")
     f:Show()
     local step = db().petTicks or 0
     local n = step > 0 and floor(100 / step - 0.5) or 0
     for i, t in ipairs(f.ticks) do
         if i <= n then
             t:ClearAllPoints()
-            t:SetPoint("RIGHT", f, "LEFT", floor(w * i * step / 100 + 0.5), 0)
+            t:SetPoint("RIGHT", f, "LEFT", floor(self:At(i * step / 100) + 0.5), 0)
             if self.modern then
                 t:SetColorTexture(0, 0, 0, 0.3)
                 t:SetSize(1, max(2, h - 3))
@@ -182,6 +238,12 @@ function Pet:SetShadow(on, flip)
     t:Show()
 end
 
+-- where a share of the level lies on the bar: it starts where the round box ends
+function Pet:At(k)
+    local inset = self.inset or 0
+    return inset + (self.w - inset) * k
+end
+
 function Pet:Draw(k)
     local f = self.frame
     if not self.w then return end
@@ -189,8 +251,8 @@ function Pet:Draw(k)
     if k <= 0.0005 then f.fill:Hide() return end
     f.fill:ClearAllPoints()
     f.fill:SetPoint("TOPLEFT")
-    f.fill:SetSize(self.w * k, self.h)
-    crop(f.fill, db().petColor or "orange", 0, k)
+    f.fill:SetSize(self:At(k), self.h)
+    crop(f.fill, db().petColor or "orange", 0, self:At(k) / self.w)
     f.fill:Show()
 end
 
@@ -199,14 +261,17 @@ function Pet:Update()
     if not (f and f:IsShown()) then return end
     local name, level, cur, nxt = self:Data()
     if not name then return end
+    f.badge.text:SetText(level > 0 and level or "")
+    f.level:SetText(level > 0 and ns.L.LEVEL_N:format(level) or "")
+    f.level:SetShown(db().petLevel == "on")
     local k = cur / nxt
     -- a new level starts over; within a level the fill glides and the gain flashes
     local same = self.lastLevel == level and self.shown
     if same and k > self.shown + 0.0005 and ns.db.panel.animations then
         local from = self.shown
         f.flash:ClearAllPoints()
-        f.flash:SetPoint("TOPLEFT", f, "TOPLEFT", from * self.w, 0)
-        f.flash:SetSize(max(1, (k - from) * self.w), self.h)
+        f.flash:SetPoint("TOPLEFT", f, "TOPLEFT", self:At(from), 0)
+        f.flash:SetSize(max(1, self:At(k) - self:At(from)), self.h)
         f.flashAnim:Stop(); f.flashAnim:Play()
         local t = 0
         f:SetScript("OnUpdate", function(_, elapsed)

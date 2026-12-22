@@ -441,6 +441,9 @@ function Dock:DrawStack(S, W, x0, top, open)
         pw = math.floor(bw * (p.petSideWidth or 25) / 100 + 0.5)
         hw = bw - pw - gap
         if (p.petSide or "right") == "left" then px, hx = x0, x0 + pw + gap else px = x0 + hw + gap end
+        -- the round box with the pet's level takes its room from the pet's bar
+        local _, ext = ns.PetXP.Badge(self:Modern() and MBAR or BAR, true)
+        if ext then px, pw = px + ext, pw - ext end
     end
     local modern = self:Modern()
     local tint = rimLine()
@@ -456,7 +459,7 @@ function Dock:DrawStack(S, W, x0, top, open)
         head:SetGeometry(hx, top, hw, MBAR, ctx)
         if petSide then
             boxSet(S.mPet, px - th, top - th, pw + 2 * th, MBAR + 2 * th, open and { 0, 0, br, br } or br, nil, tint, th)
-            ns.PetXP:SetGeometry(px, top, pw, MBAR, ctx)
+            ns.PetXP:SetGeometry(px, top, pw, MBAR, ctx, true)
         end
         barBottom, bottomY = top + MBAR, top + MBAR + th
     else
@@ -465,15 +468,27 @@ function Dock:DrawStack(S, W, x0, top, open)
         head:SetGeometry(hx, top, hw, BAR, ctx)
         if petSide then
             classicBorder(S, "p", 2 * px + pw, px + BAR / 2, top, 1, open)
-            ns.PetXP:SetGeometry(px, top, pw, BAR, ctx)
+            ns.PetXP:SetGeometry(px, top, pw, BAR, ctx, true)
         end
         barBottom, bottomY = top + BAR, top + BAR + 8
     end
+    -- the round box reaches further down than its bar: what comes below keeps clear of it (gap: what it leaves anyway)
+    local function clearBadge(y, h, gap)
+        local d = ns.PetXP.Badge(h, true)
+        if not d then return end
+        barBottom, bottomY = math.max(barBottom, y + d + 2 - gap), math.max(bottomY, y + d + 3)
+    end
+    if petSide then clearBadge(top, modern and MBAR or BAR, modern and th + 3 or 8) end
     -- the smaller bars below: hanging from the bar above ("attach") or with their own border below it
     local function below(bar, pre, box, attach, pct)
         local rw = math.floor(bw * pct / 100 + 0.5)
         local rx0 = math.floor((W - rw) / 2 + 0.5)
         local ry
+        -- the pet's round box and its bar together are as wide as the bar alone
+        local _, ext = nil, nil
+        if bar == ns.PetXP then _, ext = ns.PetXP.Badge(modern and MRBAR or RBAR, true) end
+        if not modern then rw = W - 2 * rx0 end
+        if ext then rx0, rw = rx0 + ext, rw - ext end
         if modern then
             if attach then
                 -- its top border is the bar above's bottom border
@@ -483,15 +498,16 @@ function Dock:DrawStack(S, W, x0, top, open)
                 ry = barBottom + 2 * th + 3
                 boxSet(box, rx0 - th, ry - th, rw + 2 * th, MRBAR + 2 * th, rr, nil, tint, th)
             end
-            bar:SetGeometry(rx0, ry, rw, MRBAR, ctx)
+            bar:SetGeometry(rx0, ry, rw, MRBAR, ctx, attach)
             barBottom, bottomY = ry + MRBAR, ry + MRBAR + th
         else
             ry = attach and barBottom + ATTACH or barBottom + 11
-            classicBorder(S, pre, W, rx0 + RBAR / 2, ry, RBAR / BAR, attach)
-            bar:SetGeometry(rx0, ry, W - 2 * rx0, RBAR, ctx)
+            classicBorder(S, pre, 2 * rx0 + rw, rx0 + RBAR / 2, ry, RBAR / BAR, attach)
+            bar:SetGeometry(rx0, ry, rw, RBAR, ctx, attach)
             barBottom, bottomY = ry + RBAR, ry + RBAR + 6
         end
         bar:SetShadow(attach, bottom() and not ctx)
+        if ext then clearBadge(ry, modern and MRBAR or RBAR, modern and th + 3 or 8) end
     end
     if petAttach then below(ns.PetXP, "p", S.mPet, true, p.petWidth or 85) end
     if withRep then below(ns.Rep, "r", S.mRep, repMode == "attach", p.repWidth or 85) end
@@ -610,6 +626,13 @@ function Dock:PrepareSet(S)
     for _, key in ipairs({ "thinB", "rthinB", "pthinB" }) do S[key]:SetTexture(ns.Tex("edge-bar" .. suffix), "REPEAT", "CLAMP") end
     for _, key in ipairs({ "thinT", "rthinT", "pthinT" }) do S[key]:SetTexture(ns.Tex("edge-bar-top" .. suffix), "REPEAT", "CLAMP") end
     for _, key in ipairs(PIECES) do S[key]:SetVertexColor(unpack(tint)) end
+end
+
+-- the round box beside the pet's bar (PetXP.lua): its ring's texture and colour, like the bars' borders
+function Dock:BadgeArt()
+    local border = ns.db.panel.border or 2
+    if self:Modern() then return "badge-line-" .. math.max(1, math.min(3, border)), rimLine() end
+    return "badge" .. (WIDTH[border] or WIDTH[2]).suffix .. rimSuffix(), rimTint()
 end
 
 function Dock:DrawBarBorder(S, ctx, x, y, w, h)

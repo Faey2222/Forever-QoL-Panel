@@ -206,6 +206,26 @@ do
     assert(bar:GetParent() == D and ns.PetXP.w < P.barWidth / 2, "pet bar share of the width")
     P.petPlace = "attach"; ns.Refresh()
     assert(D:PetMode() == "attach" and bar:IsShown() and D:RepMode() == "below", "pet bar hanging from the XP bar")
+    -- the pet's level: the round box takes its room from the hanging bar, on the bar and off give it back
+    do
+        local Pet, realUL = ns.PetXP, UnitLevel
+        UnitLevel = function(u) return u == "pet" and 17 or realUL(u) end
+        for _, skin in ipairs({ "classic", "modern" }) do
+            local saveSkin = P.skin
+            P.skin = skin
+            P.petLevel = "off"; ns.Refresh()
+            local full = Pet.w
+            assert(not bar.badge:IsShown() and not bar.level:IsShown() and Pet:At(0) == 0, "pet level off")
+            P.petLevel = "beside"; ns.Refresh()
+            local _, ext = Pet.Badge(Pet.h, true)
+            assert(bar.badge:IsShown() and tostring(bar.badge.text:GetText()) == "17", "pet level beside the bar")
+            assert(Pet.w == full - ext and Pet:At(0) > 0 and Pet:At(1) == Pet.w, "pet bar with the round box: " .. Pet.w .. " / " .. full)
+            P.petLevel = "on"; ns.Refresh()
+            assert(not bar.badge:IsShown() and bar.level:IsShown() and Pet.w == full, "pet level on the bar")
+            P.petLevel, P.skin = "beside", saveSkin
+        end
+        UnitLevel = realUL
+    end
     P.petPlace = "free"; ns.Refresh()
     assert(D:PetMode() == "free" and ForeverQoLPanelPetHolder:IsShown(), "free pet bar")
     assert(D:RepMode() == "attach", "reputation bar not back")
@@ -3173,14 +3193,17 @@ for i = 1, #ns.Options.PAGES do
             assert(looted == 2, "fishing: catch not looted")
             GetCVar, SetCVar, GetBindingKey, InCombatLockdown, IsFishingLoot, GetNumLootItems, LootSlot, GetCVarBool = unpack(keep)
         end
-        ns.Wizard:OpenNews(); assert(#ns.Wizard.pages == 4 and ns.Wizard.pages[2].id == "movelist" and ns.Wizard.pages[3].id == "rollpct" and ns.Wizard.pages[4].id == "npcast", "news pages: " .. #ns.Wizard.pages)
+        ns.Wizard:OpenNews(); assert(ns.Wizard.pages[2].id == "petlevel", "news: the pet's level")
+        ns.Wizard:Jump(2)
+        ForeverQoLPanelDB.wizard = "2.2.0"; ns.Wizard:Open(false)
+        assert(#ns.Wizard.pages == 5 and ns.Wizard.pages[3].id == "movelist" and ns.Wizard.pages[4].id == "rollpct" and ns.Wizard.pages[5].id == "npcast", "news pages: " .. #ns.Wizard.pages)
         -- a news page whose feature has a preview shows it beside the window; one without hides it
         do
             local Wz = ns.Wizard
-            Wz:Jump(3); assert(Wz.pages[3].id == "rollpct")
+            Wz:Jump(4); assert(Wz.pages[4].id == "rollpct")
             local pp = Wz.frame.previewPanel
             assert(pp and pp:IsShown() and pp.specs[1].type == "rollpreview", "news: no preview beside the rolls page")
-            Wz:Jump(2)
+            Wz:Jump(3)
             assert(not pp:IsShown(), "news: a preview beside the Edit Mode page")
             Wz:Jump(1)
         end

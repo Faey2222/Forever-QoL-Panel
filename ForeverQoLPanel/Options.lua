@@ -705,6 +705,7 @@ local PAGES = {
             slider(L.OPT_PET_PORTX, nil, "petPortraitX", -150, 150, 1, " px", { "petbar", "petportrait" }, nil, true),
             slider(L.OPT_PET_PORTY, nil, "petPortraitY", -60, 60, 1, " px", { "petbar", "petportrait" }, nil, true),
             header(L.SEC_LOOK),
+            choice(L.OPT_PET_LEVEL, L.OPT_PET_LEVEL_TIP, panel, "petLevel", { { "beside", L.PET_LEVEL_BESIDE }, { "on", L.XPTEXT_ON }, { "off", L.PET_LEVEL_OFF } }, P),
             choice(L.OPT_PET_COLOR, nil, panel, "petColor", colors, P),
             choice(L.OPT_TICKS, nil, panel, "petTicks", ticks, P),
         }
