@@ -224,7 +224,8 @@ AddonCompartmentFrame = { registeredAddons = {
 C_Container.GetContainerItemInfo = function(bag, slot)
     if bag == 0 and slot == 1 then return { itemID = 2589, stackCount = 3, quality = 0, hyperlink = "|Hitem:2589|h[Linen]|h" } end
 end
-C_Container.UseContainerItem = function() MOCK_used = (MOCK_used or 0) + 1 end
+C_Container.UseContainerItem = function() error("UseContainerItem called by the addon") end
+C_MerchantFrame = { SellAllJunkItems = function() MOCK_used = (MOCK_used or 0) + 1 end }
 function GetItemInfo(id) return "Item" .. tostring(id), nil, nil, nil, nil, nil, nil, nil, nil, 134400, 12 end
 -- Forever only has the C_Item variant
 C_Item = C_Item or {}

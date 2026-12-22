@@ -236,7 +236,11 @@ local function slotTip(tt, group, title, empty)
     for _, b in ipairs(list) do tt:AddDoubleLine(b[1], fmt(L.FREE_OF, b[2], b[3]), 1, 1, 1, 1, 1, 1) end
 end
 
-local function openBags() if ToggleAllBags then ToggleAllBags() end end
+-- the bags open through the secure cover on the cell (see E.COVERS, ns.BagsMacro): opened by addon code, the game
+-- refuses to use their items. Without the cover (in combat) only a hint.
+local function openBags()
+    print("|cffffd100" .. ns.title .. "|r: " .. L.BAGS_USE_KEY)
+end
 
 def("bags", {
     icon = "Interface\\Icons\\INV_Misc_Bag_08",
@@ -1111,7 +1115,7 @@ local function flash(c)
     tween(c.glow, 0.35, 0, 0.9, function(v) c.glow:SetAlpha(v) end)
 end
 
--- Secure covers: the hearthstone (using an item) and the map (opened by addon code, the map's pins would be tainted
+-- Secure covers: the hearthstone (using an item), the bags (see ns.BagsMacro) and the map (opened by addon code, the map's pins would be tainted
 -- for the rest of the session, and the game then blocks them, even when the map is opened with M) need a secure
 -- button. It is not a child of the panel (that would lock the panel's movement in combat); it lies on top of the
 -- cell, follows it out of combat and is hidden in combat.
@@ -1123,6 +1127,7 @@ E.COVERS = {
     durability = function() return ns.OpenerMacro("character") end,
     honor = function() return ns.CurrencyMacro() end,
     favor = function() return ns.CurrencyMacro() end,
+    bags = ns.BagsMacro, materials = ns.BagsMacro, ammo = ns.BagsMacro, shards = ns.BagsMacro,
 }
 
 function E:CreateCover(key)
@@ -1140,6 +1145,12 @@ function E:CreateCover(key)
     b:SetAttribute("macrotext1", E.COVERS[key]() or "")
     b:SetScript("OnEnter", function() showTip(cell); hover(cell, true) end)
     b:SetScript("OnLeave", function() GameTooltip:Hide(); hover(cell, false) end)
+    -- which bags are open is known only now
+    if E.COVERS[key] == ns.BagsMacro then
+        b:SetScript("PreClick", function(self, button)
+            if button == "LeftButton" and not InCombatLockdown() then self:SetAttribute("macrotext1", ns.BagsMacro() or "") end
+        end)
+    end
     b:SetScript("PostClick", function(_, button, down)
         if down then return end
         GameTooltip:Hide()

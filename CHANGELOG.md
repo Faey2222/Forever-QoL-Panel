@@ -1,9 +1,7 @@
-### Readycheck 2.4.0 – The pet's level at its bar
+### Readycheck 2.4.1 – Hotfix: using items from the bags
 
-#### New
-- **The pet's level** (hunters): the pet bar shows your pet's level in a round box at its left end, in the style of the bar. If you prefer, it stands on the bar instead, or is switched off (options > XP & reputation bar > Pet bar)
-
-#### Changed
-- Abandoning quests together is no longer marked as beta
+#### Fixed
+- After opening the bags with a click in the panel (bags, material bags, ammo or soul shards), the game could refuse to use items from them ("UseContainerItem", action forbidden). The panel now opens the bags through the game's own bag buttons. In combat the bags open with their key only
+- Grey items are now sold only through the merchant's own junk sale; the old way, item by item, is forbidden by the game and is gone
 
 Ideas, wishes or bugs? Let us know on CurseForge, GitHub or at www.readycheck.org.

@@ -640,6 +640,34 @@ do
     assert(not toggled, "addon code opened the character window")
     ToggleCharacter = realTC
     CharacterMicroButton, CharacterFrameTab3 = nil, nil
+    -- the bags too: opened by addon code, the game refuses to use their items (UseContainerItem)
+    do
+        local keep = { ToggleAllBags, IsBagOpen, issecurevariable, C_CVar }
+        local open, combined, secure = {}, "0", true
+        ToggleAllBags = function() error("addon code opened the bags") end
+        IsBagOpen = function(id) return open[id] or false end
+        issecurevariable = function() return secure end
+        C_CVar = { GetCVar = function(n) return n == "combinedBags" and combined or "0" end, SetCVar = function() end }
+        MainMenuBarBackpackButton = CreateFrame("Button", "MainMenuBarBackpackButton", UIParent)
+        for i = 0, 3 do _G["CharacterBag" .. i .. "Slot"] = CreateFrame("Button", "CharacterBag" .. i .. "Slot", UIParent) end
+        local all = "/click MainMenuBarBackpackButton\\n/click CharacterBag0Slot\\n/click CharacterBag1Slot\\n/click CharacterBag2Slot\\n/click CharacterBag3Slot"
+        assert(ns.BagsMacro() == all, "bags macro: " .. tostring(ns.BagsMacro()))
+        open[2] = true; assert(not ns.BagsMacro():find("CharacterBag1Slot"), "an open bag would be closed")
+        open[0] = true; assert(ns.BagsMacro() == "/click MainMenuBarBackpackButton", "closing the bags")
+        open = {}; combined = "1"; assert(ns.BagsMacro() == "/click MainMenuBarBackpackButton", "combined bag")
+        combined = "0"; secure = false; assert(ns.BagsMacro() == "/click MainMenuBarBackpackButton", "another bag addon")
+        secure = true
+        for _, key in ipairs({ "bags", "materials", "ammo", "shards" }) do
+            local b = ns.Elements.covers[key]
+            assert(b, "no secure cover: " .. key)
+            b:SetAttribute("macrotext1", ""); b:GetScript("PreClick")(b, "LeftButton", false)
+            assert(b:GetAttribute("macrotext1") == all, "bags cover: " .. key)
+            ns.Elements.defs[key].click(UIParent, "LeftButton")
+        end
+        MainMenuBarBackpackButton = nil
+        for i = 0, 3 do _G["CharacterBag" .. i .. "Slot"] = nil end
+        ToggleAllBags, IsBagOpen, issecurevariable, C_CVar = unpack(keep, 1, 4)
+    end
     -- no "/run" in any secure macro: it counts as addon code and taints what it opens
     for _, b in pairs(ns.Elements.covers) do assert(not tostring(b:GetAttribute("macrotext1")):find("/run", 1, true), "a cover runs Lua") end
     MiniMapWorldMapButton, QuestLogMicroButton = nil, nil

@@ -5,7 +5,7 @@ ns.title = "Readycheck"                              -- short, in chat lines and
 ns.fullTitle = "Readycheck – Quality of Life Tools"
 ns.subtitle = "Quality of Life Tools"   -- formerly "Forever QoL Panel" (folder and saved data keep that name)
 ns.WEBSITE = "www.readycheck.org"
-ns.VERSION = "2.4.0"   -- the setup wizard shows the pages of features newer than the last version seen
+ns.VERSION = "2.4.1"   -- the setup wizard shows the pages of features newer than the last version seen
 ns.MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\media\\"
 
 function ns.Tex(name)
@@ -40,6 +40,30 @@ function ns.CurrencyMacro()
         end
     end
 end
+
+-- All bags through the game's own bag buttons. Opened by addon code (ToggleAllBags), the item buttons in them count as
+-- the addon's, and the game then refuses to use an item with a right click (UseContainerItem). A click on the backpack
+-- closes every bag when it is open; else it opens, and with separate bags the others that are still closed after it.
+-- Another addon in charge of the bags (it replaced ToggleAllBags) opens them all with the backpack.
+function ns.BagsMacro()
+    local function button(name)
+        local b = rawget(_G, name)
+        return type(b) == "table" and b.Click and "/click " .. name or nil
+    end
+    local backpack = button("MainMenuBarBackpackButton")
+    if not backpack then return end
+    local isOpen = rawget(_G, "IsBagOpen")
+    if not isOpen or isOpen(0) or (issecurevariable and not issecurevariable("ToggleAllBags")) then return backpack end
+    local lines = { backpack }
+    local get = C_CVar and C_CVar.GetCVar or GetCVar
+    local ok, combined = pcall(get, "combinedBags")
+    for bag = (ok and combined == "1") and 5 or 1, 5 do
+        local click = button(bag == 5 and "CharacterReagentBag0Slot" or ("CharacterBag" .. (bag - 1) .. "Slot"))
+        if click and not isOpen(bag) then lines[#lines + 1] = click end
+    end
+    return table.concat(lines, "\n")
+end
+
 function ns.OpenerMacro(kind)
     for _, name in ipairs(OPENERS[kind] or {}) do
         local b = rawget(_G, name)
