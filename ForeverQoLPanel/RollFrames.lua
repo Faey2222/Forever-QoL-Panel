@@ -734,7 +734,7 @@ function F.Fill(c, d, now)
         end
         if d.winner then best = R.IsMe(d.winner) end
         c.dice.t, c.dice.value, c.dice.best = 0, myRoll.roll, best
-        if not d.preview and PlaySound and SOUNDKIT then
+        if not d.preview and not F.GameRolls(d.rollID) and PlaySound and SOUNDKIT then
             local id = best and SOUNDKIT.UI_NEED_ROLL_POSITIVE or SOUNDKIT.UI_NEED_ROLL_NEGATIVE
             if id then pcall(PlaySound, id) end
         end
@@ -1180,8 +1180,10 @@ function F:ToggleLists()
 end
 
 -- The game's own windows ---------------------------------------------------------------------------------------------
--- While this is on, the game's Need / Greed windows stay closed; ours take their place (and their buttons roll the
--- same way the game's do). Off again, the game opens its windows for rolls still running.
+-- While this is on, the game's Need / Greed windows are invisible and let every click through; ours take their place
+-- (and their buttons roll the same way the game's do). They are not closed: the game takes a roll out of its container
+-- (GroupLootContainer) only from a window that is open when the roll ends. Closed early, each roll stayed in there, and
+-- the container, an invisible button over the lower middle of the screen, grew with every roll and took the clicks.
 local function gameFrames()
     local out = {}
     for i = 1, 8 do
@@ -1190,29 +1192,42 @@ local function gameFrames()
     end
     return out
 end
+-- one of the game's windows seen and clickable, or neither
+local function quiet(f, on)
+    f:SetAlpha(on and 0 or 1)
+    f:EnableMouse(not on)
+    if f.IconFrame then f.IconFrame:EnableMouse(not on) end
+    local box = f.LootButtonContainer
+    for _, b in ipairs(box and box.LootButtons or {}) do b:EnableMouse(not on) end
+end
 function F:TakeOver(on)
     on = on and true or false
     if self.took == on then return end
+    -- nothing of the game's touched while ours were never on
+    if self.took == nil and not on then self.took = false return end
     self.took = on
     local up = UIParent
-    -- Older clients hand the event to UIParent: switched off there. Newer ones (Forever too) route it through the
-    -- game's own event dispatcher, which addon code must not touch: there each game window closes again the moment it
-    -- opens (its close hands the slot to the next waiting roll, which closes the same way).
     for _, f in ipairs(gameFrames()) do
         if not f.fqpHooked and f.HookScript then
             f.fqpHooked = true
-            f:HookScript("OnShow", function(self) if F.took then self:Hide() end end)
+            f:HookScript("OnShow", function(self) if F.took then quiet(self, true) end end)
         end
+        quiet(f, on)
     end
+    -- the container has nothing to click itself
+    local box = rawget(_G, "GroupLootContainer")
+    if box and box.EnableMouse then box:EnableMouse(not on) end
+    -- Older clients hand the event to UIParent: switched off there. Newer ones (Forever too) route it through the
+    -- game's own event dispatcher, which addon code must not touch.
     if on then
         if up.IsEventRegistered and up:IsEventRegistered("START_LOOT_ROLL") then
             up:UnregisterEvent("START_LOOT_ROLL")
             self.unhooked = true
         end
-        for _, f in ipairs(gameFrames()) do if f:IsShown() then f:Hide() end end
-    else
-        if self.unhooked then up:RegisterEvent("START_LOOT_ROLL"); self.unhooked = nil end
-        -- the rolls still open come back in the game's windows
+    elseif self.unhooked then
+        up:RegisterEvent("START_LOOT_ROLL")
+        self.unhooked = nil
+        -- the rolls still open come back in the game's windows (elsewhere they are there already, only unseen)
         local open = rawget(_G, "GroupLootContainer_AddRoll") or rawget(_G, "GroupLootFrame_OpenNewFrame")
         if open and GetActiveLootRollIDs then
             local ok, ids = pcall(GetActiveLootRollIDs)
@@ -1221,6 +1236,13 @@ function F:TakeOver(on)
             end
         end
     end
+end
+-- the game's unseen window plays the sound of your need roll itself
+function F.GameRolls(id)
+    for _, f in ipairs(gameFrames()) do
+        if id and f:IsShown() and f.rollID == id and f.NeedRollAnim and f.NeedRollAnim:IsShown() then return true end
+    end
+    return false
 end
 
 -- what the game says about a roll that our window needs: can you need / greed on it, and why not
@@ -1248,12 +1270,6 @@ ns.OnLogin(function()
         orig(self, id, ms)
         for _, d in ipairs(R.drops) do if d.rollID == R.readable(id) then F.ReadRoll(d) end end
         F:Changed()
-    end
-    -- the game may still open one of its windows (another path than the event): it closes again at once
-    if hooksecurefunc and GroupLootFrame_OpenNewFrame then
-        hooksecurefunc("GroupLootFrame_OpenNewFrame", function()
-            if F.took then for _, f in ipairs(gameFrames()) do if f:IsShown() then f:Hide() end end end
-        end)
     end
     local ev = CreateFrame("Frame")
     pcall(ev.RegisterEvent, ev, "INSPECT_READY")

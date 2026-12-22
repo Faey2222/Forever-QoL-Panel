@@ -3305,15 +3305,49 @@ for i = 1, #ns.Options.PAGES do
             ForeverQoLPanelDB.rolls.upgrades = false
             now = 100
         end
-        -- the game's own roll window (routed by its event dispatcher, not UIParent) closes again at once while ours are on
-        GroupLootFrame1 = CreateFrame("Frame", "GroupLootFrame1", UIParent)
-        GroupLootFrame1.HookScript = function(self, ev, fn) self.scripts[ev] = fn end
-        F.took = nil; F:TakeOver(true)
-        GroupLootFrame1:Show(); GroupLootFrame1.scripts.OnShow(GroupLootFrame1)
-        assert(not GroupLootFrame1:IsShown(), "the game's roll window shows beside ours")
-        F:TakeOver(false); GroupLootFrame1:Show(); GroupLootFrame1.scripts.OnShow(GroupLootFrame1)
-        assert(GroupLootFrame1:IsShown(), "the game's roll window stays hidden with ours off")
-        F:TakeOver(true); GroupLootFrame1 = nil
+        -- the game's own roll window is unseen and lets clicks through while ours are on, but stays open: closed early,
+        -- its roll stays in the game's container, which then grows over the screen and takes the clicks (up to 2.4.1)
+        do
+            local function part(name)
+                local f = CreateFrame("Frame", name, UIParent)
+                f.mouse, f.alpha = true, 1
+                f.EnableMouse = function(self, on) self.mouse = on end
+                f.SetAlpha = function(self, a) self.alpha = a end
+                f.HookScript = function(self, ev, fn) self.scripts[ev] = fn end
+                return f
+            end
+            local box, g = part("GroupLootContainer"), part("GroupLootFrame1")
+            GroupLootContainer, GroupLootFrame1 = box, g
+            g.IconFrame, g.LootButtonContainer = part(), { LootButtons = { part(), part() } }
+            g:Hide()
+            -- the game's own bookkeeping: a roll goes into the container, and out of it only from an open window
+            local held = {}
+            local function start(id)
+                if g:IsShown() then return end
+                g.rollID = id; held[#held + 1] = id
+                g:Show(); if g.scripts.OnShow then g.scripts.OnShow(g) end
+            end
+            local function stop(id)
+                if g:IsShown() and g.rollID == id then g:Hide(); table.remove(held) end
+            end
+            F.took = nil; F:TakeOver(false)
+            assert(g.mouse and box.mouse and g.alpha == 1, "game's roll windows touched with ours off")
+            F:TakeOver(true)
+            for id = 1, 5 do
+                g.alpha = 1
+                start(id)
+                assert(g.alpha == 0 and not g.mouse and not g.IconFrame.mouse and not g.LootButtonContainer.LootButtons[2].mouse,
+                    "the game's roll window shows or takes clicks beside ours")
+                stop(id)
+                assert(#held == 0, "a roll stays in the game's container")
+            end
+            assert(not box.mouse, "the game's roll container takes clicks")
+            start(6)
+            F:TakeOver(false)
+            assert(g:IsShown() and g.alpha == 1 and g.mouse and g.IconFrame.mouse and box.mouse, "the game's roll window not back with ours off")
+            stop(6)
+            F:TakeOver(true); GroupLootFrame1, GroupLootContainer = nil, nil
+        end
         local link = "|cff0070dd|Hitem:6448::::::::|h[Tunic]|h|r"
         local said = R.ReadChat("Need Roll - 54 for " .. link .. " by Brakka")
         assert(said and said.kind == "need" and said.who == "Brakka" and said.roll == 54, "need roll line")

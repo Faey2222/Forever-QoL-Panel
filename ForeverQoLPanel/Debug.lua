@@ -72,7 +72,7 @@ local function framePath(f)
     for _ = 1, 6 do
         if not f then break end
         local name = f.GetName and f:GetName()
-        local w, h = f.GetSize and f:GetSize()
+        local w, h = f.GetWidth and f:GetWidth(), f.GetHeight and f:GetHeight()
         parts[#parts + 1] = (name or ("<" .. (f.GetObjectType and f:GetObjectType() or "?") .. ">"))
             .. string.format(" %dx%d", math.floor(w or 0), math.floor(h or 0))
         f = f.GetParent and f:GetParent()

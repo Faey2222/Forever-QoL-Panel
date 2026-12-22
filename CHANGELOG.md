@@ -1,7 +1,6 @@
-### Readycheck 2.4.1 – Hotfix: using items from the bags
+### Readycheck 2.4.2 – Hotfix: right-click and looting
 
 #### Fixed
-- After opening the bags with a click in the panel (bags, material bags, ammo or soul shards), the game could refuse to use items from them ("UseContainerItem", action forbidden). The panel now opens the bags through the game's own bag buttons. In combat the bags open with their key only
-- Grey items are now sold only through the merchant's own junk sale; the old way, item by item, is forbidden by the game and is gone
+- In groups, right-clicks could stop working in the lower middle of the screen (no looting, no turning the camera), a little more with every loot roll, until a /reload. An invisible frame of the game stayed there after each roll while our roll windows replaced the game's. It no longer stays, and it no longer takes clicks
 
 Ideas, wishes or bugs? Let us know on CurseForge, GitHub or at www.readycheck.org.
