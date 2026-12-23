@@ -642,10 +642,17 @@ do
     CharacterMicroButton, CharacterFrameTab3 = nil, nil
     -- the bags too: opened by addon code, the game refuses to use their items (UseContainerItem)
     do
-        local keep = { ToggleAllBags, IsBagOpen, issecurevariable, C_CVar }
+        local keep = { ToggleAllBags, IsBagOpen, issecurevariable, C_CVar, ContainerFrameCombinedBags }
+        local keepFrames = {}
         local open, combined, secure = {}, "0", true
         ToggleAllBags = function() error("addon code opened the bags") end
-        IsBagOpen = function(id) return open[id] or false end
+        -- not even asked: IsBagOpen builds the game's list of bag windows, built by addon code it taints every bag
+        IsBagOpen = function() error("addon code called the game's IsBagOpen") end
+        for i = 1, 6 do
+            keepFrames[i] = _G["ContainerFrame" .. i] or false
+            _G["ContainerFrame" .. i] = { IsShown = function() return open[i - 1] or false end, GetID = function() return i - 1 end }
+        end
+        ContainerFrameCombinedBags = { IsShown = function() return open.combined or false end }
         issecurevariable = function() return secure end
         C_CVar = { GetCVar = function(n) return n == "combinedBags" and combined or "0" end, SetCVar = function() end }
         MainMenuBarBackpackButton = CreateFrame("Button", "MainMenuBarBackpackButton", UIParent)
@@ -655,6 +662,11 @@ do
         open[2] = true; assert(not ns.BagsMacro():find("CharacterBag1Slot"), "an open bag would be closed")
         open[0] = true; assert(ns.BagsMacro() == "/click MainMenuBarBackpackButton", "closing the bags")
         open = {}; combined = "1"; assert(ns.BagsMacro() == "/click MainMenuBarBackpackButton", "combined bag")
+        CharacterReagentBag0Slot = CreateFrame("Button", "CharacterReagentBag0Slot", UIParent)
+        assert(ns.BagsMacro() == "/click MainMenuBarBackpackButton\\n/click CharacterReagentBag0Slot", "combined bag with the extra bag")
+        open.combined = true; assert(ns.BagsMacro() == "/click MainMenuBarBackpackButton", "closing the combined bag")
+        CharacterReagentBag0Slot = nil; open = {}
+        ns.Elements:PlaceHearthButton()   -- at login and all the time: must not ask the game's bag code either
         combined = "0"; secure = false; assert(ns.BagsMacro() == "/click MainMenuBarBackpackButton", "another bag addon")
         secure = true
         for _, key in ipairs({ "bags", "materials", "ammo", "shards" }) do
@@ -666,7 +678,8 @@ do
         end
         MainMenuBarBackpackButton = nil
         for i = 0, 3 do _G["CharacterBag" .. i .. "Slot"] = nil end
-        ToggleAllBags, IsBagOpen, issecurevariable, C_CVar = unpack(keep, 1, 4)
+        ToggleAllBags, IsBagOpen, issecurevariable, C_CVar, ContainerFrameCombinedBags = unpack(keep, 1, 5)
+        for i = 1, 6 do _G["ContainerFrame" .. i] = keepFrames[i] or nil end
     end
     -- no "/run" in any secure macro: it counts as addon code and taints what it opens
     for _, b in pairs(ns.Elements.covers) do assert(not tostring(b:GetAttribute("macrotext1")):find("/run", 1, true), "a cover runs Lua") end

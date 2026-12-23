@@ -5,7 +5,7 @@ ns.title = "Readycheck"                              -- short, in chat lines and
 ns.fullTitle = "Readycheck – Quality of Life Tools"
 ns.subtitle = "Quality of Life Tools"   -- formerly "Forever QoL Panel" (folder and saved data keep that name)
 ns.WEBSITE = "www.readycheck.org"
-ns.VERSION = "2.4.4"   -- the setup wizard shows the pages of features newer than the last version seen
+ns.VERSION = "2.4.5"   -- the setup wizard shows the pages of features newer than the last version seen
 ns.MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\media\\"
 
 function ns.Tex(name)
@@ -45,6 +45,18 @@ end
 -- the addon's, and the game then refuses to use an item with a right click (UseContainerItem). A click on the backpack
 -- closes every bag when it is open; else it opens, and with separate bags the others that are still closed after it.
 -- Another addon in charge of the bags (it replaced ToggleAllBags) opens them all with the backpack.
+-- Which bags are open is read from the windows only (IsShown, GetID). Never through the game's own bag functions, not
+-- even IsBagOpen: the first call of a session builds the game's list of bag windows, and built by addon code (2.4.1 to
+-- 2.4.4, at every login) that list made every bag opened later the addon's, with items that could not be used.
+local function bagOpen(bag)
+    local combined = rawget(_G, "ContainerFrameCombinedBags")
+    if type(combined) == "table" and combined:IsShown() and bag <= 4 then return true end
+    for i = 1, 13 do
+        local f = rawget(_G, "ContainerFrame" .. i)
+        if type(f) == "table" and f:IsShown() and f:GetID() == bag then return true end
+    end
+    return false
+end
 function ns.BagsMacro()
     local function button(name)
         local b = rawget(_G, name)
@@ -52,14 +64,13 @@ function ns.BagsMacro()
     end
     local backpack = button("MainMenuBarBackpackButton")
     if not backpack then return end
-    local isOpen = rawget(_G, "IsBagOpen")
-    if not isOpen or isOpen(0) or (issecurevariable and not issecurevariable("ToggleAllBags")) then return backpack end
+    if bagOpen(0) or (issecurevariable and not issecurevariable("ToggleAllBags")) then return backpack end
     local lines = { backpack }
     local get = C_CVar and C_CVar.GetCVar or GetCVar
     local ok, combined = pcall(get, "combinedBags")
     for bag = (ok and combined == "1") and 5 or 1, 5 do
         local click = button(bag == 5 and "CharacterReagentBag0Slot" or ("CharacterBag" .. (bag - 1) .. "Slot"))
-        if click and not isOpen(bag) then lines[#lines + 1] = click end
+        if click and not bagOpen(bag) then lines[#lines + 1] = click end
     end
     return table.concat(lines, "\n")
 end
