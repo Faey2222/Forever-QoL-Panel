@@ -74,6 +74,50 @@ function E.Catch(msg, stack, kind)
     busy = false
 end
 
+-- What an action the game blocked leaves to go by: the event only names the addon and (not always: "UNKNOWN()") the
+-- function. So the calls that led there (the event comes in the middle of them), and which of the game's own values
+-- an addon has touched: the bags' buttons, the confirmation windows and what a click in the bags reads. Only looked at.
+local TOUCHABLE = { "ToggleAllBags", "OpenAllBags", "ToggleBackpack", "ToggleBag", "ContainerFrameItemButton_OnClick",
+    "UseContainerItem", "ItemLocation", "ItemButtonUtil", "MerchantFrame", "BankFrame", "StackSplitFrame",
+    "StaticPopup_Show", "StaticPopupDialogs" }
+function E.Touched()
+    local out = {}
+    local check = rawget(_G, "issecurevariable")
+    if not check then return out end
+    local function look(label, ...)
+        local ok, secure, by = pcall(check, ...)
+        if ok and not secure and #out < 12 then out[#out + 1] = label .. " < " .. tostring(by or "?") end
+    end
+    for _, name in ipairs(TOUCHABLE) do if rawget(_G, name) ~= nil then look(name, name) end end
+    local bags = { "ContainerFrameCombinedBags" }
+    for i = 1, 6 do bags[#bags + 1] = "ContainerFrame" .. i end
+    for _, name in ipairs(bags) do
+        local bag = rawget(_G, name)
+        if type(bag) == "table" then
+            look(name .. ".Items", bag, "Items")
+            local items = rawget(bag, "Items")
+            for i, b in ipairs(type(items) == "table" and items or {}) do
+                if type(b) == "table" then look(name .. " " .. i .. ".bagID", b, "bagID") end
+            end
+        end
+    end
+    for i = 1, 4 do
+        local d = rawget(_G, "StaticPopup" .. i)
+        if type(d) == "table" then
+            for _, key in ipairs({ "which", "data", "dialogInfo" }) do look("StaticPopup" .. i .. "." .. key, d, key) end
+        end
+    end
+    return out
+end
+function E.BlockedDetails(addon)
+    local lines = { "Interface/AddOns/" .. tostring(addon or "?") .. "/" }   -- first: the source is read from it
+    local ok, touched = pcall(E.Touched)
+    if ok and #touched > 0 then lines[#lines + 1] = "touched: " .. table.concat(touched, ", ") end
+    local stack = debugstack and debugstack(2) or nil
+    if stack and stack ~= "" then lines[#lines + 1] = stack end
+    return table.concat(lines, "\n")
+end
+
 -- the game's error handler: ours first, then the one that was there (the game's own display)
 local before = geterrorhandler and geterrorhandler()
 local function handler(msg, ...)
@@ -542,7 +586,7 @@ ns.OnLogin(function()
     for _, ev in ipairs({ "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN" }) do
         pcall(ns.On, ev, function(event, addon, fn)
             E.Catch(string.format("%s: %s (%s)", event == "ADDON_ACTION_FORBIDDEN" and L.ERR_FORBIDDEN or L.ERR_BLOCKED,
-                tostring(fn or "?"), tostring(addon or "?")), "Interface/AddOns/" .. tostring(addon or "?") .. "/", "blocked")
+                tostring(fn or "?"), tostring(addon or "?")), E.BlockedDetails(addon), "blocked")
         end)
     end
     -- another addon set its own handler after ours: ours goes in front of it once everything is loaded

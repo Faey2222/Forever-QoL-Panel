@@ -3184,6 +3184,25 @@ for i = 1, #ns.Options.PAGES do
             assert(not ns.Errors.Active(), "another addon's error handler not noticed")
             geterrorhandler = keepGet
         end
+        -- a blocked action keeps the calls that led there and names what an addon touched
+        do
+            local E = ns.Errors
+            local keep = { issecurevariable, debugstack, ContainerFrame1 }
+            debugstack = function() return "[C]: in function 'UseContainerItem'" end
+            ContainerFrame1 = { Items = { { bagID = 0 } } }
+            issecurevariable = function(t, key)
+                if key == "bagID" then return false, "SomeAddon" end
+                return true
+            end
+            local text = E.BlockedDetails("ForeverQoLPanel")
+            assert(E.SourceOf(text) == "ForeverQoLPanel", "blocked action: source lost")
+            assert(text:find("ContainerFrame1 1.bagID < SomeAddon", 1, true), "blocked action: touched value missing: " .. text)
+            assert(text:find("UseContainerItem", 1, true), "blocked action: call stack missing")
+            assert(not text:find("StaticPopup", 1, true), "blocked action: secure value listed")
+            issecurevariable, debugstack = nil, nil
+            assert(E.BlockedDetails("X") == "Interface/AddOns/X/", "blocked action without the client's functions")
+            issecurevariable, debugstack, ContainerFrame1 = keep[1], keep[2], keep[3]
+        end
         -- fishing: the game's settings change while fishing and go back exactly afterwards; the catch is looted
         do
             local Fi = ns.Fishing

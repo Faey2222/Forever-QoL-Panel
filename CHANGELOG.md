@@ -1,6 +1,9 @@
-### Readycheck 2.4.2 – Hotfix: right-click and looting
+### Readycheck 2.4.3 – Better error reports
 
-#### Fixed
-- In groups, right-clicks could stop working in the lower middle of the screen (no looting, no turning the camera), a little more with every loot roll, until a /reload. An invisible frame of the game stayed there after each roll while our roll windows replaced the game's. It no longer stays, and it no longer takes clicks
+#### Improved
+- "Action forbidden" and "Action blocked" entries in the error list now also show the calls that led there, and which of the game's bag and confirmation window values an addon has changed. Until now such an entry often only said "UNKNOWN()"
+
+#### Known issue
+- Learning a recipe from the bags can show "Action forbidden: UNKNOWN()". We are still looking for the cause. If it happens to you, please send us the new report (Options > Lua errors)
 
 Ideas, wishes or bugs? Let us know on CurseForge, GitHub or at www.readycheck.org.
