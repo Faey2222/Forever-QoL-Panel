@@ -111,6 +111,8 @@ F.gear = {}
 F.gearAt = {}    -- when each was read
 F.talents = {}   -- the points per talent tree, by GUID: the spec rated for (else the group role)
 local inspectQueue, inspecting = {}, nil
+-- a unit's GUID, or nil while the game keeps it hidden (a hidden value may be neither compared nor used as a key)
+local function guidOf(unit) return UnitGUID and R.readable(UnitGUID(unit)) or nil end
 -- the group unit of a player in a roll: by the GUID the roll history gives, else by name (Forever's display names
 -- may carry a surname that the unit's name lacks, and names from the history may carry the realm)
 local function unitOf(p)
@@ -118,8 +120,9 @@ local function unitOf(p)
     local n = (GetNumGroupMembers and GetNumGroupMembers()) or 0
     local raid = IsInRaid and IsInRaid()
     for i = 1, n do units[#units + 1] = raid and ("raid" .. i) or ("party" .. i) end
-    if p.guid and UnitGUID then
-        for _, u in ipairs(units) do if UnitGUID(u) == p.guid then return u end end
+    local pg = R.readable(p.guid)
+    if pg then
+        for _, u in ipairs(units) do if guidOf(u) == pg then return u end end
     end
     local name = R.Plain(p.name)
     if not name then return end
@@ -139,7 +142,7 @@ function F.UpgradeOf(d, p)
     else
         local unit = unitOf(p)
         if not unit then ns.Debug.Set("rollNoUnit", tostring(p.name) .. " / " .. tostring(p.guid)) end
-        local guid = unit and UnitGUID and UnitGUID(unit)
+        local guid = unit and guidOf(unit)
         local gear = guid and F.gear[guid]
         if not gear then
             if unit and guid and not inspectQueue[guid] then inspectQueue[guid] = unit end
@@ -184,7 +187,7 @@ function F:InspectNext()
     local skipped = 0
     for guid, unit in pairs(inspectQueue) do
         local near = not CheckInteractDistance or CheckInteractDistance(unit, 1)
-        if UnitGUID(unit) ~= guid then
+        if guidOf(unit) ~= guid then
             inspectQueue[guid] = nil
         elseif near and CanInspect and CanInspect(unit) and NotifyInspect then
             inspectQueue[guid] = nil
@@ -200,8 +203,9 @@ function F:InspectNext()
 end
 -- a group member put something on (or took it off): their gear and talents are read again on the next inspect
 function F:Forget(unit)
-    if type(unit) ~= "string" or unit == "player" or not UnitGUID then return end
-    local guid = UnitGUID(unit)
+    unit = R.readable(unit)
+    if type(unit) ~= "string" or unit == "player" then return end
+    local guid = guidOf(unit)
     if not guid or not F.gear[guid] then return end
     -- the game may report the change right after an inspect: those few seconds are no change
     if (F.gearAt[guid] or 0) > GetTime() - 3 then return end
@@ -214,7 +218,8 @@ function F.KnownGear()
     return n
 end
 function F:InspectReady(guid)
-    if not inspecting or inspecting.guid ~= guid then return end
+    guid = R.readable(guid)
+    if not guid or not inspecting or inspecting.guid ~= guid then return end
     -- an item the game has not sent in full yet has an ID but no link: kept by its ID, the player asked again later
     local gear, partial = {}, false
     for slot = 1, 18 do

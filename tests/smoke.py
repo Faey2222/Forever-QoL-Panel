@@ -3320,6 +3320,25 @@ for i = 1, #ns.Options.PAGES do
             F.gear.G1, F.talents.G1 = { [5] = "x" }, { 1, 0, 0 }
             F:Forget("party1")
             assert(F.gear.G1 == nil and F.talents.G1 == nil, "gear kept after a member changed it")
+            -- the game may keep a unit's GUID hidden: never compared, never used as a key (2.4.3 threw here)
+            do
+                local S = setmetatable({}, { __eq = function() error("hidden GUID compared") end })
+                MOCK_secret[S] = true
+                local plainGUID = UnitGUID
+                UnitGUID = function() return S end
+                setmetatable(F.gear, { __index = function(_, k) assert(k ~= nil and not MOCK_secret[k], "hidden GUID as a key") end })
+                F.gear.G2 = { [5] = "y" }
+                F:Forget("target"); F:Forget("party1"); F:Forget(S)
+                F:InspectReady(S)
+                now = now + 10
+                F:InspectNext()
+                assert(F.gear.G2, "gear forgotten for a hidden GUID")
+                assert(F.UpgradeOf({ link = d.link }, { name = "Mira-Realm", class = "MAGE" }) == nil, "rated with a hidden GUID")
+                setmetatable(F.gear, nil)
+                F.gear.G2 = nil
+                UnitGUID = plainGUID
+                MOCK_secret[S] = nil
+            end
             UnitName, UnitGUID, GetNumGroupMembers, CanInspect, NotifyInspect, GetTime, UnitClass = unpack(keep)
             ForeverQoLPanelDB.rolls.upgrades = false
             now = 100

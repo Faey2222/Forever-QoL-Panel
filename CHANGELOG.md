@@ -1,7 +1,7 @@
-### Readycheck 2.4.3 – Better error reports
+### Readycheck 2.4.4 – Fix for the roll window
 
-#### Improved
-- "Action forbidden" and "Action blocked" entries in the error list now also show the calls that led there, and which of the game's bag and confirmation window values an addon has changed. Until now such an entry often only said "UNKNOWN()"
+#### Fixed
+- Lua error in the roll window ("attempted to index a table that cannot be indexed with secret keys", RollFrames.lua:205) when a player's gear changed while the game kept that player's ID hidden. While an ID is hidden, that player simply shows no upgrade percentage
 
 #### Known issue
 - Learning a recipe from the bags can show "Action forbidden: UNKNOWN()". We are still looking for the cause. If it happens to you, please send us the new report (Options > Lua errors)
