@@ -5,7 +5,7 @@ ns.title = "Readycheck"                              -- short, in chat lines and
 ns.fullTitle = "Readycheck – Quality of Life Tools"
 ns.subtitle = "Quality of Life Tools"   -- formerly "Forever QoL Panel" (folder and saved data keep that name)
 ns.WEBSITE = "www.readycheck.org"
-ns.VERSION = "2.4.5"   -- the setup wizard shows the pages of features newer than the last version seen
+ns.VERSION = "2.5.0"   -- the setup wizard shows the pages of features newer than the last version seen
 ns.MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\media\\"
 
 function ns.Tex(name)
@@ -530,6 +530,7 @@ end
 function ns.ResetSession(s)
     s.startMoney, s.income, s.spent = GetMoney(), 0, 0
     s.xp, s.levelXP, s.levelStart = 0, 0, time()
+    s.began = s.levelStart   -- levelStart moves on with every level, this one stays
 end
 
 function ns.Session()

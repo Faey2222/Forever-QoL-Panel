@@ -291,6 +291,7 @@ local PAGES = {
     { id = "togitems", icon = "Interface\\Icons\\INV_Misc_Bag_10", since = "2.0.0", title = "WZ_TOGITEMS", text = "WZ_TOGITEMS_TEXT", controls = {
         { "check", "OPT_TOG_ITEMS", function() return ns.db.together end, "questItems" },
     } },
+    { id = "sessiontime", icon = "Interface\\Icons\\INV_Misc_PocketWatch_01", since = "2.5.0", title = "WZ_SESSIONTIME", text = "WZ_SESSIONTIME_TEXT", controls = {} },
     { id = "petlevel", icon = "Interface\\Icons\\Ability_Hunter_BeastTaming", since = "2.4.0", title = "OPT_PET_LEVEL", text = "WZ_PETLEVEL_TEXT", controls = {
         { "choice", "OPT_PET_LEVEL", panel, "petLevel", { { "beside", "PET_LEVEL_BESIDE" }, { "on", "XPTEXT_ON" }, { "off", "PET_LEVEL_OFF" } }, class = "HUNTER" },
     } },

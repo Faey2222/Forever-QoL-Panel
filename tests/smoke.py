@@ -3253,17 +3253,17 @@ for i = 1, #ns.Options.PAGES do
             assert(looted == 2, "fishing: catch not looted")
             GetCVar, SetCVar, GetBindingKey, InCombatLockdown, IsFishingLoot, GetNumLootItems, LootSlot, GetCVarBool = unpack(keep)
         end
-        ns.Wizard:OpenNews(); assert(ns.Wizard.pages[2].id == "petlevel", "news: the pet's level")
+        ns.Wizard:OpenNews(); assert(ns.Wizard.pages[2].id == "sessiontime", "news: the session's time")
         ns.Wizard:Jump(2)
         ForeverQoLPanelDB.wizard = "2.2.0"; ns.Wizard:Open(false)
-        assert(#ns.Wizard.pages == 5 and ns.Wizard.pages[3].id == "movelist" and ns.Wizard.pages[4].id == "rollpct" and ns.Wizard.pages[5].id == "npcast", "news pages: " .. #ns.Wizard.pages)
+        assert(#ns.Wizard.pages == 6 and ns.Wizard.pages[2].id == "sessiontime" and ns.Wizard.pages[3].id == "petlevel" and ns.Wizard.pages[4].id == "movelist" and ns.Wizard.pages[5].id == "rollpct" and ns.Wizard.pages[6].id == "npcast", "news pages: " .. #ns.Wizard.pages)
         -- a news page whose feature has a preview shows it beside the window; one without hides it
         do
             local Wz = ns.Wizard
-            Wz:Jump(4); assert(Wz.pages[4].id == "rollpct")
+            Wz:Jump(5); assert(Wz.pages[5].id == "rollpct")
             local pp = Wz.frame.previewPanel
             assert(pp and pp:IsShown() and pp.specs[1].type == "rollpreview", "news: no preview beside the rolls page")
-            Wz:Jump(3)
+            Wz:Jump(4)
             assert(not pp:IsShown(), "news: a preview beside the Edit Mode page")
             Wz:Jump(1)
         end
@@ -3600,6 +3600,48 @@ for i = 1, #ns.Options.PAGES do
     for key in lua.eval("function(ns) local t = {} for k in pairs(ns.Elements.defs) do t[#t+1] = k end return t end")(ns).values():
         lua.eval("function(ns, k) local d = ns.Elements.defs[k]; d.text(); if d.tip then d.tip(GameTooltip) end end")(ns, key)
     ns.XP.ShowTooltip(ns.XP)
+    lua.eval("""function(ns)
+    -- the XP tooltip: when the session began and how long it has lasted
+    do
+        local s, tt, realDouble = ns.Session(), GameTooltip, GameTooltip.AddDoubleLine
+        local realBegan, realLevelStart, realLevelXP, realMax = s.began, s.levelStart, s.levelXP, GetMaxPlayerLevel
+        local function tip()
+            local got = {}
+            tt.AddDoubleLine = function(_, a, b) got[a] = b end
+            ns.XP:ShowTooltip()
+            tt.AddDoubleLine = realDouble
+            return got[ns.L.SESSION_BEGAN], got[ns.L.SESSION_LASTED]
+        end
+        assert(s.began, "a session knows its beginning")
+        s.began = time() - 3 * 86400 - 3900
+        local b, l = tip()
+        assert(b == date("%d.%m. %H:%M", s.began) and l == string.format(ns.L.DURATION_HM, 73, 5), "session time: " .. tostring(b) .. " / " .. tostring(l))
+        s.began = time()
+        b, l = tip()
+        assert(b == date("%H:%M", s.began) and l == string.format(ns.L.DURATION_M, 1), "session just begun: " .. tostring(b) .. " / " .. tostring(l))
+        MOCK_fire("PLAYER_LEVEL_UP")
+        s.began = time() - 7200
+        MOCK_fire("PLAYER_LEVEL_UP")
+        MOCK_fire("PLAYER_ENTERING_WORLD", false, true)
+        assert(time() - s.began >= 7200, "a level up or /reload began a new session")
+        -- XP per hour counts the whole session: a level up must not empty it (it did up to 2.4.5)
+        local realXP = s.xp
+        s.xp, s.began = 5000, time() - 7200
+        MOCK_fire("PLAYER_LEVEL_UP")
+        local ph = ns.XP.PerHour()
+        assert(ph and math.abs(ph - 2500) < 5 and ns.XP.TimeToLevel(), "XP per hour after a level up: " .. tostring(ph))
+        s.began, s.levelXP, s.levelStart = nil, 1000, time() - 3600
+        ph = ns.XP.PerHour()
+        assert(ph and math.abs(ph - 1000) < 5, "XP per hour of a session from an older version: " .. tostring(ph))
+        s.xp, s.began = realXP, time()
+        GetMaxPlayerLevel = function() return 1 end
+        assert(tip(), "session time at the maximum level")
+        GetMaxPlayerLevel = realMax
+        s.began = nil
+        assert(tip() == nil, "a session from an older version has no beginning")
+        s.began, s.levelStart, s.levelXP = realBegan, realLevelStart, realLevelXP
+    end
+    end""")(ns)
     ns.XP.Describe(ns.XP)
     errors = lua.eval("function() return #ForeverQoLPanelDB.debug.errors end")()
     assert errors == 0, lua.eval("function() return ForeverQoLPanelDB.debug.errors[1] end")()

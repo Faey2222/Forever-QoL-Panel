@@ -1,8 +1,9 @@
-### Readycheck 2.4.5 – Fix for using items from the bags
+### Readycheck 2.5.0 – Session time in the XP tooltip
+
+#### New
+- The tooltip of the XP bar now also shows when this session began and how long it has lasted. A session begins when you log in with a character; reloading the interface does not start a new one
 
 #### Fixed
-- Items in the bags (quest items, recipes and others) could refuse to be used with a right click, sometimes with "Action forbidden: UNKNOWN()" or "UseContainerItem()". Since 2.4.1 the addon asked the game at login which bags are open, and that alone could make the game treat the bags as the addon's. It no longer calls any of the game's bag functions
-
-If items still cannot be used with this version, please send us the report (Options > Lua errors).
+- XP per hour and the time to the next level started from zero after every level up. They now count the whole session
 
 Ideas, wishes or bugs? Let us know on CurseForge, GitHub or at www.readycheck.org.

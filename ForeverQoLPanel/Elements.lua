@@ -906,7 +906,7 @@ def("xph", {
     end,
     tip = function(tt)
         header(tt, L.ITEM_xph)
-        line(tt, L.MEASURED_SINCE, L.SINCE_LEVEL)
+        line(tt, L.MEASURED_SINCE, L.SINCE_LOGIN)
         line(tt, L.XP_SESSION, num(ns.XP.SessionXP()))
         line(tt, L.TIME_TO_NEXT, ns.XP.Duration(ns.XP.TimeToLevel()))
     end,

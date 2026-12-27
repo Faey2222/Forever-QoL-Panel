@@ -97,12 +97,15 @@ local function trackXP()
     return gained
 end
 
--- XP per hour since the last level up (or since login): the base for the time to the next level.
+-- XP per hour of the whole session: the base for the time to the next level. A level up does not start it anew (up to
+-- 2.4.5 it did: nothing to show right after every level). A session kept from before 2.5.0 has no beginning: since its last level.
 function XP.PerHour()
     local s = ns.Session()
-    local elapsed = time() - s.levelStart
-    if elapsed < 60 or s.levelXP <= 0 then return nil end
-    return s.levelXP / elapsed * 3600
+    local xp, since = s.xp, s.began
+    if not since then xp, since = s.levelXP, s.levelStart end
+    local elapsed = time() - since
+    if elapsed < 60 or xp <= 0 then return nil end
+    return xp / elapsed * 3600
 end
 
 function XP.TimeToLevel()
@@ -695,6 +698,16 @@ function XP:Draw()
     end
 end
 
+-- When the session began and how long it has lasted. A session kept from before 2.5.0 has no beginning: no lines.
+local function sessionTime(tt)
+    local L, began = ns.L, ns.Session().began
+    if not began then return end
+    local now = time()
+    local sameDay = date("%Y%m%d", began) == date("%Y%m%d", now)
+    tt:AddDoubleLine(L.SESSION_BEGAN, date(sameDay and "%H:%M" or "%d.%m. %H:%M", began), 1, 0.82, 0, 1, 1, 1)
+    tt:AddDoubleLine(L.SESSION_LASTED, XP.Duration(max(1, now - began)), 1, 0.82, 0, 1, 1, 1)
+end
+
 -- owner: the frame the tooltip belongs to (the minimap ring), the bar itself by default
 function XP:ShowTooltip(owner)
     local L = ns.L
@@ -705,6 +718,7 @@ function XP:ShowTooltip(owner)
     tt:AddLine(fmt(L.LEVEL_N, level), 1, 1, 1)
     if atMaxLevel() then
         tt:AddLine(L.MAX_LEVEL, 0.82, 0.82, 0.82)
+        sessionTime(tt)
         tt:Show()
         return
     end
@@ -714,6 +728,7 @@ function XP:ShowTooltip(owner)
     if rest > 0 then tt:AddDoubleLine(L.RESTED, "+" .. num(rest), 0.35, 0.5, 1, 0.35, 0.5, 1) end
     tt:AddLine(" ")
     local perHour = XP.PerHour()
+    sessionTime(tt)
     tt:AddDoubleLine(L.XP_SESSION, num(ns.Session().xp), 1, 0.82, 0, 1, 1, 1)
     tt:AddDoubleLine(L.XP_PER_HOUR, perHour and num(perHour) or "-", 1, 0.82, 0, 1, 1, 1)
     tt:AddDoubleLine(fmt(L.TIME_TO_LEVEL, level + 1), XP.Duration(XP.TimeToLevel()), 1, 0.82, 0, 1, 1, 1)
