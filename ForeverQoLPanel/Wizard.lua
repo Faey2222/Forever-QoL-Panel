@@ -110,12 +110,6 @@ local PAGES = {
     { id = "beasts", icon = "Interface\\Icons\\Ability_Hunter_BeastTaming", since = "1.3.0", title = "WZ_BEASTS", text = "WZ_BEASTS_TEXT", controls = {
         { "check", "OPT_TT_BEASTS", tt, "beasts", class = "HUNTER" },
     } },
-    { id = "lootopt", icon = "Interface\\Icons\\INV_Misc_Bag_10_Blue", since = "1.4.0", title = "SEC_LOOTOPT", text = "WZ_LOOTOPT_TEXT", controls = {
-        { "check", "SEC_LOOTOPT", lo, "enabled" },
-        { "check", "OPT_LO_TOOLTIP", lo, "tooltip" },
-        { "check", "OPT_LO_UPGRADE", lo, "upgrade" },
-        { "check", "OPT_LO_FULL", lo, "bagsFull" },
-    } },
     { id = "sparkle", icon = "Interface\\Icons\\INV_Enchant_ShardBrilliantSmall", since = "1.4.0", title = "OPT_GP_SPARKLE", text = "WZ_SPARKLE_TEXT", controls = {
         { "check", "OPT_GP_SPARKLE", gp, "lootSparkle" },
     } },
@@ -247,9 +241,6 @@ local PAGES = {
         { "check", "OPT_TOG_TURNIN", function() return ns.db.together end, "turnInWatch" },
         { "check", "OPT_TOG_SOUNDTURNIN", function() return ns.db.together end, "soundTurnIn" },
     } },
-    { id = "lootclass", icon = "Interface\\Icons\\INV_Misc_Bag_10_Blue", since = "1.8.0", title = "SEC_LOOTOPT", text = "WZ_LOOTCLASS_TEXT", controls = {
-        { "check", "OPT_LO_UPGRADE", lo, "upgrade" },
-    } },
     { id = "warnbag", icon = 133662, since = "1.8.7", title = "WZ_WARNBAG", text = "WZ_WARNBAG_TEXT", controls = {
         { "check", "OPT_WARN_BAG", wn, "bag" },
         { "slider", "OPT_WARN_BAG_AT", wn, "bagWarnAt", min = 5, max = 30, step = 1, suffix = " min" },
@@ -291,15 +282,17 @@ local PAGES = {
     { id = "togitems", icon = "Interface\\Icons\\INV_Misc_Bag_10", since = "2.0.0", title = "WZ_TOGITEMS", text = "WZ_TOGITEMS_TEXT", controls = {
         { "check", "OPT_TOG_ITEMS", function() return ns.db.together end, "questItems" },
     } },
+    { id = "lootgone", icon = "Interface\\Icons\\INV_Misc_Bag_10_Blue", since = "2.6.0", title = "SEC_LOOTOPT", text = "WZ_LOOTOPT_TEXT", controls = {
+        { "check", "OPT_LO_FULL", lo, "bagsFull" },
+        { "check", "OPT_LI_ON", lo, "skipOn", onChange = function() ns.LootIgnore:SyncAuto(); ns.LootIgnore:BagButtons() end },
+        { "button", "WZ_LO_OPEN", buttons = { { "WZ_LO_OPEN", function() ns.Wizard:Finish(); ns.Options:OpenPage("SEC_LOOTOPT") end } } },
+    } },
     { id = "sessiontime", icon = "Interface\\Icons\\INV_Misc_PocketWatch_01", since = "2.5.0", title = "WZ_SESSIONTIME", text = "WZ_SESSIONTIME_TEXT", controls = {} },
     { id = "petlevel", icon = "Interface\\Icons\\Ability_Hunter_BeastTaming", since = "2.4.0", title = "OPT_PET_LEVEL", text = "WZ_PETLEVEL_TEXT", controls = {
         { "choice", "OPT_PET_LEVEL", panel, "petLevel", { { "beside", "PET_LEVEL_BESIDE" }, { "on", "XPTEXT_ON" }, { "off", "PET_LEVEL_OFF" } }, class = "HUNTER" },
     } },
     { id = "movelist", icon = "Interface\\Icons\\INV_Misc_Wrench_01", since = "2.3.0", title = "WZ_MOVELIST", text = "WZ_MOVELIST_TEXT", controls = {
         { "button", "OPT_MOVE", buttons = { { "OPT_WARN_MOVE_BTN", ns.Mover.OpenEdit } } },
-    } },
-    { id = "rollpct", icon = "Interface\\Buttons\\UI-GroupLoot-Dice-Up", since = "2.3.0", title = "WZ_ROLLPCT", text = "WZ_ROLLPCT_TEXT", controls = {
-        { "check", "OPT_ROLLS_UPGRADES", function() return ns.db.rolls end, "upgrades" },
     } },
     { id = "npcast", icon = "Interface\\Icons\\Ability_Rogue_Eviscerate", since = "2.3.0", title = "WZ_NPCAST", text = "WZ_NPCAST_TEXT", controls = {
         { "button", "WZ_NP_OPEN", buttons = { { "WZ_NP_OPEN", function() ns.Wizard:Finish(); ns.Options:OpenPage("SEC_NAMEPLATES", 2) end } } },
@@ -308,7 +301,6 @@ local PAGES = {
         { "choice", "OPT_ROLLS_PICKED", function() return ns.db.rolls end, "picked", { { "keep", "ROLLS_PICKED_KEEP" }, { "shrink", "ROLLS_PICKED_SHRINK" }, { "hide", "ROLLS_PICKED_HIDE" } } },
         { "choice", "OPT_ROLLS_LOOK", function() return ns.db.rolls end, "look", { { "modern", "ROLLS_LOOK_MODERN" }, { "classic", "ROLLS_LOOK_CLASSIC" } } },
         { "choice", "OPT_ROLLS_DETAILS", function() return ns.db.rolls end, "details", { { "hover", "ROLLS_DETAILS_HOVER" }, { "click", "ROLLS_DETAILS_CLICK" }, { "always", "ROLLS_DETAILS_ALWAYS" } } },
-        { "check", "OPT_ROLLS_UPGRADES", function() return ns.db.rolls end, "upgrades" },
         { "check", "OPT_ROLLS_AH", function() return ns.db.rolls end, "ah" },
         { "check", "OPT_ROLLS_FUN", function() return ns.db.rolls end, "fun" },
         { "check", "OPT_ROLLS_SPAM", function() return ns.db.rolls end, "hideSpam" },
@@ -338,10 +330,6 @@ local PAGES = {
         { "check", "SEC_EMOTES", function() return ns.db.emotes end, "enabled" },
         { "button", "OPT_EM_TRY", buttons = { { "OPT_EM_TRY_BTN", function() ns.EmoteWheel:Open(false) end } } },
         { "button", "WZ_EM_OPEN", buttons = { { "WZ_EM_OPEN", function() ns.Wizard:Finish(); ns.Options:OpenPage("SEC_EMOTES") end } } },
-    } },
-    { id = "lodual", icon = "Interface\\Icons\\INV_Misc_Bag_10_Blue", since = "2.2.0", title = "OPT_LO_DUAL", text = "WZ_LODUAL_TEXT", controls = {
-        { "check", "OPT_LO_DUAL", lo, "dual" },
-        { "button", "WZ_LO_OPEN", buttons = { { "WZ_LO_OPEN", function() ns.Wizard:Finish(); ns.Options:OpenPage("SEC_LOOTOPT", 2) end } } },
     } },
     { id = "npcombo", icon = "Interface\\Icons\\Ability_Rogue_Eviscerate", since = "2.2.0", title = "SEC_NP_COMBO", text = "WZ_NPCOMBO_TEXT", controls = {
         { "check", "OPT_NP_COMBO", np, "combo", class = { ROGUE = true, DRUID = true } },
@@ -437,7 +425,7 @@ local SETUP = {
         { "check", "OPT_GP_REPAIR", gp, "repair" },
         { "check", "OPT_GP_FASTLOOT", gp, "fastLoot" },
         { "check", "SEC_LOOTOPT", lo, "enabled" },
-        { "check", "OPT_LO_UPGRADE", lo, "upgrade" },
+        { "check", "OPT_LO_FULL", lo, "bagsFull" },
         { "check", "OPT_TT_SELL", tt, "sellValue" },
     } },
     { id = "s_combat", icon = "Interface\\Icons\\Spell_Shaman_MaelstromWeapon", title = "WZ_S_COMBAT", text = "WZ_S_COMBAT_TEXT",
@@ -474,7 +462,7 @@ local PRESET = {
     { "gameplay", "questAccept", false, true }, { "gameplay", "questTurnIn", false, true }, { "gameplay", "gossip", false, true },
     { "gameplay", "fastLoot", false, true }, { "gameplay", "lootSparkle", false, true }, { "gameplay", "lootText", false, true },
     { "panel", "xpText", false, true }, { "panel", "questPreview", false, true }, { "panel", "repBar", false, true },
-    { "lootopt", "enabled", false, true }, { "lootopt", "upgrade", false, true },
+    { "lootopt", "enabled", false, true }, { "lootopt", "bagsFull", false, true },
     { "procs", "enabled", false, true }, { "procs", "sound", false, true },
     { "buttons", "range", false, true }, { "buttons", "cd", false, true },
     { "nameplates", "progress", false, true },
@@ -626,7 +614,7 @@ end
 
 -- The preview beside the window for a page whose feature has one (as in the options): page id -> preview
 Wz.PREVIEWS = {
-    rolls = { type = "rollpreview" }, rollpct = { type = "rollpreview" }, npcast = { type = "nppreview" }, emotes = { type = "emotepreview" }, druidmana = { type = "manapreview" },
+    rolls = { type = "rollpreview" }, npcast = { type = "nppreview" }, emotes = { type = "emotepreview" }, druidmana = { type = "manapreview" },
     npcombo = { type = "nppreview" }, npthreat = { type = "nppreview" }, nameplates = { type = "nppreview" },
     warnings = { type = "warnpreview" }, warnlook = { type = "warnpreview" }, warnbag = { type = "warnpreview" },
     warngammo = { type = "warnpreview" }, ammo = { type = "warnpreview" }, warnsounds = { type = "warnpreview" },

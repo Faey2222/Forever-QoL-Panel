@@ -1264,30 +1264,6 @@ function UI.Skin(f, skin)
     put(s.c.bottom, f, CW, H - CH, len, CH)
 end
 
--- A small window with an empty text field; onAccept(text) when confirmed
-function UI.AskText(title, onAccept)
-    if not StaticPopupDialogs then return end
-    StaticPopupDialogs.FQP_ASK_TEXT = {
-        text = "%s", button1 = OKAY or "OK", button2 = CANCEL or "Cancel", hasEditBox = true, editBoxWidth = 360,
-        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
-        OnShow = function(self)
-            local box = (self.GetEditBox and self:GetEditBox()) or rawget(self, "editBox") or rawget(self, "EditBox")
-            if box then box:SetText(""); box:SetFocus() end
-        end,
-        OnAccept = function(self)
-            local box = (self.GetEditBox and self:GetEditBox()) or rawget(self, "editBox") or rawget(self, "EditBox")
-            onAccept(box and box:GetText() or "")
-        end,
-        EditBoxOnEnterPressed = function(box)
-            local parent = box:GetParent()
-            onAccept(box:GetText() or "")
-            parent:Hide()
-        end,
-        EditBoxOnEscapePressed = function(box) box:GetParent():Hide() end,
-    }
-    StaticPopup_Show("FQP_ASK_TEXT", title)
-end
-
 -- A small window with a link in a text field, selected, to copy with Ctrl+C (the game cannot open web pages).
 function UI.CopyLink(title, url)
     if not StaticPopupDialogs then return end

@@ -42,7 +42,6 @@ GroupXP.lua
 Tooltip.lua
 BeastData.lua
 Beasts.lua
-WeightData.lua
 LootOpt.lua
 Rolls.lua
 RollFrames.lua

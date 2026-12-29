@@ -5,7 +5,7 @@ ns.title = "Readycheck"                              -- short, in chat lines and
 ns.fullTitle = "Readycheck – Quality of Life Tools"
 ns.subtitle = "Quality of Life Tools"   -- formerly "Forever QoL Panel" (folder and saved data keep that name)
 ns.WEBSITE = "www.readycheck.org"
-ns.VERSION = "2.5.1"   -- the setup wizard shows the pages of features newer than the last version seen
+ns.VERSION = "2.6.0"   -- the setup wizard shows the pages of features newer than the last version seen
 ns.MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\media\\"
 
 function ns.Tex(name)
@@ -397,11 +397,8 @@ ns.defaults = {
     buttons = { range = true, colors = { range = { 1, 0.15, 0.15 }, mana = { 0.35, 0.5, 1 }, unusable = { 0.4, 0.4, 0.4 } },
         cd = true, cdSize = 16, cdOutline = "OUTLINE", cdShadow = true, cdMin = 2, cdShort = 5, cdDecimals = false,
         cdColors = { long = { 0.8, 0.8, 0.8 }, mid = { 1, 1, 1 }, short = { 1, 0.3, 0.3 } } },
-    -- loot optimizer (LootOpt.lua): weights / caps = own values per class (and talent tree), ignore = never offered
-    -- to delete, ignoreUpgrade = never offered to put on
-    lootopt = { enabled = true, tooltip = true, upgrade = true, bagsFull = true, threshold = 3, spec = "auto",
-        dual = false, dualA = "auto", dualB = "auto",
-        weights = {}, caps = {}, ignore = {}, ignoreUpgrade = {},
+    -- bags and loot (LootOpt.lua): the window for full bags; ignore = never offered to delete
+    lootopt = { enabled = true, bagsFull = true, ignore = {},
         -- ignored loot (LootIgnore.lua): skip = { [key] = { id, name } }, skipMode "leave" / "delete"
         skip = {}, skipOn = true, skipMode = "leave", skipBagButton = true },
     gameplay = { enabled = true, questAccept = true, questTurnIn = true, gossip = true, rewardValue = true, sellGrey = true,
@@ -444,7 +441,7 @@ ns.defaults = {
         announceMine = true, announceGroup = true, announcePick = true, announceHide = true },   -- done quests said in the group chat   -- autoAccept: quests shared through the addon are accepted   -- Blizzard's quest tracker folds up while most of the group uses the addon   -- xpPos when the XP window is moved
     -- loot rolls (Rolls.lua, RollFrames.lua, RollBook.lua): run = this dungeon's or raid's wins and log
     rolls = { enabled = true, look = "modern", spot = "loot", scale = 1, listScale = 1, picked = "shrink", linger = 10,
-        details = "hover", opens = "below", spec = true, ah = false, boe = true, upgrades = true, fun = true, rightMin = true,
+        details = "hover", opens = "below", spec = true, ah = false, boe = true, fun = true, rightMin = true,
         combatWait = false, hideSpam = false, wins = true, share = true },
     -- enemy radar (Radar.lua): sounds, the stealth warning, the list below the element; stealthPos when moved
     radar = { enabled = true, sound = "fsEnemy", stealthSound = "fsAlarm", stealthWarning = true, stealthTime = 6,
@@ -643,13 +640,20 @@ ns.On("ADDON_LOADED", function(_, name)
     if db.version < 4 and db.panel and db.panel.items then db.panel.items.ammo = true end
     -- 6 (2.0.0): proc pictures are drawn over the scene now (no longer added to it): the default opacity 0.8
     if db.version < 6 and db.procs and (db.procs.alpha == 0.85 or db.procs.alpha == 0.6) then db.procs.alpha = 0.8 end
-    -- 7 (2.3.0): upgrade % in the roll list on once for everyone. Combo points still at the old default height (0) move
-    -- below the enemy's cast bar
+    -- 7 (2.3.0): combo points still at the old default height (0) move below the enemy's cast bar
     if db.version < 7 then
-        if db.rolls then db.rolls.upgrades = true end
         if db.nameplates and db.nameplates.comboY == 0 then db.nameplates.comboY = nil end
     end
-    db.version = 7
+    -- 8 (2.6.0): the gear comparison is gone, and its settings with it
+    if db.version < 8 then
+        if db.lootopt then
+            for _, k in ipairs({ "tooltip", "upgrade", "threshold", "spec", "dual", "dualA", "dualB", "weights", "caps", "ignoreUpgrade" }) do
+                db.lootopt[k] = nil
+            end
+        end
+        if db.rolls then db.rolls.upgrades = nil end
+    end
+    db.version = 8
     -- elements added in a later version join the saved order next to their default neighbour
     local order, defaults = db.panel.order, ns.defaults.panel.order
     for i, key in ipairs(defaults) do

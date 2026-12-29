@@ -36,42 +36,6 @@ local function color(label, tip, tbl, key, needs)
         get = function() return tbl()[key] end, set = function(v) tbl()[key] = v end }
 end
 
--- the loot optimizer's weights for your class and the profile it rates for: one slider per stat that counts
-local RANGE = { CritRating = 30, HitRating = 30, HasteRating = 30, ExpertiseRating = 30, DodgeRating = 30, ParryRating = 30,
-    BlockRating = 15, MeleeDps = 25, RangedDps = 25, Mp5 = 6 }
-local function weightSpecs()
-    local LO = ns.LootOpt
-    local cls = select(2, UnitClass("player"))
-    local profile = LO.Profile(cls)
-    local w, base = LO.Weights(cls, profile)
-    local list = {}
-    for _, key in ipairs(LO.ORDER) do
-        if (base[key] or 0) > 0 or (w[key] or 0) > 0 then
-            local top = math.max(RANGE[key] or 2, math.ceil((base[key] or 0) * 2 * 10) / 10)
-            list[#list + 1] = { type = "slider", label = LO.StatName(key), min = 0, max = top,
-                step = top <= 0.2 and 0.005 or (top <= 3 and 0.01 or 0.1), needs = { "lootopt" },
-                get = function() return LO.Weights(cls, profile)[key] or 0 end,
-                set = function(v)
-                    local d = ns.db.lootopt
-                    d.weights[cls] = d.weights[cls] or {}
-                    d.weights[cls][profile] = type(d.weights[cls][profile]) == "table" and d.weights[cls][profile] or {}
-                    d.weights[cls][profile][key] = v
-                end }
-        end
-    end
-    if (w.HitRating or 0) > 0 then
-        list[#list + 1] = { type = "slider", label = L.LO_CAP:format(LO.StatName("HitRating")), tip = L.LO_CAP_TIP,
-            min = 0, max = 20, step = 0.5, suffix = " %", needs = { "lootopt" },
-            get = function() return LO.Caps(cls, profile).HitRating end,
-            set = function(v)
-                local d = ns.db.lootopt
-                d.caps[cls] = type(d.caps[cls]) == "table" and d.caps[cls] or {}
-                d.caps[cls][profile] = v
-            end }
-    end
-    return list
-end
-
 -- value accessors for a spec
 local function bind(s, tbl, key, onChange)
     s.tbl, s.key = tbl, key   -- to tell a setting the newest version brought (marked as new)
@@ -275,7 +239,7 @@ function O.MapStylePicker(needs)
         needs = needs, indent = true }, together, "mapStyle", function() if QM.UpdateMap then QM:UpdateMap() end end)
 end
 
--- Ignored loot (LootIgnore.lua): a tab of the loot optimizer. Add by name / id, or shift-click in the bags while it
+-- Ignored loot (LootIgnore.lua): a tab of the page for bags and loot. Add by name / id, or shift-click in the bags while it
 -- is shown; what happens with such loot; the list with a button to take each out again.
 function O.SkipSpecs()
     local LI = ns.LootIgnore
@@ -890,61 +854,13 @@ local PAGES = {
     end },
     { group = "NAV_AUTOMATION", icon = "Interface\\Icons\\INV_Misc_Bag_10_Blue", title = "SEC_LOOTOPT", tabsByHeader = true,
         master = { lootopt, "enabled", tip = "OPT_LOOTOPT_TIP" },
-        -- the opening of the upgrade window: only in the development copy, from the header
-        action = function()
-            if ns.name ~= "ForeverQoLPanel_Dev" then return nil end
-            return { L.OPT_RADAR_TEST, function() ns.LootOpt:TestUpgrade() end, L.OPT_LO_TEST_TIP }
-        end, build = function()
+        build = function()
         local O2 = { "lootopt" }
-        local specs = { { "auto", L.LO_SPEC_AUTO } }
-        for _, p in ipairs(ns.LootOpt.Profiles()) do specs[#specs + 1] = { p.key, p.label } end
         local list = {
-            header(L.LO_SEC_SHOW),
-            check(L.OPT_LO_TOOLTIP, L.OPT_LO_TOOLTIP_TIP, lootopt, "tooltip", O2),
-            check(L.OPT_LO_UPGRADE, L.OPT_LO_UPGRADE_TIP, lootopt, "upgrade", O2),
-            slider(L.OPT_LO_THRESHOLD, L.OPT_LO_THRESHOLD_TIP, "threshold", 1, 25, 1, " %", O2, lootopt, true),
-            buttons(L.LO_IGNORED_UP, L.LO_IGNORED_UP_TIP, { { L.LO_RESET, function() ns.LootOpt:ResetIgnored("upgrade") end } }, O2),
+            header(L.LO_FULL_TITLE),
             check(L.OPT_LO_FULL, L.OPT_LO_FULL_TIP, lootopt, "bagsFull", O2),
-            buttons(L.LO_IGNORED_FULL, L.LO_IGNORED_FULL_TIP, { { L.LO_RESET, function() ns.LootOpt:ResetIgnored("full") end } }, O2),
-            header(L.LO_SEC_RATING),
-            choice(L.OPT_LO_SPEC, L.OPT_LO_SPEC_TIP, lootopt, "spec", specs, O2),
-            -- dual spec: each piece rated for two specs, both percentages shown
-            bind({ type = "check", label = L.OPT_LO_DUAL, tip = L.OPT_LO_DUAL_TIP, needs = O2 }, lootopt, "dual", function() O:Render(true) end),
-            { type = "text", label = L.LO_WEIGHTS_TIP },
+            buttons(L.LO_IGNORED_FULL, L.LO_IGNORED_FULL_TIP, { { L.LO_RESET, function() ns.LootOpt:ResetIgnored() end } }, O2),
         }
-        if ns.db.lootopt.dual then
-            local function dualList(auto)
-                local t = { { "auto", auto } }
-                for _, p in ipairs(ns.LootOpt.Profiles()) do t[#t + 1] = { p.key, p.label } end
-                return t
-            end
-            table.insert(list, #list, choice(L.OPT_LO_DUAL_A, L.OPT_LO_DUAL_PICK_TIP, lootopt, "dualA", dualList(L.LO_DUAL_AUTO_A), O2, nil, true))
-            table.insert(list, #list, choice(L.OPT_LO_DUAL_B, L.OPT_LO_DUAL_PICK_TIP, lootopt, "dualB", dualList(L.LO_DUAL_AUTO_B), O2, nil, true))
-        end
-        for _, s in ipairs(weightSpecs()) do list[#list + 1] = s end
-        list[#list + 1] = buttons(L.LO_SHARE, L.LO_SHARE_TIP, {
-            { L.LO_EXPORT, function()
-                local LO = ns.LootOpt
-                ns.UI.CopyLink(L.LO_EXPORT_TITLE:format(UnitClass("player") or "?", LO.ProfileLabel(LO.Profile())), LO.Export())
-            end },
-            { L.LO_IMPORT, function()
-                local LO = ns.LootOpt
-                ns.UI.AskText(L.LO_IMPORT_TITLE:format(UnitClass("player") or "?", LO.ProfileLabel(LO.Profile())), function(text)
-                    local n = ns.LootOpt.Import(text)
-                    print("|cffffd100" .. ns.title .. "|r: " .. (n and L.LO_IMPORT_OK:format(n) or L.LO_IMPORT_BAD))
-                    if n and O.frame and O.frame:IsShown() then O:Render(true) end
-                end)
-            end },
-        }, O2)
-        list[#list + 1] = buttons(L.LO_RESET_WEIGHTS, L.LO_RESET_TIP, {
-            { L.LO_RESET, function()
-                local cls = select(2, UnitClass("player"))
-                local d = ns.db.lootopt
-                local profile = ns.LootOpt.Profile()
-                if d.weights[cls] then d.weights[cls][profile] = nil end
-                if type(d.caps[cls]) == "table" then d.caps[cls][profile] = nil end
-            end },
-        }, O2)
         for _, sp in ipairs(O.SkipSpecs()) do list[#list + 1] = sp end
         return list
     end },
@@ -1243,7 +1159,6 @@ table.insert(PAGES, { group = "NAV_LOOT", icon = "Interface\\Buttons\\UI-GroupLo
         slider(L.OPT_ROLLS_LISTSCALE, nil, "listScale", 0.6, 1.6, 0.1, "", Ro, rolls),
         check(L.OPT_ROLLS_SPEC, L.OPT_ROLLS_SPEC_TIP, rolls, "spec", Ro),
         check(L.OPT_ROLLS_WINS, L.OPT_ROLLS_WINS_TIP, rolls, "wins", Ro),
-        check(L.OPT_ROLLS_UPGRADES, L.OPT_ROLLS_UPGRADES_TIP, rolls, "upgrades", Ro),
         header(L.SEC_ROLLS_EXTRAS),
         check(L.OPT_ROLLS_AH, L.OPT_ROLLS_AH_TIP, rolls, "ah", Ro),
         check(L.OPT_ROLLS_BOE, nil, rolls, "boe", Ro),

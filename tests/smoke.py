@@ -51,16 +51,21 @@ def main() -> int:
         chunk("ForeverQoLPanel", ns)
     lua.globals().ns = ns
     lua.execute("""
-        -- 2.3.0: an older save gets upgrade % switched on once; combo points at the old default height follow the cast bar
+        -- 2.3.0: combo points at the old default height follow the cast bar
         do
             local old = ForeverQoLPanelDB
-            ForeverQoLPanelDB = { version = 6, rolls = { upgrades = false }, nameplates = { comboY = 0 } }
+            ForeverQoLPanelDB = { version = 6, rolls = { upgrades = false }, nameplates = { comboY = 0 },
+                lootopt = { enabled = true, bagsFull = false, weights = { MAGE = {} }, dual = true, ignore = { [5] = true }, skip = { i7 = { id = 7 } } } }
             MOCK_fire("ADDON_LOADED", "ForeverQoLPanel")
             local d = ForeverQoLPanelDB
-            assert(d.rolls.upgrades == true and d.nameplates.comboY == nil and d.version == 7, "2.3.0 migration")
-            d.rolls.upgrades, d.nameplates.comboY = false, 7
+            assert(d.nameplates.comboY == nil and d.version == 8, "2.3.0 migration")
+            -- 2.6.0: the gear comparison's settings go, those for full bags and ignored loot stay
+            local l = d.lootopt
+            assert(d.rolls.upgrades == nil and l.weights == nil and l.dual == nil, "2.6.0: old settings kept")
+            assert(l.bagsFull == false and l.ignore[5] and l.skip.i7, "2.6.0: settings lost")
+            d.nameplates.comboY = 7
             MOCK_fire("ADDON_LOADED", "ForeverQoLPanel")
-            assert(d.rolls.upgrades == false and d.nameplates.comboY == 7, "own choice not kept after the migration")
+            assert(d.nameplates.comboY == 7, "own choice not kept after the migration")
             ForeverQoLPanelDB = { version = 6, nameplates = { comboY = -9 } }
             MOCK_fire("ADDON_LOADED", "ForeverQoLPanel")
             assert(ForeverQoLPanelDB.nameplates.comboY == -9, "own height lost in the migration")
@@ -178,19 +183,6 @@ do
     ForeverQoLPanelDB.panel.items.wim = false; ns.Refresh()
     assert(WIM3MinimapButton:IsShown(), "WIM minimap button not back")
     WIM, LibStub = nil, realLS
-end
--- class-bound items: only offered to the classes named in the tooltip
-do
-    local realTI, realCA = C_TooltipInfo, ITEM_CLASSES_ALLOWED
-    ITEM_CLASSES_ALLOWED = "Klassen: %s"
-    local lines = { { leftText = "Maske" }, { leftText = "Klassen: Schurke" } }
-    C_TooltipInfo = { GetHyperlink = function() return { lines = lines } end }
-    assert(ns.LootOpt.ClassAllowed("|Hitem:70001::|h[Maske]|h") == false, "rogue mask allowed for another class")
-    local mine = UnitClass("player")
-    lines[2].leftText = "Klassen: Schurke, " .. mine
-    assert(ns.LootOpt.ClassAllowed("|Hitem:70002::|h[Maske]|h") == true, "item of the own class not allowed")
-    assert(ns.LootOpt.ClassAllowed("|Hitem:70003::|h[Helm]|h") == true, "item without classes")
-    C_TooltipInfo, ITEM_CLASSES_ALLOWED = realTI, realCA
 end
 -- the hunter pet's XP bar in its five places
 do
@@ -2164,179 +2156,26 @@ for i = 1, #ns.Options.PAGES do
             ForeverQoLPanelDB.warnings.background = "none"; ForeverQoLPanelDB.warnings.outline = "OUTLINE"
             W:Update()
         end
-        -- loot optimizer: a warrior, chest +10 Str +5 Sta against worn +5 Str
+        -- bags full while looting
         do
             local LO = ns.LootOpt
-            local realItemInfo, realInvLink, realStats, realLevel = ns.ItemInfo, GetInventoryItemLink, GetItemStats, UnitLevel
-            UnitClass = function() return "Warrior", "WARRIOR" end
-            UnitLevel = function() return 20 end
+            local realItemInfo = ns.ItemInfo
             ns.ItemInfo = function(link)
-                if link == "new" then return "New Chest", "new", 2, 20, 15, "", "", 1, "INVTYPE_CHEST", 1, 100, 4, 3, 2 end
-                if link == "old" then return "Old Chest", "old", 1, 10, 5, "", "", 1, "INVTYPE_CHEST", 1, 50, 4, 3, 1 end
-                if link == "robe" then return "Robe", "robe", 1, 10, 5, "", "", 1, "INVTYPE_CHEST", 1, 50, 4, 1, 1 end
-                if link == "plate" then return "Plate", "plate", 2, 40, 40, "", "", 1, "INVTYPE_CHEST", 1, 50, 4, 4, 1 end
                 if type(link) == "string" and link:find("99999") then return nil end
                 return realItemInfo(link)
             end
-            GetInventoryItemLink = function(_, slot) if slot == 5 then return "old" end end
-            GetItemStats = function(link)
-                if link == "new" then return { ITEM_MOD_STRENGTH_SHORT = 10, ITEM_MOD_STAMINA_SHORT = 5 } end
-                if link == "old" then return { ITEM_MOD_STRENGTH_SHORT = 5 } end
-                if link == "robe" or link == "plate" then return { ITEM_MOD_STRENGTH_SHORT = 1 } end
-                return {}
-            end
-            local r = LO:Compare("new")
-            assert(r and r.slot == 5 and r.pct and r.pct > 100, "loot compare: " .. tostring(r and r.pct))
-            assert(LO:Compare("plate") == nil, "plate before level 40")
-            -- another player: a worn piece with no counted stat (armour only) is no "empty slot"; really empty is
-            assert(LO.CompareFor("new", "WARRIOR", "DAMAGER", { [5] = "plain" }) == nil, "armour-only piece read as an empty slot")
-            assert(LO.CompareFor("new", "WARRIOR", "DAMAGER", {}) == math.huge, "empty slot")
-            assert(LO.CompareFor("new", "WARRIOR", "DAMAGER", { [5] = "old" }) > 0, "another player's upgrade")
-            -- their talents decide the spec: the tree with the most points, the group role only without any
-            local tabs = ns.WeightData.WARRIOR.tabs
-            assert(LO.ProfileForTalents("WARRIOR", { 0, 5, 31 }) == tabs[3], "talents: the tree with the most points")
-            assert(LO.ProfileForTalents("WARRIOR", { 0, 0, 0 }) == nil, "talents without points")
-            assert(LO.CompareFor("plate", "MAGE", "DAMAGER", {}) == false, "plate for a mage: not wearable")
-            assert(LO.CompareFor("new", "WARRIOR", "TANK", { [5] = "old" }, { 31, 0, 0 }) ~= nil, "compare with talents")
-            assert(LO:Compare("robe"), "cloth for a warrior")
-            -- weapon skills: an axe only once one-handed axes are learned; nothing readable leaves nothing out
+            -- our small tooltip below the item's: what disenchanting gives
             do
-                local realII, realStats2, realIPS = ns.ItemInfo, GetItemStats, IsPlayerSpell
-                ns.ItemInfo = function(link)
-                    if link == "axe" then return "Axe", "axe", 2, 20, 15, "", "", 1, "INVTYPE_WEAPON", 1, 100, 2, 0, 2 end
-                    return realII(link)
-                end
-                GetItemStats = function(link) if link == "axe" then return { ITEM_MOD_STRENGTH_SHORT = 8 } end return realStats2(link) end
-                IsPlayerSpell = function() return false end
-                assert(LO:Compare("axe"), "axe left out with no skills readable")
-                IsPlayerSpell = function(id) return id == 201 end
-                assert(LO:Compare("axe") == nil, "axe offered without the axe skill")
-                IsPlayerSpell = function(id) return id == 201 or id == 196 end
-                assert(LO:Compare("axe"), "axe not offered with the axe skill")
-                ns.ItemInfo, GetItemStats, IsPlayerSpell = realII, realStats2, realIPS
+                local realShown = GameTooltip.IsShown
+                GameTooltip.IsShown = function() return true end
+                GameTooltip.fqpDE = { { "Dust", 1, 1, 1 } }
+                LO.Place(GameTooltip)
+                assert(ForeverQoLPanelLootTip:IsShown(), "small tooltip not shown")
+                GameTooltip.fqpDE = nil
+                LO.Place(GameTooltip)
+                assert(not ForeverQoLPanelLootTip:IsShown(), "small tooltip without content")
+                GameTooltip.IsShown = realShown
             end
-            -- Forever talents (traits): a shaman with 0 / 20 / 0 points is rated as enhancement
-            do
-                local realClass2, realSI, realT = UnitClass, C_SpecializationInfo, C_Traits
-                UnitClass = function() return "Shaman", "SHAMAN" end
-                C_SpecializationInfo = { GetActiveSpecGroup = function() return 1 end, GetCombatConfigIDForSpecGroup = function() return 7 end }
-                C_Traits = {
-                    GetConfigInfo = function() return { treeIDs = { 99 } } end,
-                    GetGroupDisplayInfoByTreeID = function() return { { groupID = 3, displayName = "Wiederherstellung", orderIndex = 2 },
-                        { groupID = 1, displayName = "Elementarkampf", orderIndex = 0 }, { groupID = 2, displayName = "Verstärkung", orderIndex = 1 } } end,
-                    GetGroupCurrencyInfo = function() return { { traitNodeGroupID = 1, currencyInfos = { { spent = 0 } } },
-                        { traitNodeGroupID = 2, currencyInfos = { { spent = 20 } } }, { traitNodeGroupID = 3, currencyInfos = { { spent = 0 } } } } end,
-                }
-                assert(LO.Profile() == "enhancement", "talent groups: " .. tostring(LO.Profile()))
-                assert(LO.ProfileLabel("enhancement") == "Verstärkung", "tree name from the game")
-                UnitClass, C_SpecializationInfo, C_Traits = realClass2, realSI, realT
-            end
-            local line = LO.Export()
-            assert(line:find("^FQPW2;WARRIOR;arms;") and line:find("Strength=1"), "export: " .. line)
-            assert(LO.Import((line:gsub("Strength=1;", "Strength=2;"))) and LO.Weights().Strength == 2 and LO.Weights().SpellDamage == 0, "import")
-            assert(LO.Import("hallo") == nil, "bad import accepted")
-            ForeverQoLPanelDB.lootopt.weights = {}; ForeverQoLPanelDB.lootopt.caps = {}
-            local lines = {}
-            local realGet, realAdd = GameTooltip.GetItem, GameTooltip.AddLine
-            GameTooltip.GetItem = function() return "New Chest", "new" end
-            GameTooltip.AddLine = function(_, t) lines[#lines + 1] = t end; GameTooltip.AddDoubleLine = function(_, t) lines[#lines + 1] = t end
-            GameTooltip.IsShown = function() return true end
-            LO:Tooltip(GameTooltip); LO.Place(GameTooltip)
-            GameTooltip.GetItem, GameTooltip.AddLine = realGet, realAdd
-            assert(GameTooltip.fqpLoot and GameTooltip.fqpLoot.text:find("+", 1, true) and GameTooltip.fqpLoot.text:find(" %", 1, true) and not GameTooltip.fqpLoot.text:find("besser") and ForeverQoLPanelLootTip:IsShown(), "loot tooltip")
-            -- dual spec: rated for two specs, one percentage each in the tooltip and in the window
-            do
-                local d = ForeverQoLPanelDB.lootopt
-                d.dual, d.dualA, d.dualB = true, "arms", "protection"
-                local dp = LO.DualProfiles()
-                assert(dp and dp[1] == "arms" and dp[2] == "protection", "dual profiles")
-                local best, list = LO:Rate("new")
-                assert(best and #list == 2 and list[1].profile == "arms" and list[2].profile == "protection", "dual rating")
-                assert(list[1].pct ~= list[2].pct, "both specs rated the same")
-                GameTooltip.GetItem = function() return "New Chest", "new" end
-                LO:Tooltip(GameTooltip)
-                GameTooltip.GetItem = realGet
-                local ln = GameTooltip.fqpLoot.lines
-                assert(#ln == 2 and ln[1][1]:find(LO.ProfileLabel("arms"), 1, true) and ln[2][1]:find(LO.ProfileLabel("protection"), 1, true), "dual tooltip lines")
-                LO:ShowUpgrade("new", best, list)
-                local up = LO.up
-                assert(not up.pct:IsShown() and up.dual[1].pct:IsShown() and up.dual[2].pct:IsShown(), "dual percentages in the window")
-                assert(up.dual[1].label:GetText() == LO.ProfileLabel("arms") and up.dual[2].pct:GetText():find("%%"), "dual window texts")
-                -- automatic: the tree with the most points of each talent set
-                d.dualA, d.dualB = "auto", "auto"
-                local realSI, realT = C_SpecializationInfo, C_Traits
-                C_SpecializationInfo = { GetActiveSpecGroup = function() return 1 end, GetCombatConfigIDForSpecGroup = function(g) return g end }
-                C_Traits = {
-                    GetConfigInfo = function() return { treeIDs = { 99 } } end,
-                    GetGroupDisplayInfoByTreeID = function() return { { groupID = 1, displayName = "A", orderIndex = 0 },
-                        { groupID = 2, displayName = "B", orderIndex = 1 }, { groupID = 3, displayName = "C", orderIndex = 2 } } end,
-                    GetGroupCurrencyInfo = function(config) return { { traitNodeGroupID = 1, currencyInfos = { { spent = config == 1 and 20 or 0 } } },
-                        { traitNodeGroupID = 2, currencyInfos = { { spent = 0 } } }, { traitNodeGroupID = 3, currencyInfos = { { spent = config == 2 and 15 or 0 } } } } end,
-                }
-                dp = LO.DualProfiles()
-                assert(dp[1] == "arms" and dp[2] == "protection", "dual auto: " .. tostring(dp[1]) .. "/" .. tostring(dp[2]))
-                C_SpecializationInfo, C_Traits = realSI, realT
-                d.dual = false
-                up:Hide()
-                LO:ShowUpgrade("new", r)
-                assert(up.pct:IsShown() and not up.dual[1].pct:IsShown(), "single percentage back")
-                up:Hide()
-            end
-            LO:ShowUpgrade("new", r)
-            assert(LO.up:IsShown(), "upgrade window")
-            -- why it is better: a row per changed stat (strength first: it counts most), and the rating in points
-            do
-                local up = LO.up
-                assert(up.rows[1]:IsShown() and up.rows[1].entry.key == "Strength", "stat table: " .. tostring(up.rows[1].entry and up.rows[1].entry.key))
-                assert(up.rows[1].d:GetText():find("+5", 1, true) and up.rows[1].bar:IsShown(), "stat change or bar missing")
-                assert(up.score:GetText():find("ChatFrameExpandArrow", 1, true) and not up.score:GetText():find("→", 1, true), "rating line: " .. tostring(up.score:GetText()))
-                up.rows[1].scripts.OnEnter(up.rows[1])
-                assert(up.equip.kind == "primary" and up.ignore.kind == "ghost", "upgrade buttons")
-            end
-            -- the opening: starts invisible and small, ends at full size with the whole percentage
-            do
-                local up = LO.up
-                local alpha, scale = 1, 1
-                local realSA, realSS = up.SetAlpha, up.SetScale
-                up.SetAlpha = function(_, a) alpha = a end
-                up.SetScale = function(_, sc) scale = sc end
-                up:Hide()
-                up.result = "test"; LO:ShowUpgrade("new", r)
-                local run = up.anim.scripts.OnUpdate
-                assert(run, "upgrade window not animated")
-                run(up.anim, 0.05)
-                assert(alpha < 1 and scale < 1, "upgrade window did not start small")
-                for _ = 1, 40 do if up.anim.scripts.OnUpdate then up.anim.scripts.OnUpdate(up.anim, 0.05) end end
-                assert(not up.anim.scripts.OnUpdate and alpha == 1 and scale == 1, "upgrade animation did not end")
-                assert(up.pct:GetText():find(tostring(math.floor(r.pct + 0.5)), 1, true), "percentage not counted up: " .. up.pct:GetText())
-                ForeverQoLPanelDB.motion = "off"
-                up:Hide(); LO:ShowUpgrade("new", r)
-                assert(not up.anim.scripts.OnUpdate, "animated with animations off")
-                ForeverQoLPanelDB.motion = "full"
-                up.SetAlpha, up.SetScale = realSA, realSS
-                -- the try-out in the development copy puts nothing on
-                local equipped = false
-                local realEquip = LO.Equip
-                LO.Equip = function() equipped = true end
-                up:Hide(); up.testing = true; LO:ShowUpgrade("new", r)
-                up.equip.scripts.OnClick(up.equip)
-                -- it closes with a short animation
-                assert(up.closing and up:IsShown(), "no closing animation")
-                for _ = 1, 10 do if up.anim.scripts.OnUpdate then up.anim.scripts.OnUpdate(up.anim, 0.05) end end
-                assert(not equipped and not up:IsShown() and not up.closing, "try-out put the piece on or did not close")
-                LO.Equip = realEquip
-                LO:ShowUpgrade("new", r)
-            end
-            -- a fight begins: the window steps aside (armour cannot be changed) and waits for the end of the fight
-            MOCK_fire("PLAYER_REGEN_DISABLED")
-            assert(not LO.up:IsShown() and LO.afterCombat, "upgrade window stays in a fight")
-            local realICL = InCombatLockdown
-            InCombatLockdown = function() return true end
-            LO:NextUpgrade()
-            assert(not LO.up:IsShown(), "upgrade window opened in a fight")
-            InCombatLockdown = realICL
-            assert(LO.up.result == "combat", "upgrade put aside like 'Later' in a fight")
-            LOOT_ITEM_SELF = "Ihr erhaltet Beute: %s."
             for _, ev in ipairs({ "LOOT_OPENED" }) do MOCK_fire(ev) end
             LO:BagsFull()
             assert(LO.full and LO.full:IsShown(), "bags full window")
@@ -2358,8 +2197,16 @@ for i = 1, #ns.Options.PAGES do
             assert(ForeverQoLPanelDB.debug.lootSlots and #ForeverQoLPanelDB.debug.lootSlots == 2, "loot slots in debug data")
             GetLootSlotType = nil
             GetNumLootItems, GetLootSlotLink, GetLootSlotInfo = realNum, realLink, realInfo
+            -- ignored items are offered again; switched off, no window
+            ForeverQoLPanelDB.lootopt.ignore[5] = true
+            LO:ResetIgnored()
+            assert(next(ForeverQoLPanelDB.lootopt.ignore) == nil, "ignored items not reset")
             LO.full:Hide()
-            ns.ItemInfo, GetInventoryItemLink, GetItemStats, UnitLevel = realItemInfo, realInvLink, realStats, realLevel
+            ForeverQoLPanelDB.lootopt.bagsFull = false
+            LO:BagsFull()
+            assert(not LO.full:IsShown(), "window for full bags though switched off")
+            ForeverQoLPanelDB.lootopt.bagsFull = true
+            ns.ItemInfo = realItemInfo
         end
         UnitClass = realClass; ForeverQoLPanelDB.warnings.ammoMin = 200
         HasNewMail = function() return true end
@@ -2893,18 +2740,6 @@ for i = 1, #ns.Options.PAGES do
             ns.Options.frame:Hide()
         end
         do
-            -- mail and plate: only once learned at the trainer (Mail 8737); a client telling no armor skill: the level counts
-            local LO, realIPS = ns.LootOpt, IsPlayerSpell
-            local known = { [9078] = true, [9077] = true }
-            IsPlayerSpell = function(id) return known[id] or false end
-            assert(LO.ArmorLearned(2) and not LO.ArmorLearned(3), "mail offered before learning it")
-            known[8737] = true
-            assert(LO.ArmorLearned(3), "learned mail not offered")
-            known = {}
-            assert(LO.ArmorLearned(3), "no armor skill readable: mail left out")
-            IsPlayerSpell = realIPS
-        end
-        do
             -- 1.9.0: quest comparison, the group's quests on the map and in the quest log, sharing, syncing
             local T, CMP, QM = ns.Together, ns.Compare, ns.QuestMap
             local realIG, realRoster, realLeader, realMembers, realMine = T.InGroup, T.Roster, T.Leader, T.members, T.mine
@@ -3273,17 +3108,21 @@ for i = 1, #ns.Options.PAGES do
             assert(looted == 2, "fishing: catch not looted")
             GetCVar, SetCVar, GetBindingKey, InCombatLockdown, IsFishingLoot, GetNumLootItems, LootSlot, GetCVarBool = unpack(keep)
         end
-        ns.Wizard:OpenNews(); assert(ns.Wizard.pages[2].id == "sessiontime", "news: the session's time")
+        ns.Wizard:OpenNews(); assert(ns.Wizard.pages[2].id == "lootgone", "news: the loot optimizer is gone")
         ns.Wizard:Jump(2)
         ForeverQoLPanelDB.wizard = "2.2.0"; ns.Wizard:Open(false)
-        assert(#ns.Wizard.pages == 6 and ns.Wizard.pages[2].id == "sessiontime" and ns.Wizard.pages[3].id == "petlevel" and ns.Wizard.pages[4].id == "movelist" and ns.Wizard.pages[5].id == "rollpct" and ns.Wizard.pages[6].id == "npcast", "news pages: " .. #ns.Wizard.pages)
+        do
+            local ids = {}
+            for i = 2, #ns.Wizard.pages do ids[#ids + 1] = ns.Wizard.pages[i].id end
+            assert(table.concat(ids, " ") == "lootgone sessiontime petlevel movelist npcast", "news pages: " .. table.concat(ids, " "))
+        end
         -- a news page whose feature has a preview shows it beside the window; one without hides it
         do
             local Wz = ns.Wizard
-            Wz:Jump(5); assert(Wz.pages[5].id == "rollpct")
+            Wz:Jump(6); assert(Wz.pages[6].id == "npcast")
             local pp = Wz.frame.previewPanel
-            assert(pp and pp:IsShown() and pp.specs[1].type == "rollpreview", "news: no preview beside the rolls page")
-            Wz:Jump(4)
+            assert(pp and pp:IsShown() and pp.specs[1].type == "nppreview", "news: no preview beside the nameplates page")
+            Wz:Jump(5)
             assert(not pp:IsShown(), "news: a preview beside the Edit Mode page")
             Wz:Jump(1)
         end
@@ -3314,27 +3153,7 @@ for i = 1, #ns.Options.PAGES do
     # loot rolls: chat lines, a made-up roll from start to finish, the card, the preview, the book
     lua.execute("""
         local R, F, B = ns.Rolls, ns.RollFrames, ns.RollBook
-        -- upgrades of others: their gear by inspecting, one at a time; an unanswered inspect does not stall the queue
         do
-            local keep = { UnitName, UnitGUID, GetNumGroupMembers, CanInspect, NotifyInspect, GetTime, UnitClass }
-            local now = 100
-            GetTime = function() return now end
-            UnitName = function(u) return ({ player = "Aerilyn", party1 = "Mira", party2 = "Brakka" })[u] end
-            UnitGUID = function(u) return ({ party1 = "G1", party2 = "G2" })[u] end
-            GetNumGroupMembers = function() return 3 end
-            CanInspect = function() return true end
-            local asked = {}
-            NotifyInspect = function(u) asked[#asked + 1] = u end
-            ForeverQoLPanelDB.rolls.upgrades = true
-            local d = { link = "|cff0070dd|Hitem:6448::::::::|h[Tunic]|h|r", players = {} }
-            local keepEq = ns.LootOpt.Equippable
-            ns.LootOpt.Equippable = function() return true end
-            assert(F.UpgradeOf(d, { name = "Mira-Realm", class = "MAGE" }) == "wait", "no wait shown while gear is read")
-            ns.LootOpt.Equippable = function() return false end
-            assert(F.UpgradeOf(d, { name = "Mira-Realm", class = "MAGE" }) == nil, "wait shown for a pattern")
-            ns.LootOpt.Equippable = keepEq
-            F.UpgradeOf(d, { name = "Mira-Realm", class = "MAGE" })
-            F.UpgradeOf(d, { name = "Brakka Steinfaust", guid = "G2", class = "WARRIOR" })   -- surname: found by GUID
             -- the preview window is as wide as the roll window with its list beside it
             local ro = ForeverQoLPanelDB.rolls
             local keepOpens = ro.opens
@@ -3344,37 +3163,6 @@ for i = 1, #ns.Options.PAGES do
             assert(F.PreviewWidth() < F.W * (ro.scale or 1) + F.LIST_W * (ro.listScale or 1), "preview too wide for a list below")
             ro.opens = keepOpens
             assert(F.ShortName("Allería Aryona") == "Allería" and F.ShortName("Mira") == "Mira", "short names")
-            F:InspectNext()
-            assert(#asked == 1, "no inspect asked (realm in the name?)")
-            now = now + 10                      -- no answer: the next one is asked
-            F:InspectNext()
-            assert(#asked == 2 and asked[1] ~= asked[2], "inspect queue stalled after no answer")
-            -- a member puts something on: their gear is read again
-            F.gear.G1, F.talents.G1 = { [5] = "x" }, { 1, 0, 0 }
-            F:Forget("party1")
-            assert(F.gear.G1 == nil and F.talents.G1 == nil, "gear kept after a member changed it")
-            -- the game may keep a unit's GUID hidden: never compared, never used as a key (2.4.3 threw here)
-            do
-                local S = setmetatable({}, { __eq = function() error("hidden GUID compared") end })
-                MOCK_secret[S] = true
-                local plainGUID = UnitGUID
-                UnitGUID = function() return S end
-                setmetatable(F.gear, { __index = function(_, k) assert(k ~= nil and not MOCK_secret[k], "hidden GUID as a key") end })
-                F.gear.G2 = { [5] = "y" }
-                F:Forget("target"); F:Forget("party1"); F:Forget(S)
-                F:InspectReady(S)
-                now = now + 10
-                F:InspectNext()
-                assert(F.gear.G2, "gear forgotten for a hidden GUID")
-                assert(F.UpgradeOf({ link = d.link }, { name = "Mira-Realm", class = "MAGE" }) == nil, "rated with a hidden GUID")
-                setmetatable(F.gear, nil)
-                F.gear.G2 = nil
-                UnitGUID = plainGUID
-                MOCK_secret[S] = nil
-            end
-            UnitName, UnitGUID, GetNumGroupMembers, CanInspect, NotifyInspect, GetTime, UnitClass = unpack(keep)
-            ForeverQoLPanelDB.rolls.upgrades = false
-            now = 100
         end
         -- the game's own roll window is unseen and lets clicks through while ours are on, but stays open: closed early,
         -- its roll stays in the game's container, which then grows over the screen and takes the clicks (up to 2.4.1)
@@ -3462,9 +3250,8 @@ for i = 1, #ns.Options.PAGES do
         -- several items, forty players
         R:Test(40, 4)
         assert(#R.drops >= 4, "four at once")
-        assert(R.drops[1].upg and next(R.drops[1].upg), "demo rolls carry sample upgrades")
         local pd = F.PreviewDrop(0.5)
-        assert(pd.upg.Brakka == "wait" and F.PreviewDrop(5).upg.Brakka == -27 and pd.samplePrice, "preview: upgrades come in, with a price")
+        assert(pd.samplePrice, "preview: with a price")
         assert(F.PriceText("x", 4250), "sample price text")
         -- an open list below makes the next card move down instead of covering it (stack growing downward)
         do

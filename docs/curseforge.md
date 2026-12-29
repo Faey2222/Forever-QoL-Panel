@@ -2,7 +2,7 @@
 
 ## Summary
 
-An all-in-one quality-of-life addon for WoW Forever: info panel with XP and reputation bar, loot optimizer, smart action bars with range colours and cooldown numbers, quest markers, buff warnings, hunter beast info and more, in the look of the base game.
+An all-in-one quality-of-life addon for WoW Forever: info panel with XP and reputation bar, smart action bars with range colours and cooldown numbers, quest markers, buff warnings, hunter beast info and more, in the look of the base game.
 
 ## Description
 
@@ -28,12 +28,9 @@ Every feature can be switched on or off on its own. A short setup wizard walks y
 - One mode to place everything that can be moved: free bars, cast bars, warning groups and loot text
 - Frames snap to an adjustable grid while you drag them
 
-**Loot optimizer**
-- Rates gear for your class and talent tree with the stat weights of Pawn Forever (one set for levelling, one for the highest level; extra profiles like Shockadin or Battle Mage)
-- Item tooltips show how much better or worse a piece is than what you wear, with the stat differences
-- Loot something better? A window offers to put it on and shows why and by how much; "Later" offers it again at a good moment
+**Bags and loot**
 - Bags full while looting? A window shows the cheapest item in your bags to swap for the loot, delete, skip or ignore
-- Weights and hit cap can be adjusted per profile and shared by export / import
+- Ignored loot: items on your list stay on the corpse, or are picked up and deleted with one click
 
 **Quests and gameplay**
 - Accept and turn in quests automatically (hold Shift to pause)
@@ -87,7 +84,6 @@ English, German, French, Spanish, Russian and Simplified Chinese.
 ### Thanks
 
 - Beast and pet ability data: [Petopia](https://www.wow-petopia.com/forever/) by the Warcraft Hunters Union
-- Stat weights: [Pawn Forever](https://github.com/turlockmike/pawn-forever) by turlockmike (MIT)
 
 ### More from us
 

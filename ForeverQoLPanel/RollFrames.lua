@@ -104,144 +104,6 @@ function F.PriceText(link, sample)
     return t
 end
 
--- Upgrade % --------------------------------------------------------------------------------------------------------
--- Yours from the loot optimizer; the others' from their gear, seen by inspecting them (one at a time, out of combat),
--- rated with our weights for the spec their group role suggests.
-F.gear = {}
-F.gearAt = {}    -- when each was read
-F.talents = {}   -- the points per talent tree, by GUID: the spec rated for (else the group role)
-local inspectQueue, inspecting = {}, nil
--- a unit's GUID, or nil while the game keeps it hidden (a hidden value may be neither compared nor used as a key)
-local function guidOf(unit) return UnitGUID and R.readable(UnitGUID(unit)) or nil end
--- the group unit of a player in a roll: by the GUID the roll history gives, else by name (Forever's display names
--- may carry a surname that the unit's name lacks, and names from the history may carry the realm)
-local function unitOf(p)
-    local units = {}
-    local n = (GetNumGroupMembers and GetNumGroupMembers()) or 0
-    local raid = IsInRaid and IsInRaid()
-    for i = 1, n do units[#units + 1] = raid and ("raid" .. i) or ("party" .. i) end
-    local pg = R.readable(p.guid)
-    if pg then
-        for _, u in ipairs(units) do if guidOf(u) == pg then return u end end
-    end
-    local name = R.Plain(p.name)
-    if not name then return end
-    for _, u in ipairs(units) do
-        local un = R.Plain((UnitName(u)))
-        if un and (un == name or name:sub(1, #un + 1) == un .. " " or un:sub(1, #name + 1) == name .. " ") then return u end
-    end
-end
-function F.UpgradeOf(d, p)
-    if not (db().upgrades and d.link and p.name and ns.LootOpt) then return nil end
-    d.upg = d.upg or {}
-    if d.upg[p.name] ~= nil then return d.upg[p.name] or nil end
-    local v
-    if R.IsMe(p) then
-        local ok, r = pcall(ns.LootOpt.Rate, ns.LootOpt, d.link)
-        v = ok and r and r.pct or nil
-    else
-        local unit = unitOf(p)
-        if not unit then ns.Debug.Set("rollNoUnit", tostring(p.name) .. " / " .. tostring(p.guid)) end
-        local guid = unit and guidOf(unit)
-        local gear = guid and F.gear[guid]
-        if not gear then
-            if unit and guid and not inspectQueue[guid] then inspectQueue[guid] = unit end
-            -- still being read: a small wait in the row, for items that are worn (none for a pattern)
-            local okE, worn = pcall(ns.LootOpt.Equippable, d.link)
-            return (unit and guid and okE and worn) and "wait" or nil
-        end
-        local role = UnitGroupRolesAssigned and UnitGroupRolesAssigned(unit) or "DAMAGER"
-        local ok, pct = pcall(ns.LootOpt.CompareFor, d.link, p.class or select(2, UnitClass(unit)), role, gear, F.talents[guid])
-        if not ok then ns.Debug.Set("rollUpgradeError", tostring(pct)) end
-        if ok and pct == false then d.upg[p.name] = "no" return "no" end   -- cannot wear it
-        v = ok and pct or nil
-        if v == nil then return nil end   -- asked again on the next refresh (the item's data may still be loading)
-    end
-    d.upg[p.name] = v or false
-    return v
-end
--- three dots that fill one after another while a player's percentage is still being read
-local WAIT = { "|cff888888.|r|cff333333..|r", "|cff888888..|r|cff333333.|r", "|cff888888...|r" }
-local function waitDots(r, el)
-    r.waitT = (r.waitT or 0) + el
-    r.up:SetText(WAIT[math.floor(r.waitT / 0.3) % 3 + 1])
-end
-local function upgradeText(v)
-    if not v then return "" end
-    if v == "wait" then return WAIT[1] end
-    if v == "no" then return "|cff777777–|r" end
-    if v == math.huge then return "|cff33ff66" .. L().ROLL_UP_EMPTY .. "|r" end
-    local s = string.format("%+.0f%%", v)
-    if v >= 0.5 then return "|cff33ff66" .. s .. "|r" elseif v <= -0.5 then return "|cffff5544" .. s .. "|r" end
-    return "|cffaaaaaa±0%|r"
-end
--- One at a time. The game answers only within inspect range; an answer that does not come (out of range, gone) ends
--- after a few seconds, so the queue never stalls; the player is asked again on the next refresh.
-F.INSPECT_WAIT = 4
-function F:InspectNext()
-    if InCombatLockdown and InCombatLockdown() then return end
-    if inspecting then
-        if GetTime() - inspecting.at < F.INSPECT_WAIT then return end
-        inspecting = nil
-    end
-    local skipped = 0
-    for guid, unit in pairs(inspectQueue) do
-        local near = not CheckInteractDistance or CheckInteractDistance(unit, 1)
-        if guidOf(unit) ~= guid then
-            inspectQueue[guid] = nil
-        elseif near and CanInspect and CanInspect(unit) and NotifyInspect then
-            inspectQueue[guid] = nil
-            inspecting = { guid = guid, unit = unit, at = GetTime() }
-            NotifyInspect(unit)
-            ns.Debug.Set("rollInspect", { asked = UnitName(unit), at = date("%H:%M:%S"), known = F.KnownGear() })
-            return
-        else
-            skipped = skipped + 1
-        end
-    end
-    if skipped > 0 then ns.Debug.Set("rollInspect", { waiting = skipped, why = "out of range or not inspectable", known = F.KnownGear() }) end
-end
--- a group member put something on (or took it off): their gear and talents are read again on the next inspect
-function F:Forget(unit)
-    unit = R.readable(unit)
-    if type(unit) ~= "string" or unit == "player" then return end
-    local guid = guidOf(unit)
-    if not guid or not F.gear[guid] then return end
-    -- the game may report the change right after an inspect: those few seconds are no change
-    if (F.gearAt[guid] or 0) > GetTime() - 3 then return end
-    F.gear[guid], F.talents[guid] = nil, nil
-    for _, d in ipairs(R.drops) do if not d.demo then d.upg = nil end end
-end
-function F.KnownGear()
-    local n = 0
-    for _ in pairs(F.gear) do n = n + 1 end
-    return n
-end
-function F:InspectReady(guid)
-    guid = R.readable(guid)
-    if not guid or not inspecting or inspecting.guid ~= guid then return end
-    -- an item the game has not sent in full yet has an ID but no link: kept by its ID, the player asked again later
-    local gear, partial = {}, false
-    for slot = 1, 18 do
-        local link = GetInventoryItemLink(inspecting.unit, slot)
-        local id = not link and GetInventoryItemID and GetInventoryItemID(inspecting.unit, slot)
-        if id then partial = true end
-        gear[slot] = link or (id and ("item:" .. id)) or nil
-    end
-    F.gear[guid] = gear
-    F.gearAt[guid] = GetTime()
-    local okT, talents = pcall(ns.LootOpt.InspectedTalents)
-    F.talents[guid] = okT and talents or F.talents[guid]
-    if partial then inspectQueue[guid] = inspecting.unit end
-    local have = 0
-    for _, l in pairs(gear) do if l then have = have + 1 end end
-    ns.Debug.Set("rollInspect", { got = UnitName(inspecting.unit), items = have, talents = F.talents[guid] and table.concat(F.talents[guid], "/") or "none", known = F.KnownGear() })
-    inspecting = nil
-    if ClearInspectPlayer and not (InspectFrame and InspectFrame:IsShown()) then ClearInspectPlayer() end
-    for _, d in ipairs(R.drops) do if not d.demo then d.upg = nil end end
-    self:Changed()
-end
-
 -- The card ---------------------------------------------------------------------------------------------------------
 
 local function backdrop(f, classic, gold)
@@ -300,14 +162,12 @@ local function newRow(box)
     r.cls:SetPoint("LEFT", 46, 0)
     r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     r.name:SetPoint("LEFT", 62, 0)
+    r.name:SetPoint("RIGHT", -44, 0)
     r.name:SetJustifyH("LEFT")
     r.name:SetWordWrap(false)
     r.spec = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     r.spec:SetPoint("RIGHT", -4, 0)
     r.spec:SetJustifyH("RIGHT")
-    r.up = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    r.up:SetPoint("RIGHT", -44, 0)
-    r.up:SetJustifyH("RIGHT")
     -- the full name (with a surname) and the wins in a tooltip; the row itself shows them short
     r:EnableMouse(true)
     r:SetScript("OnEnter", function(self)
@@ -622,10 +482,6 @@ local function fillRow(r, d, p)
     r.name:SetTextColor(cr, cg, cb)
     r.name:SetAlpha(p.kind == R.PASS and 0.55 or 1)
     r.spec:SetText((db().spec and p.kind == R.NEED) and (p.spec == "off" and L().ROLL_OFFSPEC or L().ROLL_MAINSPEC) or "")
-    local upg = p.kind ~= R.PASS and F.UpgradeOf(d, p) or nil
-    r.up:SetText(upgradeText(upg))
-    r:SetScript("OnUpdate", upg == "wait" and waitDots or nil)
-    r.name:SetPoint("RIGHT", r, "RIGHT", -(r.up:GetText() ~= "" and 84 or 44), 0)
     r.hl:SetShown(p.winner and true or false)
     r.isWinner = p.winner
 end
@@ -1153,10 +1009,6 @@ function F:Tick(dt)
         else c:SetPoint("TOPLEFT", self.stack, "TOPLEFT", 0, -c.y) end
         y = y + (before + h + after) * c.anim.fade + F.GAP
     end
-    if self.inspectAt == nil or now - self.inspectAt > 1.5 then
-        self.inspectAt = now
-        if o.upgrades then self:InspectNext() end
-    end
 end
 
 -- Show last rolls: the recent finished ones come back for their time
@@ -1277,14 +1129,8 @@ ns.OnLogin(function()
         F:Changed()
     end
     local ev = CreateFrame("Frame")
-    pcall(ev.RegisterEvent, ev, "INSPECT_READY")
     pcall(ev.RegisterEvent, ev, "PLAYER_REGEN_ENABLED")
-    pcall(ev.RegisterEvent, ev, "UNIT_INVENTORY_CHANGED")
-    ev:SetScript("OnEvent", function(_, e, arg)
-        if e == "INSPECT_READY" then F:InspectReady(arg)
-        elseif e == "UNIT_INVENTORY_CHANGED" then F:Forget(arg)
-        else F:Changed() end
-    end)
+    ev:SetScript("OnEvent", function() F:Changed() end)
     F:Apply()
 end)
 
@@ -1312,11 +1158,8 @@ local function pvDrop(t)
         d.players[1].roll = 37
         for i, p in ipairs(PV) do if p[6] then d.players[i + 1].roll = p[6] end end
     end
-    -- an example price, and the percentages coming in one by one (dots while they are read)
+    -- an example price
     d.samplePrice = 4250
-    local function after(at, v) return t >= at and v or "wait" end
-    d.upg = { [me] = 12, Brakka = after(1.0, -27), Elowen = after(1.8, math.huge), Mira = after(2.6, "no"),
-        Sylas = after(3.4, 117) }
     if t >= 6.8 then
         d.players[2].winner = true
         d.winner = { name = "Brakka", class = "WARRIOR" }
