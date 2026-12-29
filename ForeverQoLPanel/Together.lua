@@ -915,7 +915,50 @@ function T.Pushable(id)
     return yes
 end
 
-function T.Share(id)
+-- why a quest needs no sharing right now (nil: it does)
+function T.NoShare(id)
+    if not T.InGroup() then return "alone" end
+    if not T.Pushable(id) then return "not shareable" end
+    -- everyone known has it already: nothing to share
+    local lacks, known = false, 0
+    for _, m in pairs(T.members) do
+        if type(m.quests) == "table" then
+            known = known + 1
+            if not m.quests[id] then lacks = true end
+        end
+    end
+    if known > 0 and not lacks and known >= (GetNumGroupMembers and (GetNumGroupMembers() - 1) or 1) then return "all have it" end
+end
+
+-- In a fight the game blocks an addon's sharing ("Action blocked: UNKNOWN()", up to 2.5.0): kept until the fight is
+-- over, then shared one after another (the others' addon waits for one quest at a time).
+T.shareLater = {}
+T.SHARE_GAP = 2
+function T:ShareWaiting()
+    if self.sharingLater or InCombatLockdown() then return end
+    local id = table.remove(self.shareLater, 1)
+    if not id then return end
+    if db().enabled and ns.Abandon.Index(id) and not T.NoShare(id) then T.Share(id) end
+    if #self.shareLater == 0 then return end
+    self.sharingLater = true
+    C_Timer.After(T.SHARE_GAP, function()
+        T.sharingLater = nil
+        ns.Debug.Call("Together:Share", T.ShareWaiting, T)
+    end)
+end
+
+-- auto: not by a click (no note in the chat when it has to wait)
+function T.Share(id, auto)
+    if not T.testing and InCombatLockdown() then
+        local waiting
+        for _, w in ipairs(T.shareLater) do if w == id then waiting = true end end
+        if not waiting then T.shareLater[#T.shareLater + 1] = id end
+        if not auto then
+            local q = T.mine[id]
+            print("|cffffd100" .. ns.title .. "|r: " .. ns.L.TOG_SHARE_LATER:format(q and q.title or ("#" .. id)))
+        end
+        return
+    end
     if T.testing then
         -- in the test (also with your real quests: nothing is shared) every second shared quest is refused by the partner, as the game does when a quest before it
         -- is missing
@@ -1047,22 +1090,9 @@ function T:Accepted(a, b)
     if fs and GetTime() - fs.at < 30 and fs.id == id then return end
     if self.expect and self.expect.id == id then return end    -- shared to us (the window's "Accept" by hand)
     C_Timer.After(1, function()
-        local why
-        if not T.InGroup() then why = "alone"
-        elseif not T.Pushable(id) then why = "not shareable"
-        else
-            -- everyone known has it already: nothing to share
-            local lacks, known = false, 0
-            for _, m in pairs(T.members) do
-                if type(m.quests) == "table" then
-                    known = known + 1
-                    if not m.quests[id] then lacks = true end
-                end
-            end
-            if known > 0 and not lacks and known >= (GetNumGroupMembers and (GetNumGroupMembers() - 1) or 1) then why = "all have it" end
-        end
+        local why = T.NoShare(id)
         ns.Debug.Set("autoShare", { id = id, shared = why == nil, why = why, at = date("%H:%M:%S") })
-        if not why then T.Share(id) end
+        if not why then T.Share(id, true) end
     end)
 end
 
@@ -3449,6 +3479,7 @@ ns.OnLogin(function()
     pcall(ns.On, "PLAYER_REGEN_ENABLED", function()
         if T.trackerPending then ns.Debug.Call("Together", T.CheckTracker, T) end
         if T.trackingPending then ns.Debug.Call("Together:Tracking", T.SyncTracking, T) end
+        ns.Debug.Call("Together:Share", T.ShareWaiting, T)
         -- the quest items' clicks laid right again after the fight
         ns.Debug.Call("Together", T.SyncItemButtons, T)
     end)

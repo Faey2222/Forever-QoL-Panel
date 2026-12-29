@@ -207,6 +207,7 @@ local T = {
     TOG_PICK_TIP = { "Pick a quest for the group (leader)", "Quest für die Gruppe auswählen (Anführer)", "Choisir une quête pour le groupe (chef)", "Elegir una misión para el grupo (líder)", "Выбрать задание для группы (лидер)", "为队伍选择任务（队长）" },
     TOG_PICK_NONE = { "No other quests", "Keine weiteren Quests", "Aucune autre quête", "No hay más misiones", "Других заданий нет", "没有其他任务" },
     TOG_MISSING_HEAD = { "Missing in the group", "Fehlt in der Gruppe", "Manque dans le groupe", "Falta en el grupo", "Не хватает в группе", "队伍中缺少" },
+    TOG_SHARE_LATER = { "%s will be shared after the fight.", "%s wird nach dem Kampf geteilt.", "%s sera partagée après le combat.", "%s se compartirá después del combate.", "Задание «%s» будет предложено группе после боя.", "“%s”将在战斗结束后共享。" },
     TOG_SHARE_BTN = { "Share", "Teilen", "Partager", "Compartir", "Поделиться", "共享" },
     TOG_TEST_QUEST = { "Test quest %d", "Testquest %d", "Quête test %d", "Misión de prueba %d", "Тестовое задание %d", "测试任务 %d" },
     TOG_TEST_START = { "Start", "Starten", "Démarrer", "Iniciar", "Старт", "开始" },

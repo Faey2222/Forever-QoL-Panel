@@ -113,6 +113,7 @@ function E.BlockedDetails(addon)
     local lines = { "Interface/AddOns/" .. tostring(addon or "?") .. "/" }   -- first: the source is read from it
     local ok, touched = pcall(E.Touched)
     if ok and #touched > 0 then lines[#lines + 1] = "touched: " .. table.concat(touched, ", ") end
+    lines[#lines + 1] = "in combat: " .. (InCombatLockdown and InCombatLockdown() and "yes" or "no")
     local stack = debugstack and debugstack(2) or nil
     if stack and stack ~= "" then lines[#lines + 1] = stack end
     return table.concat(lines, "\n")

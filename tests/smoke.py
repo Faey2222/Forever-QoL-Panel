@@ -1788,6 +1788,26 @@ do
     local realIG, realShare, realPush = IsInGroup, T.Share, T.Pushable
     local shared = {}
     IsInGroup = function() return true end
+    -- in a fight the game blocks sharing: nothing goes out until it is over, then one after another
+    do
+        local realICL, realPQ, realIdx, realMembers = InCombatLockdown, QuestLogPushQuest, ns.Abandon.Index, T.members
+        local fight, pushed, gone = true, 0, {}
+        InCombatLockdown = function() return fight end
+        QuestLogPushQuest = function() assert(not fight, "shared in a fight"); pushed = pushed + 1 end
+        ns.Abandon.Index = function(id) return not gone[id] and 1 or nil end
+        T.Pushable = function() return true end
+        T.members, T.fromShare, T.expect, T.lastShare = {}, nil, nil, nil
+        T:Accepted(911); MOCK_runTimers()
+        T.Share(912); T.Share(912); T.Share(913); T.Share(914)
+        assert(pushed == 0 and #T.shareLater == 4 and not T.lastShare, "sharing in a fight not kept: " .. #T.shareLater)
+        gone[913] = true   -- abandoned meanwhile
+        fight = false
+        MOCK_fire("PLAYER_REGEN_ENABLED")
+        assert(pushed == 1 and T.lastShare.id == 911, "not shared after the fight: " .. pushed)
+        for _ = 1, 4 do MOCK_runTimers() end
+        assert(pushed == 3 and #T.shareLater == 0 and T.lastShare.id == 914, "waiting quests: " .. pushed)
+        InCombatLockdown, QuestLogPushQuest, ns.Abandon.Index, T.members, T.lastShare = realICL, realPQ, realIdx, realMembers, nil
+    end
     T.Share = function(id) shared[#shared + 1] = id end
     T.Pushable = function() return true end
     T.fromShare = { id = 901, at = GetTime() }
@@ -3213,7 +3233,7 @@ for i = 1, #ns.Options.PAGES do
             assert(text:find("UseContainerItem", 1, true), "blocked action: call stack missing")
             assert(not text:find("StaticPopup", 1, true), "blocked action: secure value listed")
             issecurevariable, debugstack = nil, nil
-            assert(E.BlockedDetails("X") == "Interface/AddOns/X/", "blocked action without the client's functions")
+            assert(E.BlockedDetails("X") == "Interface/AddOns/X/\\nin combat: no", "blocked action without the client's functions")
             issecurevariable, debugstack, ContainerFrame1 = keep[1], keep[2], keep[3]
         end
         -- fishing: the game's settings change while fishing and go back exactly afterwards; the catch is looted

@@ -1,9 +1,7 @@
-### Readycheck 2.5.0 – Session time in the XP tooltip
-
-#### New
-- The tooltip of the XP bar now also shows when this session began and how long it has lasted. A session begins when you log in with a character; reloading the interface does not start a new one
+### Readycheck 2.5.1 – Sharing quests in a fight
 
 #### Fixed
-- XP per hour and the time to the next level started from zero after every level up. They now count the whole session
+- Questing together: sharing a quest during a fight (also the automatic sharing of a quest you accept) could end with "Action blocked: UNKNOWN()". It now waits and is shared as soon as the fight is over
+- Reports of blocked actions now also say whether it happened in a fight
 
 Ideas, wishes or bugs? Let us know on CurseForge, GitHub or at www.readycheck.org.
