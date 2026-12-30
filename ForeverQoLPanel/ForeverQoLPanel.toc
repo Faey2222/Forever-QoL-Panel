@@ -43,6 +43,7 @@ Tooltip.lua
 BeastData.lua
 Beasts.lua
 LootOpt.lua
+Upgrade.lua
 Rolls.lua
 RollFrames.lua
 RollBook.lua

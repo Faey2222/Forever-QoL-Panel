@@ -55,14 +55,15 @@ def main() -> int:
         do
             local old = ForeverQoLPanelDB
             ForeverQoLPanelDB = { version = 6, rolls = { upgrades = false }, nameplates = { comboY = 0 },
-                lootopt = { enabled = true, bagsFull = false, weights = { MAGE = {} }, dual = true, ignore = { [5] = true }, skip = { i7 = { id = 7 } } } }
+                lootopt = { enabled = true, bagsFull = false, weights = { MAGE = {} }, dual = true, upgrade = false, ignoreUpgrade = { [6] = true }, ignore = { [5] = true }, skip = { i7 = { id = 7 } } } }
             MOCK_fire("ADDON_LOADED", "ForeverQoLPanel")
             local d = ForeverQoLPanelDB
             assert(d.nameplates.comboY == nil and d.version == 8, "2.3.0 migration")
             -- 2.6.0: the gear comparison's settings go, those for full bags and ignored loot stay
             local l = d.lootopt
-            assert(d.rolls.upgrades == nil and l.weights == nil and l.dual == nil, "2.6.0: old settings kept")
+            assert(d.rolls.upgrades == false and l.weights == nil and l.dual == nil, "2.6.0: old settings kept")
             assert(l.bagsFull == false and l.ignore[5] and l.skip.i7, "2.6.0: settings lost")
+            assert(l.upgrade == false and l.ignoreUpgrade[6], "2.7.0: the choice for better gear lost")
             d.nameplates.comboY = 7
             MOCK_fire("ADDON_LOADED", "ForeverQoLPanel")
             assert(d.nameplates.comboY == 7, "own choice not kept after the migration")
@@ -2156,6 +2157,184 @@ for i = 1, #ns.Options.PAGES do
             ForeverQoLPanelDB.warnings.background = "none"; ForeverQoLPanelDB.warnings.outline = "OUTLINE"
             W:Update()
         end
+        -- the window for better gear, with Pawn's verdict (Upgrade.lua)
+        do
+            local U, UI, d = ns.Upgrade, ns.UI, ForeverQoLPanelDB.lootopt
+            local keep = { ns.ItemInfo, GetInventoryItemLink, UnitClass, UnitLevel, C_Container.GetContainerNumSlots,
+                C_Container.GetContainerItemInfo, U.TreePoints, InCombatLockdown, U.Equip, CanDualWield, IsPlayerSpell }
+            local function pageSpec()
+                for _, p in ipairs(ns.Options.PAGES) do
+                    if p.title == "SEC_LOOTOPT" then
+                        for _, s in ipairs(ns.Options.Compact(p.build())) do if s.key == "upgrade" then return s, p end end
+                    end
+                end
+            end
+            -- without Pawn: greyed out, no tick, nothing rated, no window
+            assert(not U.Available() and U.Status() == nil and U.Rate("item:101") == nil, "rated without Pawn")
+            local s = pageSpec()
+            assert(s and s.offWhenMissing and UI.Missing(s.needs):find("Pawn", 1, true), "option not locked without Pawn")
+            local idx
+            for i, p in ipairs(ns.Options.PAGES) do if p.title == "SEC_LOOTOPT" then idx = i end end
+            local function shownRow()
+                ns.Options.tabOf = { [idx] = 1 }; ns.Options:Show(idx)
+                local found
+                for _, pool in pairs(ns.Options.frame.pool) do
+                    for _, w in ipairs(pool) do if type(w) == "table" and rawget(w, "spec") and w.spec.key == "upgrade" then found = w end end
+                end
+                return found
+            end
+            local row, tick = shownRow(), nil
+            assert(row, "no row for better gear in the options")
+            local realSet = row.box.SetChecked
+            row.box.SetChecked = function(_, v) tick = v end
+            row = shownRow()
+            assert(row.missing and tick == false, "tick or no lock without Pawn")
+
+            local lvl, bags, gear, asked = 20, { "item:101" }, { [5] = "item:100" }, 0
+            local answer
+            UnitClass = function() return "Druid", "DRUID", 11 end
+            UnitLevel = function() return lvl end
+            InCombatLockdown = function() return false end
+            IsPlayerSpell = function() return false end
+            GetInventoryItemLink = function(_, slot) return gear[slot] end
+            C_Container.GetContainerNumSlots = function(bag) return bag == 0 and #bags or 0 end
+            C_Container.GetContainerItemInfo = function(bag, slot) return bag == 0 and bags[slot] and { hyperlink = bags[slot], itemID = 1 } or nil end
+            local items = { ["item:100"] = { 5, "INVTYPE_CHEST", 4, 2 }, ["item:101"] = { 15, "INVTYPE_CHEST", 4, 2 }, ["item:102"] = { 15, "INVTYPE_CHEST", 4, 4 },
+                ["item:103"] = { 15, "INVTYPE_FINGER", 4, 0 }, ["item:104"] = { 40, "INVTYPE_CHEST", 4, 2 }, ["item:105"] = { 1, "", 0, 0 } }
+            ns.ItemInfo = function(link)
+                local i = items[link]
+                if i then return link, link, 2, 10, i[1], "", "", 1, i[2], 1, 100, i[3], i[4], 2 end
+            end
+            local visible = { bal = true, cat = true, bear = true, own = true }
+            PawnCommon = { Scales = { bal = { SpecID = 1, LocalizedName = "Balance" }, cat = { SpecID = 2, LocalizedName = "Cat" },
+                bear = { SpecID = 3, LocalizedName = "Bear" }, resto = { SpecID = 4, LocalizedName = "Resto" }, own = {} } }
+            PawnIsReady = function() return true end
+            PawnIsScaleVisible = function(n) return visible[n] end
+            PawnGetItemData = function(link)
+                return { Link = link, CanEquip = true, UnenchantedStats = link == "item:101" and { Strength = 10, Stamina = 4, CritRating = 1, SpellCritRating = 1, IsLeather = 1, Armor = 90 }
+                    or { Strength = 4, Stamina = 9, IsLeather = 1, Armor = 90, Spirit = 3 } }
+            end
+            PawnCommon.Scales.cat.Values = { Strength = 1.3, Stamina = 0.3, CritRating = 5, IsShield = -1000000 }
+            PawnIsItemAnUpgrade = function() asked = asked + 1; return answer end
+            U.TreePoints = function() return { 0, 11, 3 } end
+            assert(UI.Missing(pageSpec().needs) == nil, "option locked with Pawn")
+            row = shownRow()
+            assert(not row.missing and tick == true, "option not on with Pawn")
+            row.box.SetChecked = realSet
+            -- only the ratings for the own tree (a druid's feral tree has two) and those of no spec
+            local sc = U.Scales()
+            assert(sc.cat and sc.bear and sc.own and not sc.bal and not sc.resto, "ratings for the tree")
+            assert(U.Status():find("Cat", 1, true) and not U.Status():find("Balance", 1, true), "status: " .. U.Status())
+            -- an upgrade for another spec only: no window; for this one: the better of its two
+            answer = { { ScaleName = "bal", PercentUpgrade = 0.9, ExistingItemLink = "item:100" } }
+            assert(U.Rate("item:101") == nil, "upgrade for another spec offered")
+            answer = { { ScaleName = "bal", PercentUpgrade = 0.9, ExistingItemLink = "item:100" }, { ScaleName = "bear", PercentUpgrade = 0.1, ExistingItemLink = "item:100" },
+                { ScaleName = "cat", PercentUpgrade = 0.25, ExistingItemLink = "item:100" } }
+            local r = U.Rate("item:101")
+            assert(r and r.slot == 5 and r.pct == 25 and r.scale == "Cat" and r.oldLink == "item:100" and not r.known, "verdict")
+            -- the stats that change, the biggest effect first, uncounted ones last, crit for weapons and spells in one row
+            do
+                local c, keys = U.Changes(r), {}
+                for i, e in ipairs(c) do keys[i] = e.s[1] end
+                assert(table.concat(keys, " ") == "Strength CritRating Stamina Spirit", "changes: " .. table.concat(keys, " "))
+                assert(c[1].d == 6 and math.abs(c[1].points - 7.8) < 0.001 and c[3].points < 0 and not c[4].counted, "worth of the changes")
+                assert(#U.Changes({ key = "cat", oldLink = "x", newStats = {} }) == 0, "changes without the worn piece's stats")
+            end
+            -- plate for a druid, a level too high, no gear: Pawn is not even asked; no item data: later
+            asked = 0
+            assert(not U.Rate("item:102") and not U.Rate("item:104") and not U.Rate("item:105") and asked == 0, "asked for a piece you cannot wear")
+            assert(select(2, U.Rate("item:999")) == "wait", "missing item data")
+            -- nothing to compare with: the empty ring slot
+            gear[11] = "item:110"
+            answer = { { ScaleName = "cat", PercentUpgrade = 100 } }
+            r = U.Rate("item:103")
+            assert(r and r.slot == 12 and r.pct == nil and r.oldLink == nil, "empty ring slot")
+            -- compared with a piece that is not worn
+            answer = { { ScaleName = "cat", PercentUpgrade = 0.25, ExistingItemLink = "item:120" } }
+            assert(U.Rate("item:101").known, "piece not worn shown as worn")
+            -- an error inside Pawn stays there
+            PawnIsItemAnUpgrade = function() error("boom") end
+            assert(U.Rate("item:101") == nil, "error in Pawn passed on")
+            PawnIsItemAnUpgrade = function() asked = asked + 1; return answer end
+            answer = { { ScaleName = "cat", PercentUpgrade = 0.25, ExistingItemLink = "item:100" } }
+            ForeverQoLPanelDB.motion = "off"
+            if U.up then U.up:Hide() end
+            -- switched off: no window; on: it opens; "Ignore" is kept
+            d.upgrade = false; U:Scan(false)
+            assert(not (U.up and U.up:IsShown()), "window though switched off")
+            d.upgrade = true; U:Scan(false)
+            local up = U.up
+            assert(up and up:IsShown() and up.link == "item:101" and up.pct:GetText():find("+25", 1, true) and up.source:GetText():find("Cat", 1, true), "window for better gear")
+            assert(up.rows[1]:IsShown() and up.rows[1].d:GetText():find("+6", 1, true) and up.rows[1].bar:IsShown() and not up.rows[5]:IsShown(), "table in the window")
+            assert(up.rows[2].new:GetText():find("^1[,.]0 %%"), "chance: " .. tostring(up.rows[2].new:GetText()))
+            for i = 1, 4 do up.rows[i].scripts.OnEnter(up.rows[i]) end
+            -- a fight begins: it steps aside and comes back
+            InCombatLockdown = function() return true end
+            MOCK_fire("PLAYER_REGEN_DISABLED")
+            assert(not up:IsShown() and up.result == "combat" and U.waiting, "window stays in a fight")
+            U:Next(); assert(not up:IsShown(), "window opened in a fight")
+            InCombatLockdown = function() return false end
+            local w = U.waiting; U.waiting = nil; w()
+            assert(up:IsShown(), "window not back after the fight")
+            -- put on
+            local put
+            U.Equip = function(_, link, slot) put = { link, slot } end
+            up.equip.scripts.OnClick(up.equip)
+            assert(put and put[1] == "item:101" and put[2] == 5 and not up:IsShown(), "put on")
+            U:Scan(false); assert(up:IsShown(), "offered again")
+            -- the piece leaves the bags: the window goes
+            bags = {}; U:Scan(true); assert(not up:IsShown() and up.result == "gone", "window for a piece that is gone")
+            bags = { "item:101" }; U:Scan(true); assert(up:IsShown(), "piece back in the bags")
+            up.ignore.scripts.OnClick(up.ignore)
+            assert(d.ignoreUpgrade[101] and not up:IsShown(), "ignore")
+            U:Scan(false); assert(not up:IsShown(), "ignored piece offered")
+            U:ResetIgnored(); assert(next(d.ignoreUpgrade) == nil, "ignored pieces not reset")
+            up:Hide()
+            -- the try-out puts nothing on; the opening animation ends at full size
+            put = nil; ForeverQoLPanelDB.motion = "full"
+            U:Test(); assert(up:IsShown() and up.testing, "try-out")
+            for _ = 1, 40 do if up.anim.scripts.OnUpdate then up.anim.scripts.OnUpdate(up.anim, 0.05) end end
+            assert(not up.anim.scripts.OnUpdate and up.pct:GetText():find("+42", 1, true), "opening animation: " .. tostring(up.pct:GetText()))
+            ForeverQoLPanelDB.motion = "off"
+            up.equip.scripts.OnClick(up.equip); assert(not put and not up:IsShown(), "try-out put the piece on")
+            ForeverQoLPanelDB.motion = "full"
+            -- the % in the roll list: anyone's class and spec, rated by Pawn against their gear
+            do
+                local worth = { ["item:100"] = 10, ["item:101"] = 15, ["item:103"] = 5, ["item:106"] = 20, ["item:107"] = 30, ["item:108"] = -1000000 }
+                items["item:106"] = { 1, "INVTYPE_2HWEAPON", 2, 10 }
+                items["item:107"] = { 1, "INVTYPE_WEAPONMAINHAND", 2, 4 }
+                items["item:108"] = { 1, "INVTYPE_CHEST", 4, 1 }
+                PawnCommon.Scales = { a = { ClassID = 8, SpecID = 3, Provider = "x" }, b = { ClassID = 11, SpecID = 2, Provider = "x" },
+                    c = { ClassID = 11, SpecID = 4, Provider = "x" }, own = { ClassID = 11, SpecID = 2 } }
+                local used
+                PawnGetItemData = function(l) return worth[l] and { Link = l, UnenchantedStats = {} } or nil end
+                PawnGetSingleValueFromItem = function(i, sc) used = sc; return 999, worth[i.Link] end
+                assert(U.For("item:101", "DRUID", "DAMAGER", { [5] = "item:100" }, { 0, 9, 1 }, 20) == 50 and used == "b", "% for a cat")
+                assert(U.For("item:101", "DRUID", "HEALER", { [5] = "item:100" }, nil, 20) == 50 and used == "c", "role without talents")
+                assert(U.For("item:101", "MAGE", "DAMAGER", {}, nil, 20) == false, "leather for a mage")
+                assert(U.For("item:102", "WARRIOR", "DAMAGER", {}, nil, 20) == false, "plate below 40")
+                assert(U.For("item:101", "DRUID", "DAMAGER", {}, nil, 20) == math.huge, "empty slot")
+                assert(U.For("item:103", "MAGE", "DAMAGER", { [11] = "item:100", [12] = "item:103" }, nil, 20) == 0, "weaker ring")
+                assert(U.For("item:107", "DRUID", "DAMAGER", { [16] = "item:106" }, nil, 20) == "none", "one hand against two")
+                assert(U.For("item:108", "DRUID", "DAMAGER", { [5] = "item:100" }, nil, 20) == "none", "left out by Pawn")
+                assert(U.For("item:101", "DRUID", "DAMAGER", { [5] = "item:999" }, nil, 20) == nil, "still loading")
+                assert(not U.Ratable("item:105") and U.Ratable("item:101"), "ratable")
+                -- yours: Pawn's verdict, else the same comparison (here: worse)
+                gear[5] = "item:100"
+                answer = { { ScaleName = "own", PercentUpgrade = 0.25, ExistingItemLink = "item:100" } }
+                U.TreePoints = function() return { 0, 11, 3 } end
+                assert(U.Mine("item:101") == 25, "own %: " .. tostring(U.Mine("item:101")))
+                answer, gear[5] = nil, "item:101"
+                items["item:100"][1] = 1
+                assert(math.abs(U.Mine("item:100") + 33.33) < 0.1, "own loss: " .. tostring(U.Mine("item:100")))
+                assert(U.Mine("item:102") == false and U.Mine("item:999") == nil, "own: plate, no data")
+                PawnGetSingleValueFromItem = nil
+            end
+            PawnCommon, PawnIsReady, PawnIsScaleVisible, PawnGetItemData, PawnIsItemAnUpgrade = nil, nil, nil, nil, nil
+            ns.ItemInfo, GetInventoryItemLink, UnitClass, UnitLevel, C_Container.GetContainerNumSlots, C_Container.GetContainerItemInfo,
+                U.TreePoints, InCombatLockdown, U.Equip, CanDualWield, IsPlayerSpell = unpack(keep, 1, 11)
+            ns.Options.tabOf = nil
+        end
         -- bags full while looting
         do
             local LO = ns.LootOpt
@@ -3108,21 +3287,21 @@ for i = 1, #ns.Options.PAGES do
             assert(looted == 2, "fishing: catch not looted")
             GetCVar, SetCVar, GetBindingKey, InCombatLockdown, IsFishingLoot, GetNumLootItems, LootSlot, GetCVarBool = unpack(keep)
         end
-        ns.Wizard:OpenNews(); assert(ns.Wizard.pages[2].id == "lootgone", "news: the loot optimizer is gone")
+        ns.Wizard:OpenNews(); assert(ns.Wizard.pages[2].id == "pawnup", "news: the window for better gear")
         ns.Wizard:Jump(2)
         ForeverQoLPanelDB.wizard = "2.2.0"; ns.Wizard:Open(false)
         do
             local ids = {}
             for i = 2, #ns.Wizard.pages do ids[#ids + 1] = ns.Wizard.pages[i].id end
-            assert(table.concat(ids, " ") == "lootgone sessiontime petlevel movelist npcast", "news pages: " .. table.concat(ids, " "))
+            assert(table.concat(ids, " ") == "pawnup lootgone sessiontime petlevel movelist npcast", "news pages: " .. table.concat(ids, " "))
         end
         -- a news page whose feature has a preview shows it beside the window; one without hides it
         do
             local Wz = ns.Wizard
-            Wz:Jump(6); assert(Wz.pages[6].id == "npcast")
+            Wz:Jump(7); assert(Wz.pages[7].id == "npcast")
             local pp = Wz.frame.previewPanel
             assert(pp and pp:IsShown() and pp.specs[1].type == "nppreview", "news: no preview beside the nameplates page")
-            Wz:Jump(5)
+            Wz:Jump(6)
             assert(not pp:IsShown(), "news: a preview beside the Edit Mode page")
             Wz:Jump(1)
         end
@@ -3163,6 +3342,64 @@ for i = 1, #ns.Options.PAGES do
             assert(F.PreviewWidth() < F.W * (ro.scale or 1) + F.LIST_W * (ro.listScale or 1), "preview too wide for a list below")
             ro.opens = keepOpens
             assert(F.ShortName("Allería Aryona") == "Allería" and F.ShortName("Mira") == "Mira", "short names")
+        end
+        -- upgrades of others: their gear by inspecting, one at a time; an unanswered inspect does not stall the queue
+        do
+            local keep = { UnitName, UnitGUID, GetNumGroupMembers, CanInspect, NotifyInspect, GetTime, UnitClass }
+            local now = 100
+            GetTime = function() return now end
+            UnitName = function(u) return ({ player = "Aerilyn", party1 = "Mira", party2 = "Brakka" })[u] end
+            UnitGUID = function(u) return ({ party1 = "G1", party2 = "G2" })[u] end
+            GetNumGroupMembers = function() return 3 end
+            CanInspect = function() return true end
+            local asked = {}
+            NotifyInspect = function(u) asked[#asked + 1] = u end
+            ForeverQoLPanelDB.rolls.upgrades = true
+            -- without Pawn: nothing shown, nobody inspected
+            assert(F.UpgradeOf({ link = "item:1" }, { name = "Mira-Realm", class = "MAGE" }) == nil, "% without Pawn")
+            F:InspectNext(); assert(#asked == 0, "inspected without Pawn")
+            local keepAv = ns.Upgrade.Available
+            ns.Upgrade.Available = function() return true end
+            local d = { link = "|cff0070dd|Hitem:6448::::::::|h[Tunic]|h|r", players = {} }
+            local keepEq = ns.Upgrade.Ratable
+            ns.Upgrade.Ratable = function() return true end
+            assert(F.UpgradeOf(d, { name = "Mira-Realm", class = "MAGE" }) == "wait", "no wait shown while gear is read")
+            ns.Upgrade.Ratable = function() return false end
+            assert(F.UpgradeOf(d, { name = "Mira-Realm", class = "MAGE" }) == nil, "wait shown for a pattern")
+            ns.Upgrade.Ratable = keepEq
+            F.UpgradeOf(d, { name = "Mira-Realm", class = "MAGE" })
+            F.UpgradeOf(d, { name = "Brakka Steinfaust", guid = "G2", class = "WARRIOR" })   -- surname: found by GUID
+            F:InspectNext()
+            assert(#asked == 1, "no inspect asked (realm in the name?)")
+            now = now + 10                      -- no answer: the next one is asked
+            F:InspectNext()
+            assert(#asked == 2 and asked[1] ~= asked[2], "inspect queue stalled after no answer")
+            -- a member puts something on: their gear is read again
+            F.gear.G1, F.talents.G1 = { [5] = "x" }, { 1, 0, 0 }
+            F:Forget("party1")
+            assert(F.gear.G1 == nil and F.talents.G1 == nil, "gear kept after a member changed it")
+            -- the game may keep a unit's GUID hidden: never compared, never used as a key (2.4.3 threw here)
+            do
+                local S = setmetatable({}, { __eq = function() error("hidden GUID compared") end })
+                MOCK_secret[S] = true
+                local plainGUID = UnitGUID
+                UnitGUID = function() return S end
+                setmetatable(F.gear, { __index = function(_, k) assert(k ~= nil and not MOCK_secret[k], "hidden GUID as a key") end })
+                F.gear.G2 = { [5] = "y" }
+                F:Forget("target"); F:Forget("party1"); F:Forget(S)
+                F:InspectReady(S)
+                now = now + 10
+                F:InspectNext()
+                assert(F.gear.G2, "gear forgotten for a hidden GUID")
+                assert(F.UpgradeOf({ link = d.link }, { name = "Mira-Realm", class = "MAGE" }) == nil, "rated with a hidden GUID")
+                setmetatable(F.gear, nil)
+                F.gear.G2 = nil
+                UnitGUID = plainGUID
+                MOCK_secret[S] = nil
+            end
+            UnitName, UnitGUID, GetNumGroupMembers, CanInspect, NotifyInspect, GetTime, UnitClass = unpack(keep)
+            ns.Upgrade.Available = keepAv
+            now = 100
         end
         -- the game's own roll window is unseen and lets clicks through while ours are on, but stays open: closed early,
         -- its roll stays in the game's container, which then grows over the screen and takes the clicks (up to 2.4.1)
@@ -3251,7 +3488,8 @@ for i = 1, #ns.Options.PAGES do
         R:Test(40, 4)
         assert(#R.drops >= 4, "four at once")
         local pd = F.PreviewDrop(0.5)
-        assert(pd.samplePrice, "preview: with a price")
+        assert(pd.samplePrice and pd.upg.Brakka == "wait" and F.PreviewDrop(5).upg.Brakka == -27, "preview: with a price and %")
+        assert(R.drops[1].upg and next(R.drops[1].upg), "demo rolls carry sample upgrades")
         assert(F.PriceText("x", 4250), "sample price text")
         -- an open list below makes the next card move down instead of covering it (stack growing downward)
         do

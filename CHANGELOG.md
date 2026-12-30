@@ -1,9 +1,9 @@
-### Readycheck 2.6.0 – No more loot optimizer
+### Readycheck 2.7.0 – Better gear, rated by Pawn
 
-#### Removed
-- The loot optimizer is gone, following your feedback: the comparison in the item tooltip, the window for better loot, the stat weights and the upgrade % per player when rolling for loot. The addon no longer rates gear
-
-#### Unchanged
-- The window when your bags are full while looting, and ignored loot. Both are now on the page "Bags and loot" in the options, with your settings and lists as before
+#### New
+- The window for better gear is back, now with the addon Pawn: when Pawn finds an upgrade for your spec in your bags, a window shows the new piece, the one you wear, by how much it is better and which stats change. Put it on with a click, put it off or ignore the piece for good
+- When rolling for loot, the list shows again for each player how much better the item is than what they wear, now rated by Pawn for their spec. Their gear is read by inspecting them, out of combat and only nearby
+- Both options (pages "Bags and loot" and "Loot rolls") can only be switched on while Pawn is installed. The rating is Pawn's alone, Readycheck itself still does not rate gear
+- Pawn rates for every spec ticked in its settings. The window only counts the spec with most of your talent points
 
 Ideas, wishes or bugs? Let us know on CurseForge, GitHub or at www.readycheck.org.

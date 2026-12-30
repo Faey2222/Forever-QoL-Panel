@@ -856,7 +856,14 @@ local PAGES = {
         master = { lootopt, "enabled", tip = "OPT_LOOTOPT_TIP" },
         build = function()
         local O2 = { "lootopt" }
+        -- better gear, as the addon Pawn sees it: only to switch on with Pawn there; below it, what Pawn rates for
+        local Up = { "lootopt", "pawn" }
+        local status = ns.Upgrade.Status()
         local list = {
+            header(L.UP_TITLE),
+            check(L.OPT_LO_UPGRADE, L.OPT_LO_UPGRADE_TIP, lootopt, "upgrade", Up, { offWhenMissing = true }),
+            { type = "note", label = status or L.UP_NO_PAWN },
+            buttons(L.LO_IGNORED_UP, L.LO_IGNORED_UP_TIP, { { L.LO_RESET, function() ns.Upgrade:ResetIgnored() end } }, Up),
             header(L.LO_FULL_TITLE),
             check(L.OPT_LO_FULL, L.OPT_LO_FULL_TIP, lootopt, "bagsFull", O2),
             buttons(L.LO_IGNORED_FULL, L.LO_IGNORED_FULL_TIP, { { L.LO_RESET, function() ns.LootOpt:ResetIgnored() end } }, O2),
@@ -1159,6 +1166,7 @@ table.insert(PAGES, { group = "NAV_LOOT", icon = "Interface\\Buttons\\UI-GroupLo
         slider(L.OPT_ROLLS_LISTSCALE, nil, "listScale", 0.6, 1.6, 0.1, "", Ro, rolls),
         check(L.OPT_ROLLS_SPEC, L.OPT_ROLLS_SPEC_TIP, rolls, "spec", Ro),
         check(L.OPT_ROLLS_WINS, L.OPT_ROLLS_WINS_TIP, rolls, "wins", Ro),
+        check(L.OPT_ROLLS_UPGRADES, L.OPT_ROLLS_UPGRADES_TIP, rolls, "upgrades", { "pawn", unpack(Ro) }, { offWhenMissing = true }),
         header(L.SEC_ROLLS_EXTRAS),
         check(L.OPT_ROLLS_AH, L.OPT_ROLLS_AH_TIP, rolls, "ah", Ro),
         check(L.OPT_ROLLS_BOE, nil, rolls, "boe", Ro),

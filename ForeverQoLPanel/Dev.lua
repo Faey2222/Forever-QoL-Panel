@@ -106,8 +106,10 @@ D.PAGES = {
             text("„Alle wählen sofort“: die Würfel fallen, die Fenster klappen zu einer Zeile zu – mit offener Liste prüfen, dass nichts überlappt."),
         }
     end },
-    { icon = "Interface\\Icons\\INV_Misc_Bag_10_Blue", title = "Panel", build = function()
+    { icon = "Interface\\Icons\\INV_Misc_Bag_10_Blue", title = "Beute & Panel", build = function()
         return {
+            head("Bessere Ausrüstung"),
+            btn("Fenster „Bessere Ausrüstung“", { { "Öffnen", function() ns.Upgrade:Test() end } }),
             head("Panel"),
             btn("Breiten-Animation", { { "Abspielen", function() ns.Elements:TestWidths() end } }),
             btn("Seite „Weitere Addons“", { { ns.db.devMoreMissing and "Wie installiert" or "Als fehlend zeigen", function()

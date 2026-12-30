@@ -4,7 +4,8 @@ local _, ns = ...
 -- left and the page on the right (icon, title, divider, scrollable content). Controls are described by specs:
 --   { type = "header", label }                  section title with a divider
 --   { type = "text", label }                    paragraph
---   { type = "check", label, tip, get, set, needs, indent, reload }
+--   { type = "check", label, tip, get, set, needs, indent, reload, offWhenMissing }   (offWhenMissing: no tick while
+--     something needed is missing)
 --   { type = "note", label, indent }   (a visible hint inside the card)
 --   { type = "choice", label, tip, get, set, values = { { value, label }, ... }, needs, indent }
 --   { type = "slider", label, tip, get, set, min, max, step, suffix, needs }
@@ -47,6 +48,7 @@ UI.NEED = {
     food = { function() return ns.db.warnings.food end, "OPT_WARN_FOOD" },
     xptext = { function() return ns.db.panel.xpText end, "OPT_XPTEXT" },
     lootopt = { function() return ns.db.lootopt.enabled end, "SEC_LOOTOPT" },
+    pawn = { function() return ns.Upgrade.Available() end, "NEED_PAWN" },
     btnrange = { function() return ns.db.buttons.range end, "OPT_BTN_RANGE" },
     cbtarget = { function() return ns.db.castbar.target == "free" end, "PLACE_FREE" },
     cbfocus = { function() return ns.db.castbar.focus == "free" end, "PLACE_FREE" },
@@ -2055,7 +2057,7 @@ function Window:Render(specs, onChange)
             w:SetPoint("TOPLEFT", x, -y)
             local controlW = 0
             if s.type == "check" then
-                w.box:SetChecked(s.get() and true or false)
+                w.box:SetChecked(s.get() and (on or not s.offWhenMissing) and true or false)
                 w.box:SetEnabled(on)
                 w.box:SetScript("OnClick", function(btn)
                     click()

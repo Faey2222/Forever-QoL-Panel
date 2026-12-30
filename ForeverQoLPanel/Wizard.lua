@@ -282,6 +282,11 @@ local PAGES = {
     { id = "togitems", icon = "Interface\\Icons\\INV_Misc_Bag_10", since = "2.0.0", title = "WZ_TOGITEMS", text = "WZ_TOGITEMS_TEXT", controls = {
         { "check", "OPT_TOG_ITEMS", function() return ns.db.together end, "questItems" },
     } },
+    { id = "pawnup", icon = "Interface\\Icons\\INV_Chest_Leather_08", since = "2.7.0", title = "WZ_PAWNUP", text = "WZ_PAWNUP_TEXT", controls = {
+        { "check", "OPT_LO_UPGRADE", lo, "upgrade", needs = { "lootopt", "pawn" }, offWhenMissing = true },
+        { "check", "OPT_ROLLS_UPGRADES", function() return ns.db.rolls end, "upgrades", needs = { "pawn" }, offWhenMissing = true },
+        { "button", "WZ_LO_OPEN", buttons = { { "WZ_LO_OPEN", function() ns.Wizard:Finish(); ns.Options:OpenPage("SEC_LOOTOPT") end } } },
+    } },
     { id = "lootgone", icon = "Interface\\Icons\\INV_Misc_Bag_10_Blue", since = "2.6.0", title = "SEC_LOOTOPT", text = "WZ_LOOTOPT_TEXT", controls = {
         { "check", "OPT_LO_FULL", lo, "bagsFull" },
         { "check", "OPT_LI_ON", lo, "skipOn", onChange = function() ns.LootIgnore:SyncAuto(); ns.LootIgnore:BagButtons() end },
@@ -426,6 +431,7 @@ local SETUP = {
         { "check", "OPT_GP_FASTLOOT", gp, "fastLoot" },
         { "check", "SEC_LOOTOPT", lo, "enabled" },
         { "check", "OPT_LO_FULL", lo, "bagsFull" },
+        { "check", "OPT_LO_UPGRADE", lo, "upgrade", needs = { "lootopt", "pawn" }, offWhenMissing = true },
         { "check", "OPT_TT_SELL", tt, "sellValue" },
     } },
     { id = "s_combat", icon = "Interface\\Icons\\Spell_Shaman_MaelstromWeapon", title = "WZ_S_COMBAT", text = "WZ_S_COMBAT_TEXT",
@@ -462,7 +468,7 @@ local PRESET = {
     { "gameplay", "questAccept", false, true }, { "gameplay", "questTurnIn", false, true }, { "gameplay", "gossip", false, true },
     { "gameplay", "fastLoot", false, true }, { "gameplay", "lootSparkle", false, true }, { "gameplay", "lootText", false, true },
     { "panel", "xpText", false, true }, { "panel", "questPreview", false, true }, { "panel", "repBar", false, true },
-    { "lootopt", "enabled", false, true }, { "lootopt", "bagsFull", false, true },
+    { "lootopt", "enabled", false, true }, { "lootopt", "bagsFull", false, true }, { "lootopt", "upgrade", false, true },
     { "procs", "enabled", false, true }, { "procs", "sound", false, true },
     { "buttons", "range", false, true }, { "buttons", "cd", false, true },
     { "nameplates", "progress", false, true },
@@ -589,7 +595,7 @@ local function specs(page)
         if type(c.class) == "table" and not c.class[myClass] then kind = nil
         elseif type(c.class) == "string" and c.class ~= myClass then kind = nil end
         local s = {
-            label = L[key], tip = tipOf(key), reload = c.reload,
+            label = L[key], tip = tipOf(key), reload = c.reload, needs = c.needs, offWhenMissing = c.offWhenMissing,
             get = function() return tbl()[field] end,
             set = function(v) tbl()[field] = v; if c.onChange then c.onChange(v) end end,
         }
@@ -614,7 +620,7 @@ end
 
 -- The preview beside the window for a page whose feature has one (as in the options): page id -> preview
 Wz.PREVIEWS = {
-    rolls = { type = "rollpreview" }, npcast = { type = "nppreview" }, emotes = { type = "emotepreview" }, druidmana = { type = "manapreview" },
+    rolls = { type = "rollpreview" }, pawnup = { type = "rollpreview" }, npcast = { type = "nppreview" }, emotes = { type = "emotepreview" }, druidmana = { type = "manapreview" },
     npcombo = { type = "nppreview" }, npthreat = { type = "nppreview" }, nameplates = { type = "nppreview" },
     warnings = { type = "warnpreview" }, warnlook = { type = "warnpreview" }, warnbag = { type = "warnpreview" },
     warngammo = { type = "warnpreview" }, ammo = { type = "warnpreview" }, warnsounds = { type = "warnpreview" },

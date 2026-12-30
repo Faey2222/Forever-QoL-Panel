@@ -30,6 +30,7 @@ Every feature can be switched on or off on its own. A short setup wizard walks y
 
 **Bags and loot**
 - Bags full while looting? A window shows the cheapest item in your bags to swap for the loot, delete, skip or ignore
+- Better gear in your bags? With the addon Pawn installed, a window shows the upgrade Pawn found for your spec, beside the piece you wear, the stats that change and a button to put it on. When rolling for loot, the list shows how much better the item is for each player
 - Ignored loot: items on your list stay on the corpse, or are picked up and deleted with one click
 
 **Quests and gameplay**
